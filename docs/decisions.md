@@ -40,3 +40,45 @@ value that is already pending, the event therefore stays where it is.
 Outputs start at `X` and NOT(`X`) = `X`, so a ring made only of NOT gates
 settles at `X` and never oscillates. The oscillation test uses a NAND gate with
 an enable input: `0` brings the ring to known values, `1` starts it.
+
+## 7. One pending event per output, in an indexed heap
+
+The event queue has one slot per output and one timer per component, and knows
+where each slot is in the heap. Cancelling is therefore direct, and the memory
+is reserved once. Events of the same time have no defined order: that is safe
+because a time step applies all of them before it evaluates anything.
+
+## 8. Switches keep their position on reset
+
+`Simulator::reset()` clears time, outputs and component state, but not the
+values given with `setInput()`. A real switch does not move either.
+
+A switch is a normal component, so its change reaches the net after its delay
+of 1.
+
+## 9. Components ask for their own timer
+
+`EvalContext::wakeAt()` lets a component be evaluated again later. The clock
+uses it, and a microcontroller can use it in phase 2. `settle()` ignores a
+waiting timer, so a circuit with an idle clock counts as settled.
+
+## 10. What `DidNotSettle` lists
+
+At any moment only one gate of a ring oscillator has a change pending, which
+would be a poor hint for the user. The list therefore holds all nets that
+changed during the second half of the run, plus those with a change pending.
+
+## 11. Open pins get a private net
+
+An input that is not connected reads `Z` like any undriven net. The engine
+needs no special case, and the UI can show the value of every pin.
+
+## 12. Bidirectional pins are an input and an output on one net
+
+This is how microcontroller pins will fit in without changing the engine.
+
+## 13. Random circuits are compared with a second, simple model
+
+`tests/random_test.cpp` contains a slow simulator written directly from the
+brief. 300 random circuits with feedback, shared nets and mixed delays must
+give the same value on every net at every tick, in any construction order.

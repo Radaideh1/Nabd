@@ -37,6 +37,7 @@ core/    simulation engine. Pure C++ standard library. NO Qt.
 io/      load/save project files. Depends on core. NO Qt.
 app/     Qt user interface. Depends on core and io.
 tests/   unit tests for core and io.
+bench/   engine benchmark, results in docs/performance.md.
 docs/    design notes and decisions.
 ```
 
@@ -118,6 +119,8 @@ Feedback loops are legal (latches, ring oscillators). The engine must never hang
 ## 6. Milestones
 
 Do them in order. Each one ends with a working, tested, committed state.
+
+**Status:** M0 done. M1 implemented.
 
 | # | Goal | Done when |
 |---|------|-----------|

@@ -3,8 +3,8 @@
 A free desktop circuit simulator for students, for Windows and Linux.
 Digital logic comes first; microcontrollers and IoT are planned later.
 
-**Status:** early development. The project skeleton is in place and the program
-opens an empty window. See [CLAUDE.md](CLAUDE.md) for the full brief and the
+**Status:** early development. The simulation engine works and is tested, but it
+is not connected to the user interface yet: the program opens an empty window. See [CLAUDE.md](CLAUDE.md) for the full brief and the
 milestones, and [docs/decisions.md](docs/decisions.md) for design decisions.
 
 ## Build
