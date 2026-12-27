@@ -89,11 +89,17 @@ TEST_CASE("components can be named", "[polish]") {
   QTest::mouseDClick(w.canvas, Qt::LeftButton, {}, w.at({12, 0}));
   CHECK(QTest::qWaitFor([&] { return w.doc().components.at(g).label == "Gate"; }, 2000));
 
-  // Naming does not disturb the simulation.
-  const auto time = w.window.simulation().time();
+  // Naming does not disturb the simulation. Paused, so that the result does
+  // not depend on the speed of the computer.
+  Simulation &sim = w.window.simulation();
+  sim.setRunning(false);
+  sim.reset();
+  sim.advance(0.05);
+  const auto time = sim.time();
+  CHECK(time > 0);
   w.window.scene().setLabel(g, "Other");
-  CHECK(w.window.simulation().time() >= time);
-  CHECK(w.window.simulation().time() > 0);
+  CHECK(w.doc().components.at(g).label == "Other");
+  CHECK(sim.time() == time);
 
   // Two components have no common name; copies keep theirs.
   w.trigger("Select all");
