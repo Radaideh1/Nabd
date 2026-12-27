@@ -120,7 +120,7 @@ Feedback loops are legal (latches, ring oscillators). The engine must never hang
 
 Do them in order. Each one ends with a working, tested, committed state.
 
-**Status:** M0 to M3 done. M4 implemented.
+**Status:** M0 to M3 done. M4 and M5 implemented.
 
 | # | Goal | Done when |
 |---|------|-----------|

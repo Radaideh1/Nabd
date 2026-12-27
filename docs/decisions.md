@@ -183,3 +183,37 @@ disk or a crash does not destroy the last good version.
 A circuit opens with its switches as they were when it was saved. Using a switch
 alone does not mark the project as changed: nobody should be asked to save only
 because they tried a circuit.
+
+## 27. Names
+
+A component can have a name (F2, double-click, or the right mouse button). It is
+only text for people: names need not be unique and do not reach the simulation.
+The name stands on the first side of the body without pins and stays upright.
+A double-click does not name switches and buttons, because those are often
+clicked fast. In files, `label` is optional, so `formatVersion` stays 1.
+
+## 28. Gates with more inputs in the palette
+
+Gates with 3, 4, 6 and 8 inputs have their own entries, below the basic ones so
+that beginners see a short list first. They are the same component types with
+another number of inputs, written `and:3` while dragging. 5 and 7 inputs are
+reached with `]` and `[`.
+
+## 29. Themes
+
+View > Theme offers the system's look, light and dark; the choice is kept with
+`QSettings`. Light and dark use the Fusion style, because native styles do not
+follow another palette in every widget. Items take their colors from the scene:
+the palette in `QStyleOptionGraphicsItem` keeps the old colors after a change.
+
+## 30. Examples are built by code
+
+The example circuits are made with the same functions as drawings by hand. They
+cannot get out of step with the symbols, and tests check each truth table. An
+example opens as a new, unsaved project.
+
+## 31. Help where it is needed
+
+The empty drawing area shows the first three steps. F1 lists the keys, taken from
+the menus so that the list cannot be out of date. Two outputs on one wire give a
+warning at once, not only when their values differ, unless all are tri-state.

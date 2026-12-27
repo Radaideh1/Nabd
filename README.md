@@ -10,10 +10,14 @@ milestones, and [docs/decisions.md](docs/decisions.md) for design decisions.
 
 ## Drawing a circuit
 
+To start with a finished circuit, open one under File > Examples.
+
 - Drag components from the list, or search and press Enter.
 - Click a pin, then click another pin or a wire. Clicks on empty places add
   corners. Dragging from pin to pin works too.
 - Drag a part of a wire to move it sideways.
+- Press F2 to name the selected component. The right mouse button opens a menu.
+- Gates with 3, 4, 6 and 8 inputs are at the end of the list.
 
 The circuit runs while you draw it. Click a switch to change it, or hold a push
 button down. Lines show the value of each wire: `0` thin, `1` thick, `Z` (not
@@ -23,6 +27,8 @@ driven) dotted, `X` (unknown or conflict) dashed.
 |---|---|
 | Ctrl+N, Ctrl+O | New project, open a project |
 | Ctrl+S, Ctrl+Shift+S | Save, save as |
+| F1 | List of all keys |
+| F2 | Name the selected component |
 | F5 | Run or pause |
 | F6 | Pause and go to the next change |
 | F7 | Reset |
