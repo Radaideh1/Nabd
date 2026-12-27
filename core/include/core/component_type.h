@@ -24,6 +24,8 @@ struct Params {
   Tick delay = 0;                // 0 means the default delay of the type
   Tick halfPeriod = 10;          // clock: ticks between two edges
   Logic initial = Logic::Zero;   // switch and button: value until setInput()
+
+  bool operator==(const Params &) const = default;
 };
 
 // Pins are numbered with all inputs first, then all outputs. A bidirectional
