@@ -3,8 +3,8 @@
 A free desktop circuit simulator for students, for Windows and Linux.
 Digital logic comes first; microcontrollers and IoT are planned later.
 
-**Status:** early development. Circuits can be drawn and work live. Drawings
-cannot be saved yet.
+**Status:** early development. Circuits can be drawn, work live, and can be
+saved and opened again.
 See [CLAUDE.md](CLAUDE.md) for the full brief and the
 milestones, and [docs/decisions.md](docs/decisions.md) for design decisions.
 
@@ -21,6 +21,8 @@ driven) dotted, `X` (unknown or conflict) dashed.
 
 | Key | Action |
 |---|---|
+| Ctrl+N, Ctrl+O | New project, open a project |
+| Ctrl+S, Ctrl+Shift+S | Save, save as |
 | F5 | Run or pause |
 | F6 | Pause and go to the next change |
 | F7 | Reset |
@@ -41,7 +43,7 @@ driven) dotted, `X` (unknown or conflict) dashed.
 ## Build
 
 You need CMake 3.25+, Qt 6.4+ (Widgets) and a C++20 compiler. The first
-configure downloads Catch2.
+configure downloads Catch2 and nlohmann/json.
 
 ### Windows
 

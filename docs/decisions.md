@@ -156,3 +156,30 @@ The first automatic paths only avoided lying on other wires. Corners of two nets
 that touch at one point are just as misleading, so paths now also avoid touching
 corners and foreign pins. In return, wires of one net that branch without a
 junction get a dot. Paths drawn or moved by hand are left as they are.
+
+## 24. Project files
+
+JSON in files ending in `.circuit`, written and read by `io` with nlohmann/json
+3.12.0 (named in the brief; a pinned download, used only inside `io`). Ids,
+`nextId` and all parameters are written out, so a loaded document is identical
+to the saved one, and a default that changes later cannot change old files.
+
+`formatVersion` goes up when older programs could no longer read a new file
+correctly. Newer versions are refused with a message; older ones stay readable,
+and a test keeps a version 1 file for that.
+
+## 25. Files are not trusted
+
+`io::fromJson()` checks types, ranges, ids and connections, and builds the
+netlist once, before the document replaces the open one. A bad file therefore
+changes nothing. `io` does not know the shapes of symbols, so the editor then
+redraws wires that do not fit them. Tests feed in 1,500 damaged files.
+
+Saving writes a new file and then replaces the old one (`QSaveFile`), so a full
+disk or a crash does not destroy the last good version.
+
+## 26. Switch positions are saved, but are not an edit
+
+A circuit opens with its switches as they were when it was saved. Using a switch
+alone does not mark the project as changed: nobody should be asked to save only
+because they tried a circuit.
