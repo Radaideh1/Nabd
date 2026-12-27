@@ -3,7 +3,15 @@ find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
 configure_file(src/app_info.h.in generated/app_info.h @ONLY)
 
 # The UI is a library so that tests can link it without the main() function.
-add_library(app_ui STATIC src/main_window.cpp src/main_window.h)
+add_library(app_ui STATIC
+  src/edit.cpp src/edit.h
+  src/editor.cpp src/editor.h
+  src/editor_scene.cpp src/editor_scene.h
+  src/editor_view.cpp src/editor_view.h
+  src/items.cpp src/items.h
+  src/main_window.cpp src/main_window.h
+  src/palette.cpp src/palette.h
+  src/symbols.cpp src/symbols.h)
 set_target_properties(app_ui PROPERTIES AUTOMOC ON)
 target_include_directories(app_ui PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(app_ui PUBLIC core io Qt6::Widgets)
