@@ -1,0 +1,156 @@
+# CLAUDE.md
+
+Project brief for Claude Code. Read all of it before writing code.
+
+## 1. What we are building
+
+A desktop circuit simulator for students, inspired by the classic CircuitMaker but modern. Working name: **CircuitLab** (may change, keep it in one place).
+
+Long-term goal: one unified learning environment, built in this order:
+
+1. **Digital logic** (current focus)
+2. **Microcontrollers** (run firmware against the simulated circuit)
+3. **IoT** (ESP32, sensors, networking)
+
+Product priorities: **accurate, fast, easy to use, free for all students.** Runs on **Windows and Linux**.
+
+Use original icons, symbols artwork and UI. Do not copy assets from CircuitMaker or other products. Standard logic gate symbols are fine.
+
+**Not in scope now:** analog simulation, PCB design, microcontrollers, IoT, cloud features, accounts. Do not build them. Only avoid design choices that would block phases 2 and 3.
+
+## 2. Tech stack
+
+- C++20
+- Qt 6 (Widgets, `QGraphicsView` for the editor)
+- CMake + presets
+- Catch2 v3 for tests
+- nlohmann/json for project files
+- License: GPL-3.0-or-later
+- CI: GitHub Actions, build and test on Windows (MSVC) and Linux (GCC)
+
+Check what is installed first. If Qt 6 or a compiler is missing, say exactly what to install.
+
+## 3. Architecture
+
+```
+core/    simulation engine. Pure C++ standard library. NO Qt.
+io/      load/save project files. Depends on core. NO Qt.
+app/     Qt user interface. Depends on core and io.
+tests/   unit tests for core and io.
+docs/    design notes and decisions.
+```
+
+Rules:
+
+- `core` never knows about positions, colors or widgets. It deals in components, pins, nets and time.
+- The UI edits a **document model** (components, positions, wires). A builder turns it into a simulation netlist.
+- Component types live in a **registry** (id, pins, delay, evaluate function). Adding a component must not require editing the scheduler. UI symbols are registered separately in `app`.
+- Components may hold internal state (needed for flip-flops, memory and later an MCU).
+
+## 4. Simulation engine
+
+### 4.1 Signal values
+
+Four states: `0`, `1`, `Z` (not driven), `X` (unknown or conflict).
+
+Net resolution over all drivers:
+
+- no drivers, or all `Z` → `Z`
+- `Z` is ignored when another driver is present
+- all remaining drivers agree → that value
+- otherwise → `X`
+
+Gate inputs treat `Z` as `X`.
+
+- AND: any `0` → `0`; all `1` → `1`; else `X`
+- OR: any `1` → `1`; all `0` → `0`; else `X`
+- NOT: `0`→`1`, `1`→`0`, else `X`
+- XOR: any `X` → `X`; else parity
+- NAND, NOR, XNOR: inverse of the above
+- Tri-state buffer: enable `1` → input; enable `0` → `Z`; else `X`
+
+### 4.2 Scheduling
+
+- Event-driven, with integer simulation time.
+- Each component has a propagation delay of at least 1 (default 1). No zero-delay gates.
+- Each time step has two phases: first apply **all** events due at time `t` and resolve the changed nets, then evaluate each affected component **once**.
+- Inertial delay: each output has at most one pending event. A new evaluation that gives the pending value again leaves that event at its original time. Otherwise it cancels the pending event and schedules a new one only if the value differs from the current output.
+- Deterministic: the same circuit and inputs always give the same result, independent of container or insertion order.
+- On reset, outputs start at `X` and every component is evaluated once.
+
+### 4.3 Feedback and oscillation
+
+Feedback loops are legal (latches, ring oscillators). The engine must never hang:
+
+- `runUntil(time, eventBudget)` returns when the time is reached or the budget is used up.
+- `settle(maxEvents)` reports `Settled` or `DidNotSettle`, with the nets still changing.
+- The UI runs the simulation in bounded slices and shows a warning for circuits that do not settle.
+
+### 4.4 Performance
+
+- Use integer ids and contiguous arrays in the hot path. No string lookups and no per-event heap allocation.
+- Add a benchmark (for example a long gate chain and a 10,000 gate circuit) and record events per second in `docs/`. Measure before optimizing.
+
+## 5. First version features
+
+**Components:** input switch, push button, clock, LED, constant 0 and 1, AND, OR, NOT, NAND, NOR, XOR, XNOR (2 to 8 inputs where it applies), buffer, tri-state buffer.
+
+**Editor:**
+
+- Component palette with search
+- Drag to place, snap to grid, rotate
+- Orthogonal wires with junctions; moving a component keeps its wires connected
+- Select, multi-select, move, delete, copy, paste
+- Undo and redo for every edit (`QUndoStack`)
+- Pan and zoom
+- Dark and light themes
+- Clear keyboard shortcuts
+
+**Simulation:**
+
+- Run, pause, step, reset
+- Click switches while running
+- Wire colors show `0`, `1`, `Z`, `X`, and do not rely on color alone
+- Adjustable clock speed
+
+**Files:** JSON with a `formatVersion` field. Save then load must give an identical document. Invalid files show an error and never crash.
+
+## 6. Milestones
+
+Do them in order. Each one ends with a working, tested, committed state.
+
+| # | Goal | Done when |
+|---|------|-----------|
+| M0 | Project skeleton, CMake, empty window, tests, CI | Builds and tests pass on Windows and Linux |
+| M1 | `core` engine and basic components | All tests in section 7 pass |
+| M2 | Editor: place, move, wire, delete, undo | A half adder can be drawn |
+| M3 | Connect editor to engine | The half adder works live |
+| M4 | Save and load | Round-trip test passes |
+| M5 | Polish: themes, shortcuts, errors, example circuits | A new student can build a circuit without instructions |
+
+**After M5 (backlog, do not start yet):** flip-flops and latches, buses, registers, counters, mux and decoder, 7-segment display, 74xx ICs, timing diagram, truth table generator, K-map, circuit from boolean expression, user-made subcircuits, Arabic UI.
+
+## 7. Required tests for M1
+
+- Full truth table of every gate, including `X` and `Z` inputs
+- Net resolution for every pair of values
+- Tri-state bus with two drivers, including conflict
+- Half adder and full adder, all input combinations
+- Propagation delay: a change appears at the exact expected time
+- Static hazard (`A AND NOT A`) produces the expected one-unit glitch
+- A pulse shorter than a gate delay is filtered
+- NOR SR latch: starts `X`, then set, reset and hold work
+- Ring oscillator (NAND with an enable input: `0` to initialise, then `1`) reports `DidNotSettle` without hanging
+- Ring of NOT gates only settles at `X`, because NOT(`X`) = `X`
+- Same result when components are added in a different order
+
+## 8. How to work
+
+- Start by proposing a short plan for M0 and M1, including the main `core` types and their public API. Wait for approval, then implement.
+- Stop after each milestone. Summarize what works, how to run it, and what to try.
+- Write engine tests together with the code, preferably first.
+- Keep commits small and focused.
+- Never weaken or delete a test just to make it pass. If a rule in this file seems wrong, explain why and ask.
+- Do not add dependencies without saying why.
+- Record important design decisions in `docs/decisions.md`.
+- Keep this file up to date as the project grows.
