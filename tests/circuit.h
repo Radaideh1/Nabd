@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/basic_components.h"
+#include "core/sequential_components.h"
 #include "core/simulator.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -26,6 +27,7 @@ inline const Registry &registry() {
   static const Registry r = [] {
     Registry reg;
     registerBasicComponents(reg);
+    registerSequentialComponents(reg);
     return reg;
   }();
   return r;

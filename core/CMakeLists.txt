@@ -4,6 +4,7 @@ add_library(core STATIC
   src/event_queue.cpp
   src/netlist.cpp
   src/registry.cpp
+  src/sequential_components.cpp
   src/simulator.cpp
   src/version.cpp)
 target_include_directories(core PUBLIC include)

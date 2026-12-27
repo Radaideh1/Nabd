@@ -15,6 +15,7 @@ add_executable(unit_tests
   logic_test.cpp
   project_file_test.cpp
   random_test.cpp
+  sequential_test.cpp
   timing_test.cpp
   version_test.cpp)
 target_link_libraries(unit_tests PRIVATE core io Catch2::Catch2WithMain)
