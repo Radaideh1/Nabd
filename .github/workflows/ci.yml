@@ -56,3 +56,12 @@ jobs:
 
       - name: Test
         run: ctest --preset ${{ matrix.platform }}-${{ matrix.config }}
+
+      # The log needs a GitHub account; annotations are visible to everyone.
+      - name: Name the failed tests
+        if: failure()
+        shell: bash
+        run: |
+          cd build/${{ matrix.platform }}/Testing/Temporary || exit 0
+          sed 's/^/::error title=Failed test::/' LastTestsFailed*.log || true
+          grep -A 4 'FAILED:' LastTest.log | head -40 | tr -d '\r' | paste -sd '|' | sed 's/^/::error title=Details::/' || true
