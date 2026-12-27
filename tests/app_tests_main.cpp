@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "crash_trace.h"
+
 #include <QApplication>
 #include <QPalette>
 #include <QSettings>
@@ -6,6 +8,7 @@
 #include <catch2/catch_session.hpp>
 
 int main(int argc, char *argv[]) {
+  AddVectoredExceptionHandler(1, printCrash);
   QApplication qtApp(argc, argv);
   // Tests must not touch the settings of the person who runs them.
   const QTemporaryDir settings;

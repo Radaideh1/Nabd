@@ -36,7 +36,7 @@ if(BUILD_APP)
   find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
   add_executable(app_tests 
     app_tests_main.cpp edit_test.cpp editor_ui_test.cpp file_test.cpp polish_test.cpp simulation_test.cpp ui_window.h)
-  target_link_libraries(app_tests PRIVATE app_ui Catch2::Catch2 Qt6::Test)
+  target_link_libraries(app_tests PRIVATE app_ui Catch2::Catch2 Qt6::Test dbghelp)
   enable_warnings(app_tests)
   add_test(NAME app_edit COMMAND app_tests "[edit]")
   add_test(NAME app_ui COMMAND app_tests "[ui]")

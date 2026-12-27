@@ -1,0 +1,50 @@
+name: Diagnose
+
+on:
+  push:
+    branches: [diagnose-windows-crash]
+
+permissions:
+  contents: read
+
+jobs:
+  crash:
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: newest compiler, flags: "", toolset: "" }
+          - { name: newest compiler with asan, flags: "/fsanitize=address", toolset: "" }
+          - { name: compiler of 2022, flags: "", toolset: "-T v143" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: "6.8.3"
+          arch: win64_msvc2022_64
+          cache: true
+      - name: Configure
+        shell: pwsh
+        run: cmake --preset windows ${{ matrix.toolset }} "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /EHsc /Zi ${{ matrix.flags }}" "-DCMAKE_EXE_LINKER_FLAGS=/DEBUG /INCREMENTAL:NO"
+      - name: Build
+        shell: pwsh
+        run: cmake --build build/windows --config Release --target app_tests --parallel 4
+      - name: Run
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          compiler=$(sed -n 's/^set(CMAKE_CXX_COMPILER "\(.*\)")/\1/p' build/windows/CMakeFiles/*/CMakeCXXCompiler.cmake | head -1)
+          export PATH="$PATH:$(dirname "$(cygpath -u "$compiler")")" # the asan runtime is there
+          grep -m1 'CMAKE_CXX_COMPILER_VERSION ' build/windows/CMakeFiles/*/CMakeCXXCompiler.cmake | sed 's/^/::notice title=Compiler::/'
+          for tag in ui simulation files polish; do
+            code=0
+            build/windows/tests/Release/app_tests.exe "[$tag]" > "$tag.txt" 2>&1 || code=$?
+            trace=$(grep -E 'TRACE|ERROR: Addr|^ +#[0-9]+ ' "$tag.txt" | head -30 | tr -d '\r' | sed 's/%/%25/g' | paste -sd '|')
+            echo "::notice title=$tag exit $code::${trace:-no crash}"
+          done
