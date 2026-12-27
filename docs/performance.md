@@ -1,0 +1,21 @@
+# Engine performance
+
+Run `engine_bench` from a Release build; the optional argument is the number of
+seconds per circuit. An event is one output change.
+
+| Circuit | Events per second |
+|---|---|
+| Chain of 10,000 NOT gates (one event at a time) | 14.7 to 14.8 million |
+| Random circuit of 10,000 two-input gates | 7.3 to 7.5 million |
+
+Measured on 2026-12-27: AMD Ryzen 3 7320U laptop, Windows 11, MSVC 19.44,
+Release, four runs in a row, each the best of five parts. An earlier single run
+reached 24.6 and 12.4 million; the likely reason is the processor's variable
+clock speed, so compare numbers only when they were measured together.
+
+The benchmark also checks that running the engine allocates no memory. ctest
+runs a short version for that check only, not for the speed. The check is off
+in MSVC Debug builds, where every `std::vector` allocates a debugging helper.
+
+No optimization has been done yet. The event queue is a plain binary heap; if a
+real circuit turns out too slow, start by profiling that.
