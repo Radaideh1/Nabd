@@ -82,3 +82,33 @@ This is how microcontroller pins will fit in without changing the engine.
 `tests/random_test.cpp` contains a slow simulator written directly from the
 brief. 300 random circuits with feedback, shared nets and mixed delays must
 give the same value on every net at every tick, in any construction order.
+
+## 14. The document lives in `io`
+
+Saving needs the document model without Qt, and `app` already depends on `io`.
+Positions are whole grid steps. The shapes of the symbols, and so the positions
+of the pins, belong to `app`; the document only says which pin a wire ends on.
+
+## 15. Wires connect through their ends, not through their position
+
+A wire end names a pin or a junction. Moving parts can therefore never break or
+create a connection by accident, and crossing wires are not connected. There is
+one exception, because it is what students expect: placing or moving a pin
+exactly onto another pin wires the two together.
+
+An open ring marks a pin without a wire. Junctions join three or more wire ends
+and appear and disappear on their own.
+
+## 16. Edits are plain functions on the document
+
+`app/src/edit.h` knows nothing about widgets, so it can be tested with thousands
+of random edits. A drag shows the result of the same function on a copy, and the
+real document changes once, on release. `Editor::apply()` stores the difference
+as one undo step, so no edit needs undo code of its own.
+
+## 17. Automatic wire paths
+
+`edit::route()` tries a fixed set of simple shapes and takes the cheapest: short,
+few corners, not on top of other wires, not through components. It is not a full
+router; the user can add corners while drawing and move parts of a wire later.
+Lying on another wire is expensive because the two would look connected.

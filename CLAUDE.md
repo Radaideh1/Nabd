@@ -34,9 +34,9 @@ Check what is installed first. If Qt 6 or a compiler is missing, say exactly wha
 
 ```
 core/    simulation engine. Pure C++ standard library. NO Qt.
-io/      load/save project files. Depends on core. NO Qt.
+io/      document model, load/save project files. Depends on core. NO Qt.
 app/     Qt user interface. Depends on core and io.
-tests/   unit tests for core and io.
+tests/   unit tests for core and io, and tests that drive the real window.
 bench/   engine benchmark, results in docs/performance.md.
 docs/    design notes and decisions.
 ```
@@ -120,7 +120,7 @@ Feedback loops are legal (latches, ring oscillators). The engine must never hang
 
 Do them in order. Each one ends with a working, tested, committed state.
 
-**Status:** M0 done. M1 implemented.
+**Status:** M0 and M1 done. M2 implemented.
 
 | # | Goal | Done when |
 |---|------|-----------|

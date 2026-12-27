@@ -3,9 +3,33 @@
 A free desktop circuit simulator for students, for Windows and Linux.
 Digital logic comes first; microcontrollers and IoT are planned later.
 
-**Status:** early development. The simulation engine works and is tested, but it
-is not connected to the user interface yet: the program opens an empty window. See [CLAUDE.md](CLAUDE.md) for the full brief and the
+**Status:** early development. Circuits can be drawn, and the simulation engine
+works and is tested, but the two are not connected yet, and drawings cannot be
+saved yet.
+See [CLAUDE.md](CLAUDE.md) for the full brief and the
 milestones, and [docs/decisions.md](docs/decisions.md) for design decisions.
+
+## Drawing a circuit
+
+- Drag components from the list, or search and press Enter.
+- Click a pin, then click another pin or a wire. Clicks on empty places add
+  corners. Dragging from pin to pin works too.
+- Drag a part of a wire to move it sideways.
+
+| Key | Action |
+|---|---|
+| W | Wire tool: also start a wire on another wire |
+| R, Shift+R | Rotate |
+| ] and [ | More or fewer gate inputs |
+| Arrow keys | Move the selection by one step |
+| Delete | Delete the selection |
+| Ctrl+Z, Ctrl+Y | Undo, redo |
+| Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+A | Cut, copy, paste, select all |
+| Ctrl+F | Search components |
+| F, Ctrl+0 | Fit the circuit, normal size |
+| Mouse wheel | Zoom |
+| Middle button, or Space and drag | Pan |
+| Esc | Cancel the wire, leave the wire tool, clear the selection |
 
 ## Build
 
