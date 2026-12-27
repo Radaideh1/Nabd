@@ -7,7 +7,14 @@ FetchContent_MakeAvailable(Catch2)
 list(APPEND CMAKE_MODULE_PATH "${Catch2_SOURCE_DIR}/extras")
 include(Catch)
 
-add_executable(unit_tests version_test.cpp)
+add_executable(unit_tests
+  api_test.cpp
+  circuits_test.cpp
+  gates_test.cpp
+  logic_test.cpp
+  random_test.cpp
+  timing_test.cpp
+  version_test.cpp)
 target_link_libraries(unit_tests PRIVATE core io Catch2::Catch2WithMain)
 target_compile_definitions(unit_tests PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}")
 enable_warnings(unit_tests)
