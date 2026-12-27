@@ -138,3 +138,45 @@ TEST_CASE("runUntil stops when the budget is used up and can continue") {
   CHECK(sim.runUntil(before + 10, 100).reachedTime);
   CHECK(sim.now() == before + 10);
 }
+
+TEST_CASE("stepping goes from one visible change to the next") {
+  Circuit c;
+  const auto in = c.input(L0);
+  const NetId a = c.gate("not", {in.net}, 3), b = c.gate("not", {a}, 4);
+  Simulator sim = c.simulator();
+  const auto next = [&] { return sim.stepToChange() ? sim.now() : Tick{0}; };
+  CHECK(next() == 1);
+  CHECK(next() == 4);
+  CHECK(next() == 8);
+  CHECK(sim.net(b) == L0);
+  CHECK(next() == 0); // nothing left
+  sim.setInput(in.id, L1);
+  CHECK(next() == 9);
+  CHECK(next() == 12);
+  CHECK(next() == 16);
+
+  Circuit clocked;
+  const NetId clk = clocked.net();
+  clocked.add("clock", {clk}, {.halfPeriod = 50});
+  Simulator clock = clocked.simulator();
+  for (const Tick expected : {1, 51, 101}) { // the timer alone is no step
+    REQUIRE(clock.stepToChange());
+    CHECK(clock.now() == expected);
+  }
+}
+
+TEST_CASE("the engine knows since when it is busy") {
+  Circuit c;
+  const auto enable = c.input(L0);
+  const NetId a = c.net();
+  c.gateTo(a, "nand", {enable.net, c.gate("not", {c.gate("not", {a})})});
+  Simulator sim = c.simulator();
+  runTo(sim, 100);
+  CHECK(sim.lastSettled() == 100);
+  sim.setInput(enable.id, L1);
+  runTo(sim, 500);
+  CHECK(sim.lastSettled() == 100);
+  sim.setInput(enable.id, L0);
+  runTo(sim, 600);
+  CHECK(sim.lastSettled() == 600);
+}

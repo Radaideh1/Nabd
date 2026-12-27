@@ -49,7 +49,14 @@ public:
   // waiting timer alone (an idle clock) does not count as unsettled.
   SettleResult settle(std::uint64_t maxEvents);
 
+  // Runs whole time steps until one of them changes a net. False if nothing
+  // is left to do, or if no net changed in `maxSteps` steps.
+  bool stepToChange(std::uint32_t maxSteps = 10'000);
+
   Tick now() const noexcept { return now_; }
+  // The last time at which no output change was pending. It stays far behind
+  // now() in a circuit that oscillates.
+  Tick lastSettled() const noexcept { return lastSettled_; }
   Logic net(NetId net) const { return nets_.at(static_cast<std::uint32_t>(net)); }
   // Value of the net at a pin, also for pins that are not connected.
   Logic pin(ComponentId component, std::uint32_t pin) const;
@@ -63,6 +70,8 @@ private:
   Netlist netlist_;
   Tick now_ = 0;
   std::uint64_t totalEvents_ = 0;
+  Tick lastSettled_ = 0;
+  bool netsChanged_ = false; // by the last time step
 
   std::vector<Logic> nets_;
   std::vector<std::uint64_t> netChangedAt_; // totalEvents_ at the last change

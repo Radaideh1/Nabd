@@ -22,7 +22,7 @@ inline constexpr Tick kMaxDelay = Tick{1} << 32;
 struct Params {
   std::uint32_t inputs = 2;      // gates with a variable number of inputs
   Tick delay = 0;                // 0 means the default delay of the type
-  Tick halfPeriod = 10;          // clock: ticks between two edges
+  Tick halfPeriod = 500;         // clock: ticks between two edges
   Logic initial = Logic::Zero;   // switch and button: value until setInput()
 
   bool operator==(const Params &) const = default;

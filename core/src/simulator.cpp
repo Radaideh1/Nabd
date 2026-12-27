@@ -25,6 +25,8 @@ Simulator::Simulator(Netlist netlist)
 void Simulator::reset() {
   now_ = 0;
   totalEvents_ = 0;
+  lastSettled_ = 0;
+  netsChanged_ = false;
   queue_.clear();
   pendingOutputs_ = 0;
   std::fill(state_.begin(), state_.end(), 0);
@@ -63,6 +65,7 @@ void Simulator::evaluateMarked() noexcept {
     evaluate(c);
   }
   markedComponents_.clear();
+  if (pendingOutputs_ == 0) lastSettled_ = now_;
 }
 
 void Simulator::evaluate(std::uint32_t id) noexcept {
@@ -128,6 +131,7 @@ std::uint64_t Simulator::step() noexcept {
     }
   }
   totalEvents_ += events;
+  netsChanged_ = false;
 
   for (const std::uint32_t net : markedNets_) {
     netMarked_[net] = 0;
@@ -137,6 +141,7 @@ std::uint64_t Simulator::step() noexcept {
     if (value == nets_[net]) continue;
     nets_[net] = value;
     netChangedAt_[net] = totalEvents_;
+    netsChanged_ = true;
     for (std::uint32_t i = netlist_.readerStart_[net]; i < netlist_.readerStart_[net + 1]; ++i)
       markComponent(netlist_.readers_[i]);
   }
@@ -156,8 +161,18 @@ RunResult Simulator::runUntil(Tick time, std::uint64_t eventBudget) {
     result.events += step();
   }
   now_ = std::max(now_, time);
+  if (pendingOutputs_ == 0) lastSettled_ = now_;
   result.reachedTime = true;
   return result;
+}
+
+bool Simulator::stepToChange(std::uint32_t maxSteps) {
+  evaluateMarked();
+  for (std::uint32_t i = 0; i < maxSteps && !queue_.empty(); ++i) {
+    step();
+    if (netsChanged_) return true;
+  }
+  return false;
 }
 
 SettleResult Simulator::settle(std::uint64_t maxEvents) {
