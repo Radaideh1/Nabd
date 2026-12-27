@@ -109,6 +109,8 @@ void EditorView::keyPressEvent(QKeyEvent *event) {
     spaceDown_ = true;
     updateCursor();
     break;
+  case Qt::Key_Return:
+  case Qt::Key_Enter: editorScene_.operateSelection(); break;
   case Qt::Key_Left: editorScene_.nudgeSelection(-1, 0); break;
   case Qt::Key_Right: editorScene_.nudgeSelection(1, 0); break;
   case Qt::Key_Up: editorScene_.nudgeSelection(0, -1); break;

@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "core/netlist.h"
+#include "io/document.h"
+
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace io {
+
+// The electrical content of a document, without positions. Nets are numbered
+// by the first pin on them, so two drawings with the same connections give
+// equal parts, however their wires run.
+struct Circuit {
+  static constexpr std::uint32_t kOpen = 0xFFFFFFFFu;
+
+  struct Part {
+    ItemId item = 0;
+    std::string type;
+    core::Params params;
+    std::vector<std::uint32_t> nets; // for each pin; kOpen if not connected
+    bool operator==(const Part &) const = default;
+  };
+
+  std::vector<Part> parts; // in order of item id
+  std::uint32_t netCount = 0;
+  std::map<ItemId, std::uint32_t> wireNets;
+  std::map<ItemId, std::uint32_t> junctionNets;
+
+  // Number of the part, which is also its core::ComponentId.
+  std::optional<std::uint32_t> partOf(ItemId item) const;
+};
+
+// Both throw std::invalid_argument for a document that makes no sense, such as
+// an unknown component type or a wire that ends on a missing pin.
+Circuit findCircuit(const Document &doc, const core::Registry &registry);
+// Net n of the circuit becomes core::NetId{n}.
+core::Netlist buildNetlist(const Circuit &circuit, const core::Registry &registry);
+
+} // namespace io

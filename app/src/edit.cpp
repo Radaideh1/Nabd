@@ -22,6 +22,7 @@ Point rotated(Point p, int quarterTurns) {
 }
 
 int length(Point a, Point b) { return std::abs(a.x - b.x) + std::abs(a.y - b.y); }
+bool onSegment(Point a, Point b, Point p) { return length(a, p) + length(p, b) == length(a, b); }
 int sign(int v) { return (v > 0) - (v < 0); }
 bool contains(const Ids &ids, ItemId id) { return ids.count(id) != 0; }
 
@@ -64,19 +65,19 @@ Path withEnds(Path path, Point front, Point back) {
 
 // Restores the wires after `change` has moved some of their ends.
 template <typename Change> void keepingWires(Document &doc, Change change) {
-  std::map<ItemId, Path> before;
-  for (const auto &[id, wire] : doc.wires) before.emplace(id, wirePath(doc, wire));
+  std::map<ItemId, Path> oldPaths;
+  for (const auto &[id, wire] : doc.wires) oldPaths.emplace(id, wirePath(doc, wire));
   change();
   for (auto &[id, wire] : doc.wires) {
     const Point a = endPosition(doc, wire.a), b = endPosition(doc, wire.b);
-    const Path &old = before.at(id);
+    const Path &old = oldPaths.at(id);
     if (old.front() == a && old.back() == b) continue;
     setPath(wire, withEnds(old, a, b));
-    // Keep the shape unless it now lies on top of another wire.
+    // Keep the shape unless it now seems connected to something else.
     if (a - old.front() == b - old.back()) continue;
-    if (const int covered = overlap(doc, wirePath(doc, wire), id)) {
+    if (const int before = clashes(doc, wirePath(doc, wire), id)) {
       const Path other = route(doc, routeEnd(doc, wire.a), routeEnd(doc, wire.b), {}, id);
-      if (overlap(doc, other, id) < covered) setPath(wire, other);
+      if (clashes(doc, other, id) < before) setPath(wire, other);
     }
   }
 }
@@ -149,7 +150,7 @@ Path wirePath(const Document &doc, const io::Wire &wire) {
 
 std::optional<std::size_t> segmentAt(const Path &path, Point p) {
   for (std::size_t i = 0; i + 1 < path.size(); ++i)
-    if (length(path[i], p) + length(p, path[i + 1]) == length(path[i], path[i + 1])) return i;
+    if (onSegment(path[i], path[i + 1], p)) return i;
   return std::nullopt;
 }
 
@@ -169,73 +170,99 @@ Path simplified(const Path &path) {
 
 namespace {
 
-struct Segment {
-  Point a, b;
+// The rectangle around a path. Most wires are nowhere near each other, and
+// comparing the rectangles first saves nearly all of the work.
+struct Box {
+  int left, top, right, bottom;
+
+  explicit Box(const Path &path) : left(path[0].x), top(path[0].y), right(left), bottom(top) {
+    for (const Point p : path) {
+      left = std::min(left, p.x), right = std::max(right, p.x);
+      top = std::min(top, p.y), bottom = std::max(bottom, p.y);
+    }
+  }
+  bool contains(Point p) const { return p.x >= left && p.x <= right && p.y >= top && p.y <= bottom; }
+  bool meets(const Box &o) const { return o.left <= right && o.right >= left && o.top <= bottom && o.bottom >= top; }
 };
 
-std::vector<Segment> wireSegments(const Document &doc, ItemId exceptWire) {
-  std::vector<Segment> segments;
-  for (const auto &[id, wire] : doc.wires) {
-    if (id == exceptWire) continue;
-    Point last = endPosition(doc, wire.a);
-    for (const Point p : wire.bends) {
-      segments.push_back({last, p});
-      last = p;
-    }
-    segments.push_back({last, endPosition(doc, wire.b)});
-  }
-  return segments;
-}
+struct WireLine {
+  Path path;
+  Box box;
+};
 
-int overlap(const std::vector<Segment> &segments, const Path &path) {
+// Everything a path should keep away from.
+struct Surroundings {
+  std::vector<WireLine> wires;
+  std::vector<Point> pins;
+
+  Surroundings(const Document &doc, ItemId exceptWire) {
+    for (const auto &[id, wire] : doc.wires)
+      if (id != exceptWire) {
+        Path path = wirePath(doc, wire);
+        const Box box(path);
+        wires.push_back({std::move(path), box});
+      }
+    for (const auto &[id, c] : doc.components)
+      for (const PinShape &pin : findSymbol(c.type)->pins(c.params))
+        pins.push_back(c.position + rotated(pin.position, c.rotation));
+  }
+};
+
+struct Clash {
+  int own = 0;     // with wires that meet the path at one of its ends
+  int foreign = 0; // with everything else
+};
+
+Clash findClashes(const Surroundings &around, const Path &path) {
   const auto shared = [](int a1, int a2, int b1, int b2) {
     return std::max(0, std::min(std::max(a1, a2), std::max(b1, b2)) - std::max(std::min(a1, a2), std::min(b1, b2)));
   };
-  int total = 0;
-  for (std::size_t i = 0; i + 1 < path.size(); ++i) {
-    const Point a = path[i], b = path[i + 1];
-    for (const auto &[c, d] : segments) {
-      if (a.y == b.y && c.y == d.y && a.y == c.y) total += shared(a.x, b.x, c.x, d.x);
-      if (a.x == b.x && c.x == d.x && a.x == c.x) total += shared(a.y, b.y, c.y, d.y);
+  const auto isEnd = [&path](Point p) { return p == path.front() || p == path.back(); };
+  Clash result;
+  const Box box(path);
+  for (const auto &[other, otherBox] : around.wires) {
+    if (!box.meets(otherBox)) continue;
+    int count = 0;
+    bool own = false;
+    for (std::size_t k = 0; k + 1 < other.size(); ++k) {
+      const Point c = other[k], d = other[k + 1];
+      own = own || onSegment(c, d, path.front()) || onSegment(c, d, path.back());
+      for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+        const Point a = path[i], b = path[i + 1];
+        if (a.y == b.y && c.y == d.y && a.y == c.y) count += shared(a.x, b.x, c.x, d.x);
+        if (a.x == b.x && c.x == d.x && a.x == c.x) count += shared(a.y, b.y, c.y, d.y);
+        if (i > 0 && onSegment(c, d, a)) ++count; // a corner of the path
+        if (!isEnd(c) && onSegment(a, b, c)) ++count;
+        if (k + 2 == other.size() && !isEnd(d) && onSegment(a, b, d)) ++count;
+      }
     }
+    (own ? result.own : result.foreign) += count;
   }
-  return total;
+  for (const Point pin : around.pins)
+    if (box.contains(pin) && !isEnd(pin))
+      for (std::size_t i = 0; i + 1 < path.size(); ++i) result.foreign += onSegment(path[i], path[i + 1], pin);
+  return result;
 }
 
 } // namespace
 
-int overlap(const Document &doc, const Path &path, ItemId exceptWire) {
-  return overlap(wireSegments(doc, exceptWire), path);
+int clashes(const Document &doc, const Path &path, ItemId exceptWire) {
+  return findClashes(Surroundings(doc, exceptWire), path).foreign;
 }
 
 RouteEnd routeEnd(const Document &doc, const WireEnd &end) { return {endPosition(doc, end), endDirection(doc, end)}; }
 
 Path route(const Document &doc, RouteEnd from, RouteEnd to, Point heading, ItemId exceptWire) {
-  const std::vector<Segment> wires = wireSegments(doc, exceptWire);
+  const Surroundings around(doc, exceptWire);
   std::vector<QRectF> bodies;
   for (const auto &[id, c] : doc.components) {
     const QRectF body = QTransform().rotate(90 * c.rotation).mapRect(findSymbol(c.type)->body(c.params));
-    bodies.push_back(body.translated(c.position.x, c.position.y));
+    bodies.push_back(body.translated(c.position.x, c.position.y).adjusted(-0.3, -0.3, 0.3, 0.3));
   }
-
-  const Point s = from.point + from.direction, t = to.point + to.direction;
-  std::vector<Path> middles = {{{t.x, s.y}}, {{s.x, t.y}}};
-  for (const int shift : {0, -2, 2, -4, 4}) {
-    const int x = (s.x + t.x) / 2 + shift, y = (s.y + t.y) / 2 + shift;
-    middles.push_back({{x, s.y}, {x, t.y}});
-    middles.push_back({{s.x, y}, {t.x, y}});
-  }
-  for (const int x : {std::min(s.x, t.x) - 3, std::max(s.x, t.x) + 3}) middles.push_back({{x, s.y}, {x, t.y}});
-  for (const int y : {std::min(s.y, t.y) - 4, std::max(s.y, t.y) + 4}) middles.push_back({{s.x, y}, {t.x, y}});
 
   Path best;
   int bestCost = std::numeric_limits<int>::max();
-  for (const Path &middle : middles) {
-    Path path{from.point, s};
-    path.insert(path.end(), middle.begin(), middle.end());
-    path.push_back(t);
-    path.push_back(to.point);
-    int cost = 0;
+  const auto consider = [&](const Path &path, int cost) {
     Point last = heading;
     for (std::size_t i = 0; i + 1 < path.size(); ++i) {
       const Point a = path[i], b = path[i + 1];
@@ -245,19 +272,70 @@ Path route(const Document &doc, RouteEnd from, RouteEnd to, Point heading, ItemI
       if (last.x * d.x + last.y * d.y < 0) cost += 1000; // turns back on itself
       else if (last != Point{} && last != d) cost += 3;
       last = d;
+    }
+    // The cheap part decides first: most shapes need no closer look.
+    if (cost >= bestCost) return;
+    for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+      const Point a = path[i], b = path[i + 1];
+      if (a == b) continue;
       for (const QRectF &body : bodies)
         if (std::max(a.x, b.x) > body.left() && std::min(a.x, b.x) < body.right() &&
             std::max(a.y, b.y) > body.top() && std::min(a.y, b.y) < body.bottom())
           cost += 100;
     }
-    path = simplified(path);
-    if (cost < bestCost) cost += 50 * overlap(wires, path);
-    if (cost < bestCost) {
-      bestCost = cost;
-      best = std::move(path);
+    if (cost >= bestCost) return;
+    Path tidy = simplified(path);
+    const Clash clash = findClashes(around, tidy);
+    cost += 50 * clash.foreign + 2 * clash.own;
+    if (cost >= bestCost) return;
+    bestCost = cost;
+    best = std::move(tidy);
+  };
+
+  // Leave each end by one step, or by another distance if that avoids a clash.
+  // Without a direction there is only one way.
+  const auto leads = [](const RouteEnd &end) {
+    return end.direction == Point{} ? std::vector<int>{0} : std::vector<int>{1, 2, 3, 0};
+  };
+  const auto leadCost = [](const RouteEnd &end, int lead) { return lead == 0 && end.direction != Point{} ? 10 : 0; };
+  for (const int fromLead : leads(from))
+    for (const int toLead : leads(to)) {
+      const Point s{from.point.x + fromLead * from.direction.x, from.point.y + fromLead * from.direction.y};
+      const Point t{to.point.x + toLead * to.direction.x, to.point.y + toLead * to.direction.y};
+      const int extra = leadCost(from, fromLead) + leadCost(to, toLead);
+      const auto shape = [&](Point p, Point q) { consider({from.point, s, p, q, t, to.point}, extra); };
+      shape({t.x, s.y}, {t.x, s.y});
+      shape({s.x, t.y}, {s.x, t.y});
+      const auto throughX = [&](int x) { shape({x, s.y}, {x, t.y}); };
+      const auto throughY = [&](int y) { shape({s.x, y}, {t.x, y}); };
+      for (const int shift : {0, -1, 1, -2, 2, -4, 4}) {
+        throughX((s.x + t.x) / 2 + shift);
+        throughY((s.y + t.y) / 2 + shift);
+      }
+      throughX(std::min(s.x, t.x) - 3);
+      throughX(std::max(s.x, t.x) + 3);
+      for (const int away : {4, 6}) {
+        throughY(std::min(s.y, t.y) - away);
+        throughY(std::max(s.y, t.y) + away);
+      }
     }
-  }
   return best;
+}
+
+std::vector<Point> branchPoints(const std::vector<Path> &paths) {
+  std::set<Point> corners, branches;
+  if (paths.size() < 2) return {};
+  for (const Path &path : paths) corners.insert(path.begin(), path.end());
+  for (const Point p : corners) {
+    std::set<Point> directions;
+    for (const Path &path : paths)
+      for (std::size_t i = 0; i + 1 < path.size(); ++i)
+        if (onSegment(path[i], path[i + 1], p))
+          for (const Point end : {path[i], path[i + 1]})
+            if (end != p) directions.insert({sign(end.x - p.x), sign(end.y - p.y)});
+    if (directions.size() >= 3) branches.insert(p);
+  }
+  return {branches.begin(), branches.end()};
 }
 
 bool connected(const Document &doc, const WireEnd &a, const WireEnd &b) {

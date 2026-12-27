@@ -2,6 +2,7 @@
 #include "symbols.h"
 
 #include <QPainterPath>
+#include <QTransform>
 
 #include <algorithm>
 #include <cmath>
@@ -37,7 +38,7 @@ QRectF gateBody(const Params &p) {
 }
 QRectF singleBody(const Params &) { return {-1.7, -1.5, 3.4, 3}; }
 QRectF sourceBody(const Params &) { return {-2, -1.2, 3.2, 2.4}; }
-QRectF ledBody(const Params &) { return {-1.1, -1.1, 2.2, 2.2}; }
+QRectF ledBody(const Params &) { return {-1.4, -1.4, 2.8, 2.8}; }
 
 void line(QPainter &g, double x1, double y1, double x2, double y2) {
   g.drawLine(QPointF(x1, y1), QPointF(x2, y2));
@@ -46,7 +47,7 @@ void line(QPainter &g, double x1, double y1, double x2, double y2) {
 enum class Shape { And, Or, Xor };
 
 template <Shape S, bool Inverted>
-void drawGate(QPainter &g, const Params &p, const SymbolColors &colors, int) {
+void drawGate(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &) {
   const double tip = Inverted ? 1.5 : 2.0;
   for (std::uint32_t i = 0; i < p.inputs; ++i) {
     const double y = inputY(p, i);
@@ -87,7 +88,7 @@ void drawGate(QPainter &g, const Params &p, const SymbolColors &colors, int) {
 }
 
 template <bool Inverted>
-void drawTriangle(QPainter &g, const Params &, const SymbolColors &colors, int) {
+void drawTriangle(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) {
   const double tip = Inverted ? 1.0 : 1.5;
   line(g, -3, 0, -1.5, 0);
   line(g, tip, 0, 3, 0);
@@ -96,9 +97,9 @@ void drawTriangle(QPainter &g, const Params &, const SymbolColors &colors, int) 
   if (Inverted) g.drawEllipse(QPointF(tip + 0.35, 0), 0.35, 0.35);
 }
 
-void drawTristate(QPainter &g, const Params &p, const SymbolColors &colors, int rotation) {
+void drawTristate(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
   line(g, 0, 2, 0, 0.7);
-  drawTriangle<false>(g, p, colors, rotation);
+  drawTriangle<false>(g, p, colors, state);
 }
 
 void sourceBox(QPainter &g, const SymbolColors &colors) {
@@ -107,41 +108,62 @@ void sourceBox(QPainter &g, const SymbolColors &colors) {
   g.drawRoundedRect(QRectF(-2, -1.2, 3, 2.4), 0.3, 0.3);
 }
 
-void drawSwitch(QPainter &g, const Params &p, const SymbolColors &colors, int) {
+void drawSwitch(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
   sourceBox(g, colors);
   // A slider: left is 0, right is 1.
   g.drawRoundedRect(QRectF(-1.5, -0.55, 2, 1.1), 0.55, 0.55);
   g.setBrush(colors.line);
-  g.drawEllipse(QPointF(p.initial == core::Logic::One ? -0.05 : -0.95, 0), 0.3, 0.3);
+  g.drawEllipse(QPointF(state.value.value_or(p.initial) == core::Logic::One ? -0.05 : -0.95, 0), 0.3, 0.3);
 }
 
-void drawButton(QPainter &g, const Params &, const SymbolColors &colors, int) {
+void drawButton(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &state) {
   sourceBox(g, colors);
   g.drawEllipse(QPointF(-0.5, 0), 0.8, 0.8);
-  g.drawEllipse(QPointF(-0.5, 0), 0.45, 0.45);
+  const bool pressed = state.value == core::Logic::One;
+  if (pressed) g.setBrush(state.lit);
+  g.drawEllipse(QPointF(-0.5, 0), pressed ? 0.6 : 0.45, pressed ? 0.6 : 0.45);
 }
 
-void drawClock(QPainter &g, const Params &, const SymbolColors &colors, int) {
+void drawClock(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) {
   sourceBox(g, colors);
   g.drawPolyline(QPolygonF({{-1.6, 0.5}, {-1.1, 0.5}, {-1.1, -0.5}, {-0.5, -0.5}, {-0.5, 0.5}, {0.1, 0.5}, {0.1, -0.5}, {0.6, -0.5}}));
 }
 
-template <char Digit> void drawConstant(QPainter &g, const Params &, const SymbolColors &colors, int rotation) {
-  sourceBox(g, colors);
-  g.translate(-0.5, 0);
+void drawText(QPainter &g, const char *text, QPointF center, int rotation) {
+  g.save();
+  g.translate(center);
   g.rotate(-90 * rotation);
   QFont font = g.font();
   font.setPixelSize(20); // drawn at a tenth of the size: tiny fonts are inexact
   g.setFont(font);
   g.scale(0.1, 0.1);
-  g.drawText(QRectF(-15, -15, 30, 30), Qt::AlignCenter, QString(QLatin1Char(Digit)));
+  g.drawText(QRectF(-15, -15, 30, 30), Qt::AlignCenter, QString::fromLatin1(text));
+  g.restore();
 }
 
-void drawLed(QPainter &g, const Params &, const SymbolColors &colors, int) {
+template <bool One>
+void drawConstant(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &state) {
+  sourceBox(g, colors);
+  drawText(g, One ? "1" : "0", {-0.5, 0}, state.rotation);
+}
+
+void drawLed(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &state) {
   line(g, -2, 0, -1, 0);
   g.setBrush(colors.fill);
+  if (state.value == core::Logic::One) g.setBrush(state.lit);
   g.drawEllipse(QPointF(0, 0), 1, 1);
-  g.drawArc(QRectF(-0.6, -0.6, 1.2, 1.2), 100 * 16, 70 * 16); // reflection
+  if (state.value == core::Logic::One) {
+    // Rays, so that "on" does not depend on the color.
+    for (int i = 0; i < 8; ++i) {
+      if (i == 4) continue; // the pin is there
+      const QTransform turn = QTransform().rotate(45 * i);
+      g.drawLine(turn.map(QPointF(1.35, 0)), turn.map(QPointF(1.8, 0)));
+    }
+  } else if (state.value && *state.value != core::Logic::Zero) {
+    drawText(g, "?", {0, 0}, state.rotation); // Z or X
+  } else {
+    g.drawArc(QRectF(-0.6, -0.6, 1.2, 1.2), 100 * 16, 70 * 16); // reflection
+  }
 }
 
 } // namespace
@@ -155,8 +177,8 @@ const std::vector<Symbol> &symbols() {
       {"switch", "Switch", in, "input toggle", false, sourcePins, sourceBody, drawSwitch},
       {"button", "Push button", in, "input press", false, sourcePins, sourceBody, drawButton},
       {"clock", "Clock", in, "input oscillator pulse", false, sourcePins, sourceBody, drawClock},
-      {"const0", "Constant 0", in, "input low ground zero", false, sourcePins, sourceBody, drawConstant<'0'>},
-      {"const1", "Constant 1", in, "input high power one", false, sourcePins, sourceBody, drawConstant<'1'>},
+      {"const0", "Constant 0", in, "input low ground zero", false, sourcePins, sourceBody, drawConstant<false>},
+      {"const1", "Constant 1", in, "input high power one", false, sourcePins, sourceBody, drawConstant<true>},
       {"led", "LED", out, "output light lamp", false, ledPins, ledBody, drawLed},
       {"and", "AND", gates, "gate", true, gatePins, gateBody, drawGate<Shape::And, false>},
       {"or", "OR", gates, "gate", true, gatePins, gateBody, drawGate<Shape::Or, false>},

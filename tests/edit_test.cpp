@@ -129,8 +129,10 @@ TEST_CASE("automatic paths do not lie on other wires or cross components", "[edi
   Document doc;
   const ItemId a = addComponent(doc, "switch", {0, 0}), b = addComponent(doc, "led", {30, 0});
   wire(doc, pin(a, 0), pin(b, 0));
-  CHECK(overlap(doc, {{5, 0}, {9, 0}, {9, 5}}) == 4);
-  CHECK(overlap(doc, {{5, -5}, {5, 5}}) == 0); // crossing is fine
+  CHECK(clashes(doc, {{5, -5}, {5, 5}}) == 0);           // crossing is fine
+  CHECK(clashes(doc, {{5, -5}, {5, 0}, {9, 0}, {9, 5}}) == 6); // 4 steps and 2 corners on the wire
+  CHECK(clashes(doc, {{2, -5}, {2, 5}}) == 2);           // over a pin and the end of the wire there
+  CHECK(clashes(doc, {{5, 0}, {5, 5}}) == 0);            // starts on the wire: a branch
 
   // Pulled down to the level of the first wire, the second one gets out of it.
   const ItemId c = addComponent(doc, "switch", {8, -10}), d = addComponent(doc, "led", {20, -10});
@@ -140,7 +142,7 @@ TEST_CASE("automatic paths do not lie on other wires or cross components", "[edi
   moveSegment(doc, second, 1, {3, 0});
   moveItems(doc, {c}, {0, 6});
   CHECK(problem(doc) == "");
-  CHECK(overlap(doc, wirePath(doc, doc.wires.at(second)), second) == 0);
+  CHECK(clashes(doc, wirePath(doc, doc.wires.at(second)), second) == 0);
 
   // A gate stands in the straight way between two pins.
   Document blocked;
@@ -275,3 +277,9 @@ TEST_CASE("random edits, part 1", "[random1]") { checkRandomEdits(0); }
 TEST_CASE("random edits, part 2", "[random2]") { checkRandomEdits(10); }
 TEST_CASE("random edits, part 3", "[random3]") { checkRandomEdits(20); }
 TEST_CASE("random edits, part 4", "[random4]") { checkRandomEdits(30); }
+
+TEST_CASE("lines of one net get a dot where they branch", "[edit]") {
+  CHECK(branchPoints({{{0, 0}, {10, 0}}, {{0, 0}, {4, 0}, {4, 5}}}) == std::vector<Point>{{4, 0}});
+  CHECK(branchPoints({{{0, 0}, {10, 0}}, {{10, 0}, {10, 5}}}).empty()); // just a corner
+  CHECK(branchPoints({{{0, 0}, {10, 0}}}).empty());
+}

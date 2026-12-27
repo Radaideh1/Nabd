@@ -4,30 +4,41 @@
 #include "app_info.h"
 #include "editor_view.h"
 #include "palette.h"
+#include "value_legend.h"
 
+#include <QComboBox>
 #include <QDockWidget>
 #include <QLabel>
 #include <QMenuBar>
 #include <QStatusBar>
 #include <QToolBar>
+#include <QVBoxLayout>
 
 namespace app {
 
 MainWindow::MainWindow(QWidget *parent)
-    : QMainWindow(parent), scene_(new EditorScene(editor_, this)), view_(new EditorView(*scene_)), palette_(new Palette) {
+    : QMainWindow(parent), scene_(new EditorScene(editor_, simulation_, this)), view_(new EditorView(*scene_)), palette_(new Palette),
+      warning_(new QLabel) {
   setWindowTitle(QString::fromUtf8(kDisplayName));
   resize(1100, 700);
-  setCentralWidget(view_);
+  warning_->setText(tr("⚠ This circuit does not settle: the marked wires keep changing."));
+  warning_->setStyleSheet("background: #FFE860; color: black; padding: 6px;");
+  warning_->setWordWrap(true);
+  warning_->hide();
+  connect(&simulation_, &Simulation::stabilityChanged, warning_, &QLabel::setVisible);
+  auto *center = new QWidget;
+  auto *layout = new QVBoxLayout(center);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(0);
+  layout->addWidget(warning_);
+  layout->addWidget(view_);
+  setCentralWidget(center);
 
   auto *dock = new QDockWidget(tr("Components"), this);
   dock->setObjectName("components");
   dock->setFeatures(QDockWidget::DockWidgetMovable);
   dock->setWidget(palette_);
   addDockWidget(Qt::LeftDockWidgetArea, dock);
-
-  auto *hint = new QLabel(tr("Drag a component from the list into the drawing area."));
-  statusBar()->addWidget(hint, 1);
-  connect(scene_, &EditorScene::hintChanged, hint, &QLabel::setText);
 
   connect(palette_, &Palette::componentChosen, this, [this](const QString &type) {
     // Step aside when the place is taken, so that nothing hides another part.
@@ -39,13 +50,77 @@ MainWindow::MainWindow(QWidget *parent)
   });
 
   createActions();
+  createSimulationActions();
+  createStatusBar();
+  simulation_.setRunning(true);
   view_->centerOn(0, 0);
   view_->setFocus();
 }
 
 // The scene reports a last selection change while it is deleted, when the
 // actions may already be gone.
-MainWindow::~MainWindow() { scene_->disconnect(this); }
+MainWindow::~MainWindow() {
+  scene_->disconnect(this);
+  simulation_.setRunning(false);
+}
+
+void MainWindow::createStatusBar() {
+  auto *hint = new QLabel(tr("Drag a component from the list into the drawing area."));
+  statusBar()->addWidget(hint, 1);
+  connect(scene_, &EditorScene::hintChanged, hint, &QLabel::setText);
+
+  auto *state = new QLabel;
+  statusBar()->addPermanentWidget(state);
+  const auto update = [this, state] {
+    state->setText((simulation_.running() ? tr("Running, time %1") : tr("Paused, time %1")).arg(simulation_.time()));
+  };
+  connect(&simulation_, &Simulation::valuesChanged, state, update);
+  connect(&simulation_, &Simulation::runningChanged, state, update);
+  update();
+  statusBar()->addPermanentWidget(new ValueLegend);
+}
+
+void MainWindow::createSimulationActions() {
+  QMenu *menu = menuBar()->addMenu(tr("&Simulation"));
+  addToolBarBreak(); // one row for both would not fit a small screen
+  QToolBar *bar = addToolBar(tr("Simulation"));
+  bar->setObjectName("simulation");
+  bar->setMovable(false);
+  const auto add = [&](const QString &text, const QKeySequence &key, auto run) {
+    auto *action = new QAction(text, this);
+    action->setShortcut(key);
+    connect(action, &QAction::triggered, this, run);
+    menu->addAction(action);
+    bar->addAction(action);
+    return action;
+  };
+
+  QAction *run = add({}, QKeySequence("F5"), [this] { simulation_.setRunning(!simulation_.running()); });
+  const auto name = [run](bool running) {
+    run->setText(running ? tr("&Pause") : tr("&Run"));
+    run->setToolTip(running ? tr("Pause (F5)") : tr("Run (F5)"));
+  };
+  connect(&simulation_, &Simulation::runningChanged, run, name);
+  name(simulation_.running());
+  add(tr("&Step"), QKeySequence("F6"), [this] { simulation_.step(); })
+      ->setToolTip(tr("Pause and go to the next change (F6)"));
+  add(tr("R&eset"), QKeySequence("F7"), [this] { simulation_.reset(); })
+      ->setToolTip(tr("Start again from time 0; switches keep their position (F7)"));
+
+  auto *speed = new QComboBox;
+  speed->setAccessibleName(tr("Clock speed"));
+  speed->setToolTip(tr("Speed of clocks"));
+  for (const double hertz : {0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 1000.0})
+    speed->addItem(tr("%1 Hz").arg(hertz), hertz);
+  speed->setCurrentIndex(speed->findData(simulation_.clockFrequency()));
+  connect(speed, &QComboBox::activated, this, [this, speed] {
+    simulation_.setClockFrequency(speed->currentData().toDouble());
+    view_->setFocus(); // keys belong to the drawing again
+  });
+  bar->addSeparator();
+  bar->addWidget(new QLabel(tr(" Clock speed: ")));
+  bar->addWidget(speed);
+}
 
 void MainWindow::createActions() {
   QMenu *edit = menuBar()->addMenu(tr("&Edit"));

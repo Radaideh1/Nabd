@@ -3,6 +3,7 @@
 
 #include "editor.h"
 #include "items.h"
+#include "simulation.h"
 
 #include <QGraphicsScene>
 
@@ -19,7 +20,7 @@ class EditorScene : public QGraphicsScene {
   Q_OBJECT
 
 public:
-  explicit EditorScene(Editor &editor, QObject *parent = nullptr);
+  EditorScene(Editor &editor, Simulation &simulation, QObject *parent = nullptr);
 
   edit::Ids selectedIds() const;
   void select(const edit::Ids &ids);
@@ -38,6 +39,7 @@ public slots:
   void cut();
   void paste();
   void selectEverything();
+  void operateSelection(); // toggles switches and presses buttons
   // Stops a drag or an unfinished wire. False if there was none.
   bool cancel();
 
@@ -68,6 +70,8 @@ private:
   };
 
   void show(const io::Document &doc);
+  void updateValues();
+  void releasePressedButton();
   std::optional<Anchor> anchorAt(QPointF at, bool pinsOnly) const;
   DocumentItem *itemUnder(QPointF at) const;
   void startWire(const Anchor &from, QPointF at);
@@ -77,6 +81,7 @@ private:
   void updateHint();
 
   Editor &editor_;
+  Simulation &simulation_;
   std::map<io::ItemId, ComponentItem *> components_;
   std::map<io::ItemId, WireItem *> wires_;
   std::map<io::ItemId, JunctionItem *> junctions_;
@@ -86,6 +91,8 @@ private:
   QPointF pressedAt_;
   io::ItemId pressedItem_ = 0;
   bool selectOnlyPressed_ = false; // on release, if it was not a drag
+  bool operatePressed_ = false;    // the same: a plain click on a switch
+  io::ItemId pressedButton_ = 0;
 
   Anchor wireStart_;
   edit::Path corners_;       // chosen by the user, without the start

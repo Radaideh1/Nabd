@@ -11,7 +11,10 @@ add_library(app_ui STATIC
   src/items.cpp src/items.h
   src/main_window.cpp src/main_window.h
   src/palette.cpp src/palette.h
-  src/symbols.cpp src/symbols.h)
+  src/simulation.cpp src/simulation.h
+  src/symbols.cpp src/symbols.h
+  src/value_legend.cpp src/value_legend.h
+  src/value_style.cpp src/value_style.h)
 set_target_properties(app_ui PROPERTIES AUTOMOC ON)
 target_include_directories(app_ui PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(app_ui PUBLIC core io Qt6::Widgets)

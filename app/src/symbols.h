@@ -6,6 +6,7 @@
 #include <QPainter>
 #include <QString>
 
+#include <optional>
 #include <vector>
 
 namespace app {
@@ -16,6 +17,13 @@ namespace app {
 struct SymbolColors {
   QColor line;
   QColor fill;
+};
+
+struct SymbolState {
+  int rotation = 0; // only needed to keep text upright
+  // Position of a switch or button, or the value at the pin of an LED.
+  std::optional<core::Logic> value;
+  QColor lit; // fill of an LED or button that is on
 };
 
 struct PinShape {
@@ -31,8 +39,7 @@ struct Symbol {
   bool variableInputs;
   std::vector<PinShape> (*pins)(const core::Params &); // order as in core
   QRectF (*body)(const core::Params &);                // in grid steps
-  // Draws in grid steps. `rotation` is only needed to keep text upright.
-  void (*draw)(QPainter &, const core::Params &, const SymbolColors &, int rotation);
+  void (*draw)(QPainter &, const core::Params &, const SymbolColors &, const SymbolState &); // in grid steps
 };
 
 const std::vector<Symbol> &symbols();              // in palette order

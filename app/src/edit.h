@@ -29,9 +29,11 @@ Point endDirection(const Document &doc, const WireEnd &end);
 Path wirePath(const Document &doc, const io::Wire &wire);
 // Number of the part (path[i] to path[i + 1]) that contains the point.
 std::optional<std::size_t> segmentAt(const Path &path, Point p);
-// Length of the parts of the path that lie on top of wires. Two wires in one
-// place look connected even when they are not, so this should be 0.
-int overlap(const Document &doc, const Path &path, ItemId exceptWire = 0);
+// How much the path seems connected to things it is not connected to: the
+// length on top of other wires, plus corners that touch them, plus pins and
+// junctions it runs over. Plain crossings do not count. Wires that meet the
+// path at one of its ends are not counted either. Should be 0.
+int clashes(const Document &doc, const Path &path, ItemId exceptWire = 0);
 
 struct RouteEnd {
   Point point;
@@ -45,6 +47,9 @@ RouteEnd routeEnd(const Document &doc, const WireEnd &end);
 Path route(const Document &doc, RouteEnd from, RouteEnd to, Point heading = {}, ItemId exceptWire = 0);
 // Drops repeated points and points in the middle of a straight line.
 Path simplified(const Path &path);
+
+// Places where lines of one net run in three or more directions.
+std::vector<Point> branchPoints(const std::vector<Path> &pathsOfNet);
 
 // True when the two ends belong to the same net.
 bool connected(const Document &doc, const WireEnd &a, const WireEnd &b);

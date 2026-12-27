@@ -2,8 +2,11 @@
 #pragma once
 
 #include "editor.h"
+#include "simulation.h"
 
 #include <QMainWindow>
+
+class QLabel;
 
 namespace app {
 
@@ -19,16 +22,21 @@ public:
   ~MainWindow() override;
 
   Editor &editor() { return editor_; }
+  Simulation &simulation() { return simulation_; }
   EditorScene &scene() { return *scene_; }
   EditorView &view() { return *view_; }
 
 private:
   void createActions();
+  void createSimulationActions();
+  void createStatusBar();
 
   Editor editor_;
+  Simulation simulation_;
   EditorScene *scene_;
   EditorView *view_;
   Palette *palette_;
+  QLabel *warning_;
 };
 
 } // namespace app

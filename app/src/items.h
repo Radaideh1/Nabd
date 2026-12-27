@@ -5,6 +5,7 @@
 
 #include <QGraphicsItem>
 
+#include <optional>
 #include <vector>
 
 // What the scene shows. The items only draw; EditorScene does all editing.
@@ -28,6 +29,10 @@ public:
   using DocumentItem::DocumentItem;
   // `wired` tells for each pin whether a wire ends there.
   void show(const io::Component &component, std::vector<bool> wired);
+  // `position` is that of a switch or button; `pins` has a value per pin, or
+  // is empty when the component is not simulated.
+  void setValues(std::optional<core::Logic> position, std::vector<core::Logic> pins);
+  std::size_t pinCount() const { return wired_.size(); }
 
   QRectF boundingRect() const override;
   QPainterPath shape() const override; // the body without the pins
@@ -36,13 +41,20 @@ public:
 private:
   io::Component component_;
   std::vector<bool> wired_;
+  std::optional<core::Logic> position_;
+  std::vector<core::Logic> pins_;
 };
 
 class WireItem : public DocumentItem {
 public:
   using DocumentItem::DocumentItem;
   void show(const edit::Path &path);
+  // Marks places where the line meets others of its net.
+  void setDots(std::vector<io::Point> dots);
+  const std::vector<io::Point> &dots() const { return dots_; }
   const edit::Path &path() const { return path_; }
+  void setValue(std::optional<core::Logic> value, bool unstable);
+  std::optional<core::Logic> value() const { return value_; }
 
   QRectF boundingRect() const override;
   QPainterPath shape() const override;
@@ -50,13 +62,21 @@ public:
 
 private:
   edit::Path path_;
+  std::optional<core::Logic> value_;
+  bool unstable_ = false;
+  std::vector<io::Point> dots_;
 };
 
 class JunctionItem : public DocumentItem {
 public:
   using DocumentItem::DocumentItem;
+  void setValue(std::optional<core::Logic> value);
+
   QRectF boundingRect() const override;
   void paint(QPainter *, const QStyleOptionGraphicsItem *, QWidget *) override;
+
+private:
+  std::optional<core::Logic> value_;
 };
 
 QPainterPath polyline(const edit::Path &path);

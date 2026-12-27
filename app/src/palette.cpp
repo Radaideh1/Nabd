@@ -45,7 +45,7 @@ QIcon symbolIcon(const Symbol &symbol, const QPalette &palette, qreal pixelRatio
   g.scale(6.4, 6.4);
   const SymbolColors colors{palette.color(QPalette::Text), palette.color(QPalette::Base)};
   g.setPen(QPen(colors.line, kLineWidth * 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-  symbol.draw(g, {}, colors, 0);
+  symbol.draw(g, {}, colors, {});
   return QIcon(pixmap);
 }
 

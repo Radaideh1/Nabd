@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace app {
 namespace {
@@ -38,17 +39,19 @@ void removeMissing(std::map<io::ItemId, Item *> &items, const std::map<io::ItemI
 
 } // namespace
 
-EditorScene::EditorScene(Editor &editor, QObject *parent)
-    : QGraphicsScene(-kExtent / 2, -kExtent / 2, kExtent, kExtent, parent), editor_(editor),
+EditorScene::EditorScene(Editor &editor, Simulation &simulation, QObject *parent)
+    : QGraphicsScene(-kExtent / 2, -kExtent / 2, kExtent, kExtent, parent), editor_(editor), simulation_(simulation),
       wirePreview_(addPath({})), marker_(addEllipse(-5, -5, 10, 10)) {
   wirePreview_->setZValue(3);
   marker_->setZValue(4);
   marker_->hide();
   connect(&editor_, &Editor::documentChanged, this, [this] {
+    simulation_.setDocument(editor_.document()); // first: show() asks for its nets
     cancel(); // an undo in the middle of a drag must not leave a stale preview
     show(editor_.document());
     updateHint();
   });
+  connect(&simulation_, &Simulation::valuesChanged, this, &EditorScene::updateValues);
 }
 
 // --- Display ---
@@ -76,9 +79,31 @@ void EditorScene::show(const io::Document &doc) {
 
   for (const auto &[id, component] : doc.components)
     itemFor(components_, id, 1)->show(component, std::move(wired[id]));
-  for (const auto &[id, wire] : doc.wires) itemFor(wires_, id, 0)->show(edit::wirePath(doc, wire));
+  std::map<std::uint32_t, std::vector<io::ItemId>> nets;
+  for (const auto &[id, wire] : doc.wires) {
+    itemFor(wires_, id, 0)->show(edit::wirePath(doc, wire));
+    wires_[id]->setDots({});
+    if (const auto net = simulation_.wireNet(id)) nets[*net].push_back(id);
+  }
+  for (const auto &[net, ids] : nets) {
+    std::vector<edit::Path> paths;
+    for (const io::ItemId id : ids) paths.push_back(wires_[id]->path());
+    wires_[ids.front()]->setDots(edit::branchPoints(paths));
+  }
   for (const auto &[id, junction] : doc.junctions)
     itemFor(junctions_, id, 2)->setPos(toScene(junction.position));
+  updateValues();
+}
+
+void EditorScene::updateValues() {
+  for (const auto &[id, item] : wires_) item->setValue(simulation_.wireValue(id), simulation_.wireUnstable(id));
+  for (const auto &[id, item] : junctions_) item->setValue(simulation_.junctionValue(id));
+  for (const auto &[id, item] : components_) {
+    std::vector<core::Logic> pins;
+    for (std::uint32_t pin = 0; pin < item->pinCount(); ++pin)
+      if (const auto value = simulation_.pinValue(id, pin)) pins.push_back(*value);
+    item->setValues(simulation_.inputPosition(id), std::move(pins));
+  }
 }
 
 void EditorScene::drawBackground(QPainter *g, const QRectF &rect) {
@@ -104,7 +129,7 @@ void EditorScene::updateHint() {
   else if (wireTool_)
     emit hintChanged(tr("Wire tool: click a pin or a wire to start. Esc returns to selecting."));
   else
-    emit hintChanged(tr("Click a pin to start a wire. Press W to start on another wire."));
+    emit hintChanged(tr("Click a pin to start a wire. Click a switch to change it. Press W to start on another wire."));
 }
 
 // --- Selection and commands ---
@@ -210,7 +235,20 @@ void EditorScene::setWireTool(bool on) {
   updateHint();
 }
 
+void EditorScene::operateSelection() {
+  for (const io::ItemId id : selectedIds()) {
+    simulation_.toggle(id);
+    simulation_.pressButton(id);
+    simulation_.releaseButton(id);
+  }
+}
+
+void EditorScene::releasePressedButton() {
+  if (pressedButton_ != 0) simulation_.releaseButton(std::exchange(pressedButton_, 0));
+}
+
 bool EditorScene::cancel() {
+  releasePressedButton();
   if (mode_ == Mode::Idle) return false;
   const bool active = mode_ != Mode::Pressed;
   mode_ = Mode::Idle;
@@ -360,6 +398,12 @@ void EditorScene::mousePressEvent(QGraphicsSceneMouseEvent *event) {
   mode_ = Mode::Pressed;
   pressedAt_ = at;
   pressedItem_ = item->id();
+  // Switches work at any time; a drag moves them like other components.
+  operatePressed_ = !extend;
+  if (operatePressed_ && editor_.document().components.contains(pressedItem_)) {
+    pressedButton_ = pressedItem_;
+    simulation_.pressButton(pressedItem_);
+  }
 }
 
 void EditorScene::mouseMoveEvent(QGraphicsSceneMouseEvent *event) {
@@ -379,6 +423,7 @@ void EditorScene::mouseMoveEvent(QGraphicsSceneMouseEvent *event) {
 
   if (mode_ == Mode::Pressed) {
     if (std::hypot(at.x() - pressedAt_.x(), at.y() - pressedAt_.y()) < kDragStart) return;
+    releasePressedButton();
     const bool aloneOnWire = wires_.contains(pressedItem_) && selectedIds().size() == 1;
     mode_ = aloneOnWire ? Mode::Segment : Mode::Moving;
   }
@@ -406,6 +451,8 @@ void EditorScene::mouseReleaseEvent(QGraphicsSceneMouseEvent *event) {
   if (mode_ == Mode::Pressed) {
     mode_ = Mode::Idle;
     if (selectOnlyPressed_) select({pressedItem_});
+    releasePressedButton();
+    if (operatePressed_) simulation_.toggle(pressedItem_);
     return;
   }
   if (mode_ == Mode::Idle) {
