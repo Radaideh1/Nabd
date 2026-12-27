@@ -57,7 +57,8 @@ QRectF labelPlace(const io::Component &c, const Symbol &symbol) {
   if (!used({0, -1})) text.moveBottom(area.top() - kGap);
   else if (!used({0, 1})) text.moveTop(area.bottom() + kGap);
   else if (!used({1, 0})) text.moveLeft(area.right() + kGap);
-  else text.moveRight(area.left() - kGap);
+  else if (!used({-1, 0})) text.moveRight(area.left() - kGap);
+  else text.moveBottomLeft({area.right() - 5, area.top() - kGap}); // at the corner, where no pin is
   return text;
 }
 

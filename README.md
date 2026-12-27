@@ -16,6 +16,7 @@ To start with a finished circuit, open one under File > Examples.
 - Click a pin, then click another pin or a wire. Clicks on empty places add
   corners. Dragging from pin to pin works too.
 - Drag a part of a wire to move it sideways.
+- Latches and flip-flops start unknown (X). Give them a reset or set first.
 - Press F2 to name the selected component. The right mouse button opens a menu.
 - Gates with 3, 4, 6 and 8 inputs are at the end of the list.
 

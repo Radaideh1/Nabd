@@ -15,7 +15,7 @@ namespace {
 using core::Params;
 using io::Point;
 
-constexpr Point kLeft{-1, 0}, kRight{1, 0}, kDown{0, 1};
+constexpr Point kLeft{-1, 0}, kRight{1, 0}, kDown{0, 1}, kUp{0, -1};
 
 int inputY(const Params &p, std::uint32_t i) {
   return 2 * static_cast<int>(i) - (static_cast<int>(p.inputs) - 1);
@@ -33,6 +33,19 @@ std::vector<PinShape> tristatePins(const Params &) {
 }
 std::vector<PinShape> sourcePins(const Params &) { return {{{2, 0}, kRight}}; }
 std::vector<PinShape> ledPins(const Params &) { return {{{-2, 0}, kLeft}}; }
+
+// Boxes with memory: inputs on the left, Q and not Q on the right. Flip-flops
+// also have set on top and reset at the bottom.
+std::vector<PinShape> latchPins(const Params &) {
+  return {{{-4, -2}, kLeft}, {{-4, 2}, kLeft}, {{4, -2}, kRight}, {{4, 2}, kRight}};
+}
+std::vector<PinShape> flipFlopPins(const Params &) {
+  return {{{-4, -2}, kLeft}, {{-4, 2}, kLeft}, {{0, -4}, kUp}, {{0, 4}, kDown}, {{4, -2}, kRight}, {{4, 2}, kRight}};
+}
+std::vector<PinShape> jkPins(const Params &) {
+  return {{{-4, -2}, kLeft}, {{-4, 0}, kLeft}, {{-4, 2}, kLeft}, {{0, -4}, kUp}, {{0, 4}, kDown}, {{4, -2}, kRight}, {{4, 2}, kRight}};
+}
+QRectF boxBody(const Params &) { return {-3, -3, 6, 6}; }
 
 QRectF gateBody(const Params &p) {
   const double half = std::max(2.0, static_cast<double>(p.inputs));
@@ -131,16 +144,46 @@ void drawClock(QPainter &g, const Params &, const SymbolColors &colors, const Sy
   g.drawPolyline(QPolygonF({{-1.6, 0.5}, {-1.1, 0.5}, {-1.1, -0.5}, {-0.5, -0.5}, {-0.5, 0.5}, {0.1, 0.5}, {0.1, -0.5}, {0.6, -0.5}}));
 }
 
-void drawText(QPainter &g, const char *text, QPointF center, int rotation) {
+void drawText(QPainter &g, const char *text, QPointF center, int rotation, int size = 20, bool overline = false) {
   g.save();
   g.translate(center);
   g.rotate(-90 * rotation);
   QFont font = g.font();
-  font.setPixelSize(20); // drawn at a tenth of the size: tiny fonts are inexact
+  font.setOverline(overline);
+  font.setPixelSize(size); // drawn at a tenth of the size: tiny fonts are inexact
   g.setFont(font);
   g.scale(0.1, 0.1);
   g.drawText(QRectF(-15, -15, 30, 30), Qt::AlignCenter, QString::fromLatin1(text));
   g.restore();
+}
+
+enum class Memory { SrLatch, DLatch, D, Jk, T };
+
+template <Memory M>
+void drawMemory(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
+  constexpr bool clocked = M == Memory::D || M == Memory::Jk || M == Memory::T;
+  for (const PinShape &pin : M == Memory::Jk ? jkPins(p) : clocked ? flipFlopPins(p) : latchPins(p)) {
+    const Point end = pin.position - pin.direction;
+    line(g, pin.position.x, pin.position.y, end.x, end.y);
+  }
+  g.setBrush(colors.fill);
+  g.drawRect(boxBody(p));
+  const auto name = [&](const char *text, double x, double y, bool overline = false) {
+    drawText(g, text, {x, y}, state.rotation, 15, overline);
+  };
+  name("Q", 2.1, -2);
+  name("Q", 2.1, 2, true); // not Q
+  if constexpr (M == Memory::SrLatch) name("S", -2.2, -2), name("R", -2.2, 2);
+  if constexpr (M == Memory::DLatch) name("D", -2.2, -2), name("E", -2.2, 2);
+  if constexpr (M == Memory::D) name("D", -2.2, -2);
+  if constexpr (M == Memory::T) name("T", -2.2, -2);
+  if constexpr (M == Memory::Jk) name("J", -2.2, -2), name("K", -2.2, 2);
+  if constexpr (clocked) {
+    name("S", 0, -2.1);
+    name("R", 0, 2.1);
+    const double y = M == Memory::Jk ? 0 : 2; // the usual mark for "on the edge"
+    g.drawPolyline(QPolygonF({{-3, y - 0.6}, {-2, y}, {-3, y + 0.6}}));
+  }
 }
 
 template <bool One>
@@ -175,6 +218,7 @@ const std::vector<Symbol> &symbols() {
   static const char *const out = QT_TRANSLATE_NOOP("Symbols", "Outputs");
   static const char *const gates = QT_TRANSLATE_NOOP("Symbols", "Gates");
   static const char *const buffers = QT_TRANSLATE_NOOP("Symbols", "Buffers");
+  static const char *const memory = QT_TRANSLATE_NOOP("Symbols", "Memory");
   static const std::vector<Symbol> all = {
       {"switch", "Switch", in, "input toggle", false, sourcePins, sourceBody, drawSwitch},
       {"button", "Push button", in, "input press", false, sourcePins, sourceBody, drawButton},
@@ -191,6 +235,11 @@ const std::vector<Symbol> &symbols() {
       {"xnor", "XNOR", gates, "gate exclusive", true, gatePins, gateBody, drawGate<Shape::Xor, true>},
       {"buffer", "Buffer", buffers, "gate driver", false, singlePins, singleBody, drawTriangle<false>},
       {"tristate", "Tri-state buffer", buffers, "gate driver bus enable three", false, tristatePins, singleBody, drawTristate},
+      {"srlatch", "SR latch", memory, "set reset bit store", false, latchPins, boxBody, drawMemory<Memory::SrLatch>},
+      {"dlatch", "D latch", memory, "data enable bit store", false, latchPins, boxBody, drawMemory<Memory::DLatch>},
+      {"dff", "D flip-flop", memory, "data clock edge register bit store", false, flipFlopPins, boxBody, drawMemory<Memory::D>},
+      {"jkff", "JK flip-flop", memory, "clock edge toggle bit store", false, jkPins, boxBody, drawMemory<Memory::Jk>},
+      {"tff", "T flip-flop", memory, "clock edge toggle counter bit store", false, flipFlopPins, boxBody, drawMemory<Memory::T>},
   };
   return all;
 }

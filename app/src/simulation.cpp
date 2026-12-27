@@ -2,6 +2,7 @@
 #include "simulation.h"
 
 #include "core/basic_components.h"
+#include "core/sequential_components.h"
 
 #include <algorithm>
 #include <exception>
@@ -22,6 +23,7 @@ constexpr core::Tick kFirstCheck = 200;         // ticks
 
 Simulation::Simulation(QObject *parent) : QObject(parent), nextCheck_(kFirstCheck) {
   core::registerBasicComponents(registry_);
+  core::registerSequentialComponents(registry_);
   timer_.setInterval(kFrameMs);
   timer_.setTimerType(Qt::PreciseTimer);
   connect(&timer_, &QTimer::timeout, this, [this] { advance(static_cast<double>(sinceTick_.restart()) / 1000); });

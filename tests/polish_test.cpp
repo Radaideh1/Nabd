@@ -112,7 +112,7 @@ TEST_CASE("components can be named", "[polish]") {
 
 TEST_CASE("a name stays readable and off the wires when turned", "[polish]") {
   Polish w;
-  for (const char *type : {"switch", "led", "and", "not", "tristate"}) {
+  for (const char *type : {"switch", "led", "and", "not", "tristate", "srlatch", "dff", "jkff"}) {
     const ItemId id = w.drop(type, {0, 0});
     w.window.scene().setLabel(id, "Name");
     for (int turn = 0; turn < 4; ++turn) {
@@ -234,6 +234,53 @@ TEST_CASE("the examples do what they say", "[polish]") {
     CHECK(w.gives({}, "Q", q));
     CHECK(w.gives({}, "Not Q", q == L1 ? L0 : L1));
   }
+
+  // Ten full clock periods in the reset state and after it.
+  const auto period = [&sim] {
+    for (int i = 0; i < 10; ++i) sim.advance(0.1);
+  };
+  const auto bits = [&](const std::vector<std::string> &names) {
+    std::string text;
+    for (const std::string &name : names) text += "01ZX"[static_cast<int>(*sim.pinValue(w.named(name), 0))];
+    return text;
+  };
+  const auto press = [&](const char *button) {
+    sim.pressButton(w.named(button));
+    sim.advance(0.01);
+    sim.releaseButton(w.named(button));
+    sim.advance(0.01);
+  };
+  w.open("3-bit counter");
+  CHECK(bits({"4", "2", "1"}) == "XXX");
+  press("Reset");
+  CHECK(bits({"4", "2", "1"}) == "000");
+  for (const char *count : {"001", "010", "011", "100", "101", "110", "111", "000", "001"}) {
+    period();
+    CHECK(bits({"4", "2", "1"}) == count);
+  }
+  w.screenshot("counter");
+
+  w.open("4-bit shift register");
+  press("Reset");
+  CHECK(bits({"Q0", "Q1", "Q2", "Q3"}) == "0000");
+  sim.toggle(w.named("Data"));
+  period();
+  CHECK(bits({"Q0", "Q1", "Q2", "Q3"}) == "1000");
+  sim.toggle(w.named("Data"));
+  for (const char *next : {"0100", "0010", "0001", "0000"}) {
+    period();
+    CHECK(bits({"Q0", "Q1", "Q2", "Q3"}) == next);
+  }
+
+  w.open("Latch and flip-flop");
+  period(); // the clock is low again after 1.0 s, high from 0.5 s
+  CHECK(bits({"Latch", "Flip-flop"}) == "00");
+  for (int i = 0; i < 6; ++i) sim.advance(0.1); // high
+  sim.toggle(w.named("D"));
+  sim.advance(0.05);
+  CHECK(bits({"Latch", "Flip-flop"}) == "10"); // only the latch follows
+  period();
+  CHECK(bits({"Latch", "Flip-flop"}) == "11");
 
   w.open("Clock with enable");
   sim.setRunning(true);

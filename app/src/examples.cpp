@@ -124,6 +124,57 @@ Document latch() {
   return d.doc;
 }
 
+Document latchAndFlipFlop() {
+  Drawing d;
+  const ItemId data = d.add("switch", {0, 0}, "D"), clock = d.add("clock", {0, 8}, "Clock");
+  const ItemId latch = d.add("dlatch", {20, 2}), flipFlop = d.add("dff", {20, 16});
+  const ItemId upper = d.add("led", {34, 0}, "Latch"), lower = d.add("led", {34, 14}, "Flip-flop");
+  d.wire(data, 0, latch, 0);
+  d.wire(clock, 0, latch, 1);
+  d.wire(data, 0, flipFlop, 0);
+  d.wire(clock, 0, flipFlop, 1);
+  d.wire(latch, 2, upper, 0);
+  d.wire(flipFlop, 4, lower, 0);
+  return d.doc;
+}
+
+Document counter() {
+  Drawing d;
+  const ItemId clock = d.add("clock", {-20, 2}, "Clock"), reset = d.add("button", {-20, 12}, "Reset");
+  ItemId previous = 0;
+  for (int i = 0; i < 3; ++i) {
+    const int x = 24 * i;
+    const ItemId one = d.add("const1", {x - 9, -2}), flipFlop = d.add("tff", {x, 0});
+    const ItemId led = d.add("led", {x + 8, -9}, i == 0 ? "1" : i == 1 ? "2" : "4");
+    d.wire(one, 0, flipFlop, 0);
+    if (i == 0) d.wire(clock, 0, flipFlop, 1);
+    else d.wire(previous, 5, flipFlop, 1); // not Q rises when Q falls
+    d.wire(flipFlop, 4, led, 0);
+    d.wire(reset, 0, flipFlop, 3);
+    previous = flipFlop;
+  }
+  return d.doc;
+}
+
+Document shiftRegister() {
+  Drawing d;
+  const ItemId data = d.add("switch", {-16, -2}, "Data"), clock = d.add("clock", {-16, 7}, "Clock");
+  const ItemId reset = d.add("button", {-16, 14}, "Reset");
+  static const char *const names[] = {"Q0", "Q1", "Q2", "Q3"};
+  ItemId previous = 0;
+  for (int i = 0; i < 4; ++i) {
+    const int x = 16 * i;
+    const ItemId flipFlop = d.add("dff", {x, 0}), led = d.add("led", {x + 8, -9}, names[i]);
+    if (i == 0) d.wire(data, 0, flipFlop, 0);
+    else d.wire(previous, 4, flipFlop, 0);
+    d.wire(flipFlop, 4, led, 0);
+    d.wire(clock, 0, flipFlop, 1);
+    d.wire(reset, 0, flipFlop, 3);
+    previous = flipFlop;
+  }
+  return d.doc;
+}
+
 Document bus() {
   Drawing d;
   const ItemId a = d.add("switch", {0, 0}, "A"), sendA = d.add("switch", {0, 7}, "Send A");
@@ -155,6 +206,12 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Adds three bits. Chain several of them to add larger numbers."), fullAdder},
       {QT_TRANSLATE_NOOP("Examples", "Set-reset latch"),
        QT_TRANSLATE_NOOP("Examples", "Remembers one bit. It starts unknown (X): press Set or Reset, let go, and Q keeps its value."), latch},
+      {QT_TRANSLATE_NOOP("Examples", "Latch and flip-flop"),
+       QT_TRANSLATE_NOOP("Examples", "Click D at different moments: the latch follows D while the clock is 1, the flip-flop only looks when the clock rises."), latchAndFlipFlop},
+      {QT_TRANSLATE_NOOP("Examples", "3-bit counter"),
+       QT_TRANSLATE_NOOP("Examples", "Press Reset first, because flip-flops start unknown (X). Then it counts from 0 to 7: add up the numbers of the lights that are on."), counter},
+      {QT_TRANSLATE_NOOP("Examples", "4-bit shift register"),
+       QT_TRANSLATE_NOOP("Examples", "Press Reset, then click Data: its value moves one place to the right with every clock."), shiftRegister},
       {QT_TRANSLATE_NOOP("Examples", "Shared bus"),
        QT_TRANSLATE_NOOP("Examples", "Two senders share one wire. With no sender it is Z; with both sending different values it is X."), bus},
   };

@@ -225,4 +225,23 @@ The first check for joined outputs crashed in release builds made with MSVC
 AddressSanitizer found nothing, and all indices are in range, so an optimizer
 error is the likely cause, but this is not proven. The check is now a simpler
 function in `io` with tests of its own. The crash was found only because CI
-builds with a newer compiler than the development computer.
+builds with a newer compiler than the development computer. With the new
+function the same CI job passes.
+
+## 33. Latches and flip-flops
+
+- They are components of their own, not built from gates. Students can still build
+  latches from gates, and the example "Set-reset latch" shows it.
+- They start at `X`, like real parts after power-on. The counter example says to
+  press Reset first.
+- Flip-flops act on the rising edge. Set and Reset are active high and act without
+  the clock. While not connected they are inactive. This is the only exception to
+  "`Z` counts as `X`"; without it every flip-flop would need two extra wires.
+- Set and Reset together give `X` on both outputs, because it is not allowed and
+  parts differ in what they do.
+- An unknown clock may rise at any moment, so the value becomes `X` unless the edge
+  would not change it. A test replaces unknown inputs by every combination of 0
+  and 1 and compares the results. It found that the first version missed edges
+  while the clock stayed unknown.
+- There are no setup and hold times: data that changes together with the clock is
+  taken with its new value.
