@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Generated from app_info.h.in. Edit the values in the top-level CMakeLists.txt.
+#pragma once
+
+namespace app {
+
+inline constexpr char kDisplayName[] = "@APP_DISPLAY_NAME@";
+inline constexpr char kVersion[] = "@PROJECT_VERSION@";
+
+} // namespace app

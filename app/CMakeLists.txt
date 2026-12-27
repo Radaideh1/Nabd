@@ -1,0 +1,23 @@
+find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
+
+configure_file(src/app_info.h.in generated/app_info.h @ONLY)
+
+# The UI is a library so that tests can link it without the main() function.
+add_library(app_ui STATIC src/main_window.cpp src/main_window.h)
+set_target_properties(app_ui PROPERTIES AUTOMOC ON)
+target_include_directories(app_ui PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(app_ui PUBLIC core io Qt6::Widgets)
+enable_warnings(app_ui)
+
+add_executable(app WIN32 src/main.cpp)
+set_target_properties(app PROPERTIES OUTPUT_NAME "${APP_DISPLAY_NAME}")
+target_link_libraries(app PRIVATE app_ui)
+enable_warnings(app)
+
+# Put the Qt DLLs next to the executable so it can be started by double-click.
+if(WIN32 AND TARGET Qt6::windeployqt)
+  add_custom_command(TARGET app POST_BUILD
+    COMMAND Qt6::windeployqt --no-translations --no-compiler-runtime
+            --verbose 0 "$<TARGET_FILE:app>"
+    VERBATIM)
+endif()
