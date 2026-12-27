@@ -3,9 +3,8 @@
 A free desktop circuit simulator for students, for Windows and Linux.
 Digital logic comes first; microcontrollers and IoT are planned later.
 
-**Status:** early development. Circuits can be drawn, and the simulation engine
-works and is tested, but the two are not connected yet, and drawings cannot be
-saved yet.
+**Status:** early development. Circuits can be drawn and work live. Drawings
+cannot be saved yet.
 See [CLAUDE.md](CLAUDE.md) for the full brief and the
 milestones, and [docs/decisions.md](docs/decisions.md) for design decisions.
 
@@ -16,8 +15,16 @@ milestones, and [docs/decisions.md](docs/decisions.md) for design decisions.
   corners. Dragging from pin to pin works too.
 - Drag a part of a wire to move it sideways.
 
+The circuit runs while you draw it. Click a switch to change it, or hold a push
+button down. Lines show the value of each wire: `0` thin, `1` thick, `Z` (not
+driven) dotted, `X` (unknown or conflict) dashed.
+
 | Key | Action |
 |---|---|
+| F5 | Run or pause |
+| F6 | Pause and go to the next change |
+| F7 | Reset |
+| Enter | Use the selected switches and buttons |
 | W | Wire tool: also start a wire on another wire |
 | R, Shift+R | Rotate |
 | ] and [ | More or fewer gate inputs |

@@ -112,3 +112,47 @@ as one undo step, so no edit needs undo code of its own.
 few corners, not on top of other wires, not through components. It is not a full
 router; the user can add corners while drawing and move parts of a wire later.
 Lying on another wire is expensive because the two would look connected.
+
+## 18. From drawing to netlist
+
+`io::findCircuit()` reduces a document to its connections and numbers the nets by
+the first pin on them. Two drawings with the same connections give equal results,
+so the simulation goes on undisturbed when a part is only moved or a wire takes
+another way. When connections do change, the simulation starts again from time 0
+with the switches as they are; what latches had stored is lost.
+
+## 19. There is no separate edit mode and run mode
+
+The simulation runs from the start, and drawing works while it runs. A click on
+a switch changes it, a drag moves it. Switch positions belong to the simulation,
+not to the document, so using a circuit does not fill the undo history.
+
+A button goes up only after the simulation has seen it down, because a quick
+click can be shorter than the time between two frames.
+
+## 20. Simulation time and clock speed
+
+A clock has 500 ticks between edges by default, and a gate delay is one tick, so
+up to 500 gates in a row settle within half a clock period. The clock speed sets
+how many ticks pass per second (1,000 at 1 Hz). A frame works for at most about
+12 ms; a circuit that is too large for the chosen speed runs slower instead of
+blocking the window.
+
+## 21. Finding circuits that do not settle
+
+When changes have been pending without a break for 200 ticks, a copy of the
+simulation runs ahead with a limited number of events. Only if the copy does not
+settle either is the warning shown. A long signal path therefore gives no false
+alarm, and it is checked again less and less often.
+
+## 22. Signal values have a color and a line pattern
+
+`0` thin, `1` thick, `Z` dotted, `X` dashed; an LED that is on also has rays, and
+shows `?` for `Z` and `X`. The status bar explains the patterns.
+
+## 23. Wires must not seem connected when they are not
+
+The first automatic paths only avoided lying on other wires. Corners of two nets
+that touch at one point are just as misleading, so paths now also avoid touching
+corners and foreign pins. In return, wires of one net that branch without a
+junction get a dot. Paths drawn or moved by hand are left as they are.
