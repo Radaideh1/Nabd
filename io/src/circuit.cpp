@@ -88,4 +88,21 @@ core::Netlist buildNetlist(const Circuit &circuit, const core::Registry &registr
   return builder.build();
 }
 
+// Kept this simple on purpose, see docs/decisions.md, entry 32.
+bool hasJoinedOutputs(const Circuit &circuit, const core::Registry &registry) {
+  enum class Driver : std::uint8_t { None, Tristate, Always };
+  std::vector<Driver> driverOf(circuit.netCount, Driver::None);
+  for (const Circuit::Part &part : circuit.parts) {
+    const Driver driver = part.type == "tristate" ? Driver::Tristate : Driver::Always;
+    const std::size_t inputs = registry.get(part.type).pins(part.params).inputs;
+    for (std::size_t pin = inputs; pin < part.nets.size(); ++pin) {
+      if (part.nets[pin] == Circuit::kOpen) continue;
+      Driver &other = driverOf.at(part.nets[pin]);
+      if (other != Driver::None && (other == Driver::Always || driver == Driver::Always)) return true;
+      other = driver;
+    }
+  }
+  return false;
+}
+
 } // namespace io

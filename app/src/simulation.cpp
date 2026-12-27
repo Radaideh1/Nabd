@@ -58,17 +58,7 @@ void Simulation::setDocument(const io::Document &doc) {
 }
 
 void Simulation::checkOutputs() {
-  std::vector<int> drivers(circuit_.netCount), always(circuit_.netCount);
-  for (const io::Circuit::Part &part : circuit_.parts) {
-    const core::PinLayout pins = registry_.get(part.type).pins(part.params);
-    for (std::uint32_t p = pins.inputs; p < pins.inputs + pins.outputs; ++p) {
-      if (part.nets[p] == io::Circuit::kOpen) continue;
-      ++drivers[part.nets[p]];
-      if (part.type != "tristate") ++always[part.nets[p]];
-    }
-  }
-  bool joined = false;
-  for (std::size_t net = 0; net < drivers.size(); ++net) joined = joined || (drivers[net] > 1 && always[net] > 0);
+  const bool joined = io::hasJoinedOutputs(circuit_, registry_);
   if (joined == outputsJoined_) return;
   outputsJoined_ = joined;
   emit outputsJoinedChanged(joined);

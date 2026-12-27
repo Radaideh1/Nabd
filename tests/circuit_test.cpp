@@ -79,3 +79,34 @@ TEST_CASE("documents that make no sense are rejected") {
   doc.junctions.clear();
   CHECK_THROWS_AS(io::findCircuit(doc, registry()), std::invalid_argument);
 }
+
+TEST_CASE("outputs that share a net are found") {
+  // Joins the outputs of the given parts, then reports.
+  const auto joined = [](const std::vector<std::string> &types) {
+    io::Document doc;
+    for (const std::string &type : types) {
+      const io::ItemId id = doc.nextId++;
+      doc.components[id] = {.type = type, .position = {0, 0}, .rotation = 0, .params = {}};
+      const core::PinLayout pins = registry().get(type).pins({});
+      const WireEnd end = WireEnd::ofPin(id, pins.outputs == 0 ? 0 : pins.inputs);
+      doc.junctions[1000] = {{5, 5}};
+      doc.wires[100 + id] = {end, WireEnd::ofJunction(1000), {}};
+    }
+    return io::hasJoinedOutputs(io::findCircuit(doc, registry()), registry());
+  };
+  CHECK_FALSE(joined({}));
+  CHECK_FALSE(joined({"switch"}));
+  CHECK_FALSE(joined({"led", "led"}));
+  CHECK_FALSE(joined({"and", "led", "led"}));
+  CHECK_FALSE(joined({"tristate", "tristate", "tristate", "led"}));
+  CHECK(joined({"switch", "switch"}));
+  CHECK(joined({"const0", "const0"})); // also while they agree
+  CHECK(joined({"switch", "tristate"}));
+  CHECK(joined({"tristate", "led", "switch"}));
+  CHECK(joined({"led", "clock", "led", "xor"}));
+
+  CHECK(io::hasJoinedOutputs(io::findCircuit(example(), registry()), registry()));
+  io::Document doc = example();
+  doc.wires.erase(7); // the second switch is alone again
+  CHECK_FALSE(io::hasJoinedOutputs(io::findCircuit(doc, registry()), registry()));
+}

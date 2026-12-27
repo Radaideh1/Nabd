@@ -217,3 +217,12 @@ example opens as a new, unsaved project.
 The empty drawing area shows the first three steps. F1 lists the keys, taken from
 the menus so that the list cannot be out of date. Two outputs on one wire give a
 warning at once, not only when their values differ, unless all are tri-state.
+
+## 32. A crash with one compiler only
+
+The first check for joined outputs crashed in release builds made with MSVC
+19.52 (Visual Studio 2026), and with no other compiler or configuration.
+AddressSanitizer found nothing, and all indices are in range, so an optimizer
+error is the likely cause, but this is not proven. The check is now a simpler
+function in `io` with tests of its own. The crash was found only because CI
+builds with a newer compiler than the development computer.
