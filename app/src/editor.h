@@ -21,6 +21,11 @@ public:
   // Makes `next` the current document. Nothing happens if it is unchanged.
   void apply(const QString &description, const io::Document &next);
 
+  // Starts with another document. This cannot be undone.
+  void load(io::Document doc);
+  bool modified() const { return !undoStack_.isClean(); }
+  void markSaved() { undoStack_.setClean(); }
+
 signals:
   void documentChanged();
 

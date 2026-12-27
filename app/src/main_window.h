@@ -26,10 +26,27 @@ public:
   EditorScene &scene() { return *scene_; }
   EditorView &view() { return *view_; }
 
+  // Both show a message and return false if it did not work.
+  bool openFile(const QString &path);
+  bool saveFile(const QString &path);
+  const QString &filePath() const { return path_; }
+
+protected:
+  void closeEvent(QCloseEvent *) override;
+
 private:
+  void createFileActions();
   void createActions();
   void createSimulationActions();
   void createStatusBar();
+
+  void startNew();
+  void open();
+  bool save();
+  bool saveAs();
+  // Offers to save changes. False if the user wants to stay.
+  bool mayLeave();
+  void setPath(const QString &path);
 
   Editor editor_;
   Simulation simulation_;
@@ -37,6 +54,7 @@ private:
   EditorView *view_;
   Palette *palette_;
   QLabel *warning_;
+  QString path_; // empty until the project is saved
 };
 
 } // namespace app

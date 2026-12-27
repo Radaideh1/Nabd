@@ -11,5 +11,6 @@ int main(int argc, char *argv[]) {
 
   app::MainWindow window;
   window.show();
+  if (const QStringList arguments = QApplication::arguments(); arguments.size() > 1) window.openFile(arguments.at(1));
   return QApplication::exec();
 }

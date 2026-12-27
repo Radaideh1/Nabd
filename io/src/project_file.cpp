@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "io/project_file.h"
+
+#include "io/circuit.h"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cstdint>
+
+namespace io {
+namespace {
+
+// Keeps the fields in the order in which they are written.
+using Json = nlohmann::ordered_json;
+
+constexpr const char *kFormat = "logic-circuit";
+constexpr std::int64_t kMaxCoordinate = 1'000'000; // far away from overflow
+constexpr std::int64_t kMaxId = 1'000'000'000;
+
+const char *const kValueNames[] = {"0", "1", "Z", "X"};
+
+// --- Writing ---
+
+Json pointToJson(Point p) { return Json::array({p.x, p.y}); }
+
+Json endToJson(const WireEnd &end) {
+  if (end.kind == WireEnd::Kind::Junction) return Json::object({{"junction", end.item}});
+  return Json::object({{"component", end.item}, {"pin", end.pin}});
+}
+
+// --- Reading ---
+
+[[noreturn]] void fail(const std::string &where, const std::string &why) { throw LoadError(where + ": " + why); }
+
+const Json &field(const Json &object, const char *name, const std::string &where) {
+  if (!object.is_object()) fail(where, "is not an object");
+  const auto it = object.find(name);
+  if (it == object.end()) fail(where, std::string("\"") + name + "\" is missing");
+  return *it;
+}
+
+std::int64_t integer(const Json &value, std::int64_t low, std::int64_t high, const std::string &where) {
+  if (!value.is_number_integer()) fail(where, "a whole number is expected");
+  // Large unsigned numbers would turn negative as int64.
+  const bool fits = !value.is_number_unsigned() || value.get<std::uint64_t>() <= static_cast<std::uint64_t>(INT64_MAX);
+  const std::int64_t number = fits ? value.get<std::int64_t>() : 0;
+  if (!fits || number < low || number > high) fail(where, "the number is out of range");
+  return number;
+}
+
+std::int64_t integerField(const Json &object, const char *name, std::int64_t low, std::int64_t high,
+                          const std::string &where) {
+  return integer(field(object, name, where), low, high, where + ", \"" + name + "\"");
+}
+
+const Json &arrayField(const Json &object, const char *name, const std::string &where) {
+  const Json &value = field(object, name, where);
+  if (!value.is_array()) fail(where, std::string("\"") + name + "\" is not a list");
+  return value;
+}
+
+Point pointFrom(const Json &value, const std::string &where) {
+  if (!value.is_array() || value.size() != 2) fail(where, "a position needs two numbers");
+  return {static_cast<int>(integer(value[0], -kMaxCoordinate, kMaxCoordinate, where)),
+          static_cast<int>(integer(value[1], -kMaxCoordinate, kMaxCoordinate, where))};
+}
+
+std::string textField(const Json &object, const char *name, const std::string &where) {
+  const Json &value = field(object, name, where);
+  if (!value.is_string()) fail(where, std::string("\"") + name + "\" is not a text");
+  return value.get<std::string>();
+}
+
+WireEnd endFrom(const Json &value, const std::string &where) {
+  if (value.is_object() && value.contains("junction"))
+    return WireEnd::ofJunction(static_cast<ItemId>(integerField(value, "junction", 1, kMaxId, where)));
+  return WireEnd::ofPin(static_cast<ItemId>(integerField(value, "component", 1, kMaxId, where)),
+                        static_cast<std::uint32_t>(integerField(value, "pin", 0, kMaxId, where)));
+}
+
+Component componentFrom(const Json &value, const core::Registry &registry, const std::string &where) {
+  Component c;
+  c.type = textField(value, "type", where);
+  const core::ComponentType *type = registry.find(c.type);
+  if (!type) fail(where, "unknown component type \"" + c.type + "\"");
+  c.position = pointFrom(field(value, "position", where), where);
+  c.rotation = static_cast<int>(integerField(value, "rotation", 0, 3, where));
+  c.params.inputs = static_cast<std::uint32_t>(integerField(value, "inputs", 0, 64, where));
+  const auto maxDelay = static_cast<std::int64_t>(core::kMaxDelay);
+  c.params.delay = static_cast<core::Tick>(integerField(value, "delay", 0, maxDelay, where));
+  c.params.halfPeriod = static_cast<core::Tick>(integerField(value, "halfPeriod", 1, maxDelay, where));
+  const std::string initial = textField(value, "initial", where);
+  const auto name = std::find(std::begin(kValueNames), std::end(kValueNames), initial);
+  if (name == std::end(kValueNames)) fail(where, "unknown value \"" + initial + "\"");
+  c.params.initial = static_cast<core::Logic>(name - std::begin(kValueNames));
+  // Before anything relies on the number of pins.
+  if (type->check)
+    if (const std::string_view error = type->check(c.params); !error.empty()) fail(where, std::string(error));
+  return c;
+}
+
+Document documentFrom(const Json &root, const core::Registry &registry) {
+  const std::string file = "Project";
+  if (!root.is_object() || !root.contains("format") || !root["format"].is_string() ||
+      root["format"].get<std::string>() != kFormat)
+    throw LoadError("This is not a circuit project.");
+  const std::int64_t version = integerField(root, "formatVersion", 1, INT64_MAX, file);
+  if (version > kFormatVersion) throw LoadError("This project was saved by a newer version of the program.");
+
+  Document doc;
+  doc.nextId = static_cast<ItemId>(integerField(root, "nextId", 1, kMaxId, file));
+  const auto newId = [&](const Json &value, const std::string &where) {
+    const auto id = static_cast<ItemId>(integerField(value, "id", 1, kMaxId, where));
+    if (id >= doc.nextId) fail(where, "the id is not below \"nextId\"");
+    if (doc.components.contains(id) || doc.junctions.contains(id) || doc.wires.contains(id))
+      fail(where, "the id is used twice");
+    return id;
+  };
+  const auto forEach = [&](const char *list, const char *what, auto read) {
+    std::size_t number = 0;
+    for (const Json &value : arrayField(root, list, file)) {
+      const std::string where = std::string(what) + " " + std::to_string(++number);
+      read(newId(value, where), value, where);
+    }
+  };
+  forEach("components", "Component", [&](ItemId id, const Json &value, const std::string &where) {
+    doc.components[id] = componentFrom(value, registry, where);
+  });
+  forEach("junctions", "Junction", [&](ItemId id, const Json &value, const std::string &where) {
+    doc.junctions[id] = {pointFrom(field(value, "position", where), where)};
+  });
+  forEach("wires", "Wire", [&](ItemId id, const Json &value, const std::string &where) {
+    Wire wire{endFrom(field(value, "from", where), where), endFrom(field(value, "to", where), where), {}};
+    for (const Json &bend : arrayField(value, "bends", where)) wire.bends.push_back(pointFrom(bend, where));
+    doc.wires[id] = std::move(wire);
+  });
+  return doc;
+}
+
+} // namespace
+
+std::string toJson(const Document &doc) {
+  Json root;
+  root["format"] = kFormat;
+  root["formatVersion"] = kFormatVersion;
+  root["nextId"] = doc.nextId;
+  Json &components = root["components"] = Json::array();
+  for (const auto &[id, c] : doc.components)
+    // All params are written, so that a changed default cannot change old files.
+    components.push_back({{"id", id},
+                          {"type", c.type},
+                          {"position", pointToJson(c.position)},
+                          {"rotation", c.rotation},
+                          {"inputs", c.params.inputs},
+                          {"delay", c.params.delay},
+                          {"halfPeriod", c.params.halfPeriod},
+                          {"initial", kValueNames[static_cast<int>(c.params.initial)]}});
+  Json &junctions = root["junctions"] = Json::array();
+  for (const auto &[id, j] : doc.junctions) junctions.push_back({{"id", id}, {"position", pointToJson(j.position)}});
+  Json &wires = root["wires"] = Json::array();
+  for (const auto &[id, wire] : doc.wires) {
+    Json bends = Json::array();
+    for (const Point p : wire.bends) bends.push_back(pointToJson(p));
+    wires.push_back({{"id", id}, {"from", endToJson(wire.a)}, {"to", endToJson(wire.b)}, {"bends", std::move(bends)}});
+  }
+  return root.dump(1, ' ') + '\n';
+}
+
+Document fromJson(std::string_view text, const core::Registry &registry) {
+  try {
+    const Document doc = documentFrom(Json::parse(text), registry);
+    buildNetlist(findCircuit(doc, registry), registry); // checks pins and connections
+    return doc;
+  } catch (const Json::parse_error &error) {
+    throw LoadError("The file is damaged or is not a circuit project (at character " + std::to_string(error.byte) + ").");
+  } catch (const Json::exception &error) {
+    throw LoadError(std::string("The project cannot be read: ") + error.what());
+  } catch (const std::invalid_argument &error) {
+    throw LoadError(std::string("The project cannot be used: ") + error.what());
+  }
+}
+
+} // namespace io

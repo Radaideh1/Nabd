@@ -56,6 +56,22 @@ void Simulation::setDocument(const io::Document &doc) {
   emit valuesChanged();
 }
 
+void Simulation::clear() {
+  simulator_.reset();
+  circuit_ = {};
+  positions_.clear();
+  released_.clear();
+  fraction_ = 0;
+  setUnstable({});
+}
+
+io::Document Simulation::withSwitchPositions(io::Document doc) const {
+  for (auto &[id, component] : doc.components)
+    if (component.type == "switch")
+      if (const auto position = inputPosition(id)) component.params.initial = *position;
+  return doc;
+}
+
 // --- Values ---
 
 std::optional<Logic> Simulation::wireValue(io::ItemId wire) const {

@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "circuit.h"
+#include "io/project_file.h"
+
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+using Catch::Matchers::ContainsSubstring;
+using io::Document;
+using io::WireEnd;
+using test::registry;
+
+namespace {
+
+// Something of everything, with unusual values.
+Document example() {
+  Document doc;
+  doc.components[2] = {.type = "switch", .position = {-10, 5}, .rotation = 3, .params = {.initial = core::Logic::One}};
+  doc.components[3] = {.type = "nand", .position = {0, -1000}, .rotation = 0, .params = {.inputs = 8, .delay = 7}};
+  doc.components[5] = {.type = "clock", .position = {4, 4}, .rotation = 1, .params = {.halfPeriod = 123}};
+  doc.components[6] = {.type = "switch", .position = {9, 9}, .rotation = 2, .params = {.initial = core::Logic::Z}};
+  doc.junctions[7] = {{1, 2}};
+  doc.wires[8] = {WireEnd::ofPin(2, 0), WireEnd::ofJunction(7), {{1, 1}, {-3, 1}}};
+  doc.wires[10] = {WireEnd::ofJunction(7), WireEnd::ofPin(3, 6), {}};
+  doc.wires[11] = {WireEnd::ofPin(5, 0), WireEnd::ofJunction(7), {}};
+  doc.nextId = 40;
+  return doc;
+}
+
+std::string replaced(std::string text, const std::string &from, const std::string &to) {
+  const auto at = text.find(from);
+  REQUIRE(at != std::string::npos);
+  return text.replace(at, from.size(), to);
+}
+
+std::string errorOf(const std::string &text) {
+  try {
+    io::fromJson(text, registry());
+  } catch (const io::LoadError &error) {
+    return error.what();
+  }
+  return "no error";
+}
+
+} // namespace
+
+TEST_CASE("saving and loading gives the identical document") {
+  const Document doc = example();
+  const std::string text = io::toJson(doc);
+  CHECK((io::fromJson(text, registry()) == doc));
+  CHECK(io::toJson(io::fromJson(text, registry())) == text);
+  CHECK((io::fromJson(io::toJson({}), registry()) == Document{}));
+}
+
+// Fails when the format changes by accident. Files of version 1 must stay
+// readable, so do not edit this text: add a new one for a new version.
+TEST_CASE("a file of format version 1 can be read") {
+  const std::string text = R"({"format": "logic-circuit", "formatVersion": 1, "nextId": 4,
+    "components": [
+      {"id": 1, "type": "switch", "position": [0, 0], "rotation": 0, "inputs": 2, "delay": 0, "halfPeriod": 500, "initial": "1"},
+      {"id": 2, "type": "led", "position": [20, 5], "rotation": 1, "inputs": 2, "delay": 0, "halfPeriod": 500, "initial": "0"}],
+    "junctions": [],
+    "wires": [{"id": 3, "from": {"component": 1, "pin": 0}, "to": {"component": 2, "pin": 0}, "bends": [[20, 0]]}]})";
+  Document doc;
+  doc.components[1] = {.type = "switch", .position = {0, 0}, .rotation = 0, .params = {.halfPeriod = 500, .initial = core::Logic::One}};
+  doc.components[2] = {.type = "led", .position = {20, 5}, .rotation = 1, .params = {.halfPeriod = 500}};
+  doc.wires[3] = {WireEnd::ofPin(1, 0), WireEnd::ofPin(2, 0), {{20, 0}}};
+  doc.nextId = 4;
+  CHECK((io::fromJson(text, registry()) == doc));
+}
+
+TEST_CASE("invalid files are refused with a reason") {
+  const std::string good = io::toJson(example());
+  CHECK_THAT(errorOf(""), ContainsSubstring("damaged"));
+  CHECK_THAT(errorOf("hello"), ContainsSubstring("damaged"));
+  CHECK_THAT(errorOf(good.substr(0, good.size() / 2)), ContainsSubstring("damaged"));
+  CHECK_THAT(errorOf(std::string("\xff\xfe\x00\x01", 4)), ContainsSubstring("damaged"));
+  CHECK_THAT(errorOf(std::string(100'000, '[')), ContainsSubstring("damaged"));
+  for (const char *other : {"[]", "{}", "null", "12", R"({"format": 5})", R"({"format": "other"})"})
+    CHECK_THAT(errorOf(other), ContainsSubstring("not a circuit project"));
+
+  const auto after = [&](const std::string &from, const std::string &to) { return errorOf(replaced(good, from, to)); };
+  CHECK_THAT(after("\"formatVersion\": 1", "\"formatVersion\": 2"), ContainsSubstring("newer version"));
+  CHECK_THAT(after("\"formatVersion\": 1", "\"formatVersion\": \"1\""), ContainsSubstring("whole number"));
+  CHECK_THAT(after("\"type\": \"nand\"", "\"type\": \"magic\""), ContainsSubstring("unknown component type"));
+  CHECK_THAT(after("\"inputs\": 8", "\"inputs\": 9"), ContainsSubstring("2 to 8 inputs"));
+  CHECK_THAT(after("\"inputs\": 8", "\"inputs\": 4000000000"), ContainsSubstring("out of range"));
+  CHECK_THAT(after("\"inputs\": 8", "\"inputs\": 2"), ContainsSubstring("ends nowhere"));
+  CHECK_THAT(after("\"delay\": 7", "\"delay\": -7"), ContainsSubstring("out of range"));
+  CHECK_THAT(after("\"delay\": 7", "\"delay\": 18446744073709551615"), ContainsSubstring("out of range"));
+  CHECK_THAT(after("\"halfPeriod\": 123", "\"halfPeriod\": 0"), ContainsSubstring("out of range"));
+  CHECK_THAT(after("\"rotation\": 3", "\"rotation\": 4"), ContainsSubstring("out of range"));
+  CHECK_THAT(after("\"rotation\": 3", "\"rotation\": 1.5"), ContainsSubstring("whole number"));
+  CHECK_THAT(after("-1000", "-99999999999"), ContainsSubstring("out of range"));
+  CHECK_THAT(after("\"initial\": \"Z\"", "\"initial\": \"Q\""), ContainsSubstring("unknown value"));
+  CHECK_THAT(after("\"id\": 3", "\"id\": 2"), ContainsSubstring("used twice"));
+  CHECK_THAT(after("\"id\": 3", "\"id\": 0"), ContainsSubstring("out of range"));
+  CHECK_THAT(after("\"nextId\": 40", "\"nextId\": 11"), ContainsSubstring("nextId"));
+  CHECK_THAT(after("\"junction\": 7", "\"junction\": 9"), ContainsSubstring("ends nowhere"));
+  CHECK_THAT(after("\"pin\": 6", "\"pin\": 9"), ContainsSubstring("ends nowhere"));
+  CHECK_THAT(after("\"wires\"", "\"wire\""), ContainsSubstring("\"wires\" is missing"));
+  // The message says which entry is wrong.
+  CHECK_THAT(after("\"type\": \"nand\"", "\"type\": \"magic\""), ContainsSubstring("Component 2"));
+}

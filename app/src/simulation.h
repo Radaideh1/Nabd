@@ -25,6 +25,12 @@ public:
   // only the drawing changed; new connections start it again from time 0.
   void setDocument(const io::Document &doc);
 
+  // Forgets the circuit and all switch positions, before another project.
+  void clear();
+  // The document with the switches as they stand now, for saving.
+  io::Document withSwitchPositions(io::Document doc) const;
+  const core::Registry &registry() const { return registry_; }
+
   bool running() const { return timer_.isActive(); }
   core::Tick time() const { return simulator_ ? simulator_->now() : 0; }
   double clockFrequency() const { return clockFrequency_; }

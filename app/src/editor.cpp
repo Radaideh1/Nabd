@@ -75,4 +75,10 @@ void Editor::apply(const QString &description, const io::Document &next) {
   undoStack_.push(new Change(*this, description, document_, next));
 }
 
+void Editor::load(io::Document doc) {
+  document_ = std::move(doc);
+  undoStack_.clear();
+  emit documentChanged();
+}
+
 } // namespace app

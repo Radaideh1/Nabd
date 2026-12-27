@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/version.h"
-#include "io/format.h"
+#include "io/project_file.h"
 
 #include <catch2/catch_test_macros.hpp>
 

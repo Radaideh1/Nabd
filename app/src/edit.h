@@ -73,6 +73,11 @@ void removeItems(Document &doc, const Ids &items);
 // Wires pins of the given components to other pins at the same place.
 void connectTouchingPins(Document &doc, const Ids &components);
 
+// Makes a document from a file keep the promises above: straightens wires that
+// do not fit the symbols (any more) and tidies junctions. Changes nothing in a
+// document that is already in order. All wire ends must exist.
+void repair(Document &doc);
+
 // The given components with all wiring between them.
 Document extract(const Document &doc, const Ids &items);
 // Inserts a copy with new ids and returns these.

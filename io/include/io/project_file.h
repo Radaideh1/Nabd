@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "io/document.h"
+
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+namespace io {
+
+// Value of the "formatVersion" field. Raise it when older programs could no
+// longer read a new file correctly, and keep reading the older versions.
+inline constexpr int kFormatVersion = 1;
+
+// The text is not a usable project. what() can be shown to the user.
+class LoadError : public std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
+std::string toJson(const Document &doc);
+
+// Gives back exactly the document that was saved. Throws LoadError for
+// anything else than a complete project whose circuit can be simulated.
+// Whether wires still fit the symbols is for the caller to check, because
+// their shapes are not known here.
+Document fromJson(std::string_view text, const core::Registry &registry);
+
+} // namespace io

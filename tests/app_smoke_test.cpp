@@ -11,7 +11,7 @@ int main(int argc, char *argv[]) {
   window.show();
   QApplication::processEvents();
 
-  if (!window.isVisible() || window.windowTitle() != QString::fromUtf8(app::kDisplayName)) {
+  if (!window.isVisible() || window.windowTitle() != QString("Untitled[*] - ") + QString::fromUtf8(app::kDisplayName)) {
     std::fputs("main window did not open with the expected title\n", stderr);
     return 1;
   }

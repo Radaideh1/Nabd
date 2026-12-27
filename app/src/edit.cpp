@@ -491,6 +491,17 @@ void connectTouchingPins(Document &doc, const Ids &components) {
   }
 }
 
+void repair(Document &doc) {
+  for (auto &[id, wire] : doc.wires) {
+    const Path path = wirePath(doc, wire);
+    bool straight = true;
+    for (std::size_t i = 0; i + 1 < path.size(); ++i)
+      straight = straight && (path[i].x == path[i + 1].x || path[i].y == path[i + 1].y);
+    setPath(wire, straight ? path : route(doc, routeEnd(doc, wire.a), routeEnd(doc, wire.b), {}, id));
+  }
+  tidy(doc);
+}
+
 Document extract(const Document &doc, const Ids &items) {
   Document part = doc;
   Ids rest;

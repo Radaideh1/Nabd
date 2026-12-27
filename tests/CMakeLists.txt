@@ -13,6 +13,7 @@ add_executable(unit_tests
   circuits_test.cpp
   gates_test.cpp
   logic_test.cpp
+  project_file_test.cpp
   random_test.cpp
   timing_test.cpp
   version_test.cpp)
@@ -34,18 +35,19 @@ if(BUILD_APP)
   # start the program during the build, without the Qt DLLs in the path.
   find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
   add_executable(app_tests 
-    app_tests_main.cpp edit_test.cpp editor_ui_test.cpp simulation_test.cpp ui_window.h)
+    app_tests_main.cpp edit_test.cpp editor_ui_test.cpp file_test.cpp simulation_test.cpp ui_window.h)
   target_link_libraries(app_tests PRIVATE app_ui Catch2::Catch2 Qt6::Test)
   enable_warnings(app_tests)
   add_test(NAME app_edit COMMAND app_tests "[edit]")
   add_test(NAME app_ui COMMAND app_tests "[ui]")
+  add_test(NAME app_files COMMAND app_tests "[files]")
   add_test(NAME app_simulation COMMAND app_tests "[simulation]")
   foreach(part 1 2 3 4)
     add_test(NAME app_random_edits_${part} COMMAND app_tests "[random${part}]")
     list(APPEND qt_tests app_random_edits_${part})
   endforeach()
 
-  list(APPEND qt_tests app_smoke_test app_edit app_ui app_simulation)
+  list(APPEND qt_tests app_smoke_test app_edit app_ui app_files app_simulation)
   set_tests_properties(${qt_tests} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   if(WIN32)
     set_tests_properties(${qt_tests} PROPERTIES ENVIRONMENT_MODIFICATION
