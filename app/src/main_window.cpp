@@ -4,22 +4,32 @@
 #include "app_info.h"
 #include "edit.h"
 #include "editor_view.h"
+#include "examples.h"
 #include "io/project_file.h"
 #include "palette.h"
+#include "symbols.h"
+#include "theme.h"
 #include "value_legend.h"
 
+#include <QActionGroup>
+#include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QDockWidget>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QGridLayout>
+#include <QInputDialog>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QSaveFile>
 #include <QStatusBar>
+#include <QTextBrowser>
 #include <QToolBar>
 #include <QVBoxLayout>
 
@@ -28,27 +38,47 @@ namespace {
 
 const QString kFileSuffix = QStringLiteral("circuit");
 constexpr qint64 kMaxFileSize = 50 * 1024 * 1024;
+constexpr int kMaxLabelLength = 40; // characters
 
 QString fileFilter() { return MainWindow::tr("Circuit projects (*.%1);;All files (*)").arg(kFileSuffix); }
+
+QLabel *banner(const QString &text, const char *background) {
+  auto *label = new QLabel(text);
+  label->setStyleSheet(QString("background: %1; color: black; padding: 6px;").arg(background));
+  label->setWordWrap(true);
+  label->hide();
+  return label;
+}
 
 } // namespace
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent), scene_(new EditorScene(editor_, simulation_, this)), view_(new EditorView(*scene_)), palette_(new Palette),
-      warning_(new QLabel) {
+      warning_(banner(tr("⚠ This circuit does not settle: the marked wires keep changing."), "#FFE860")),
+      joined_(banner(tr("⚠ Outputs are wired together. The wire shows X when they differ. Use one gate, or tri-state buffers."), "#FFC8B8")),
+      info_(banner({}, "#CFE6FA")), welcome_(new QLabel), selectionMenu_(new QMenu(this)) {
   setPath({});
   resize(1100, 700);
-  warning_->setText(tr("⚠ This circuit does not settle: the marked wires keep changing."));
-  warning_->setStyleSheet("background: #FFE860; color: black; padding: 6px;");
-  warning_->setWordWrap(true);
-  warning_->hide();
   connect(&simulation_, &Simulation::stabilityChanged, warning_, &QLabel::setVisible);
+  connect(&simulation_, &Simulation::outputsJoinedChanged, joined_, &QLabel::setVisible);
+  connect(info_, &QLabel::linkActivated, info_, &QLabel::hide);
+  welcome_->setText(tr("<div align='center'><h2>Build your first circuit</h2>"
+                       "<p>1. Drag a <b>Switch</b>, a gate and an <b>LED</b> from the list into this area.</p>"
+                       "<p>2. Drag from pin to pin to draw wires.</p>"
+                       "<p>3. Click the switch and watch the LED.</p>"
+                       "<p>Or open a finished circuit: <b>File &gt; Examples</b></p></div>"));
+  welcome_->setAttribute(Qt::WA_TransparentForMouseEvents); // the area below stays usable
+  connect(&editor_, &Editor::documentChanged, welcome_, [this] { welcome_->setVisible(editor_.document().components.empty()); });
   auto *center = new QWidget;
-  auto *layout = new QVBoxLayout(center);
+  auto *layout = new QGridLayout(center);
   layout->setContentsMargins(0, 0, 0, 0);
   layout->setSpacing(0);
-  layout->addWidget(warning_);
-  layout->addWidget(view_);
+  layout->addWidget(info_, 0, 0);
+  layout->addWidget(warning_, 1, 0);
+  layout->addWidget(joined_, 2, 0);
+  layout->addWidget(view_, 3, 0);
+  layout->addWidget(welcome_, 3, 0, Qt::AlignCenter);
+  layout->setRowStretch(3, 1);
   setCentralWidget(center);
 
   auto *dock = new QDockWidget(tr("Components"), this);
@@ -57,18 +87,15 @@ MainWindow::MainWindow(QWidget *parent)
   dock->setWidget(palette_);
   addDockWidget(Qt::LeftDockWidgetArea, dock);
 
-  connect(palette_, &Palette::componentChosen, this, [this](const QString &type) {
-    // Step aside when the place is taken, so that nothing hides another part.
-    QPointF at = view_->visibleCenter();
-    while (!scene_->items(QRectF(at - QPointF(20, 20), QSizeF(40, 40))).isEmpty()) at += QPointF(0, 60);
-    scene_->placeComponent(type, at);
-    view_->ensureVisible(QRectF(at - QPointF(40, 40), QSizeF(80, 80)));
-    view_->setFocus();
-  });
+  connect(palette_, &Palette::componentChosen, this, &MainWindow::place);
+  // Later, when the mouse event that asked for them is finished.
+  connect(scene_, &EditorScene::renameRequested, this, &MainWindow::renameSelected, Qt::QueuedConnection);
+  connect(scene_, &EditorScene::menuRequested, this, [this](const QPoint &at) { selectionMenu_->popup(at); });
 
   createFileActions();
   createActions();
   createSimulationActions();
+  createHelpActions();
   createStatusBar();
   simulation_.setRunning(true);
   view_->centerOn(0, 0);
@@ -83,12 +110,52 @@ MainWindow::~MainWindow() {
   simulation_.setRunning(false);
 }
 
+void MainWindow::place(const QString &text) {
+  const Variant variant = findVariant(text.toStdString());
+  if (!variant.symbol) return;
+  // Step aside when the place is taken, so that nothing hides another part.
+  const QRectF body = variant.symbol->body(variant.params).adjusted(-1, -1, 1, 1);
+  const QRectF area(body.topLeft() * kGrid, body.size() * kGrid);
+  QPointF at = view_->visibleCenter();
+  while (!scene_->items(area.translated(at)).isEmpty()) at += QPointF(0, 2 * kGrid);
+  scene_->placeComponent(text, at);
+  view_->ensureVisible(area.translated(at));
+  view_->setFocus();
+}
+
+void MainWindow::renameSelected() {
+  const auto id = scene_->selectedComponent();
+  if (!id) return;
+  QInputDialog dialog(this);
+  dialog.setWindowTitle(tr("Name"));
+  dialog.setLabelText(tr("Name of this component, for example A or Sum:"));
+  dialog.setTextValue(QString::fromStdString(editor_.document().components.at(*id).label));
+  if (auto *line = dialog.findChild<QLineEdit *>()) line->setMaxLength(kMaxLabelLength);
+  if (dialog.exec() == QDialog::Accepted) scene_->setLabel(*id, dialog.textValue().simplified());
+}
+
 // --- Files ---
 
-void MainWindow::setPath(const QString &path) {
+void MainWindow::setPath(const QString &path, const QString &name) {
   path_ = path;
-  const QString name = path.isEmpty() ? tr("Untitled") : QFileInfo(path).fileName();
-  setWindowTitle(QString("%1[*] - %2").arg(name, QString::fromUtf8(kDisplayName)));
+  name_ = !path.isEmpty() ? QFileInfo(path).fileName() : name.isEmpty() ? tr("Untitled") : name;
+  setWindowTitle(QString("%1[*] - %2").arg(name_, QString::fromUtf8(kDisplayName)));
+}
+
+void MainWindow::showDocument(io::Document doc) {
+  scene_->cancel();
+  simulation_.clear();
+  editor_.load(std::move(doc));
+  info_->hide();
+  view_->fitCircuit();
+}
+
+void MainWindow::openExample(const Example &example) {
+  const auto text = [](const char *source) { return QCoreApplication::translate("Examples", source); };
+  showDocument(example.build());
+  setPath({}, text(example.name));
+  info_->setText(QString("<b>%1.</b> %2 <a href='hide'>%3</a>").arg(text(example.name), text(example.description), tr("Hide")));
+  info_->show();
 }
 
 bool MainWindow::openFile(const QString &path) {
@@ -109,11 +176,8 @@ bool MainWindow::openFile(const QString &path) {
     return fail(QString::fromUtf8(error.what()));
   }
   edit::repair(doc);
-  scene_->cancel();
-  simulation_.clear();
-  editor_.load(std::move(doc));
+  showDocument(std::move(doc));
   setPath(path);
-  view_->fitCircuit();
   return true;
 }
 
@@ -132,11 +196,8 @@ bool MainWindow::saveFile(const QString &path) {
 
 void MainWindow::startNew() {
   if (!mayLeave()) return;
-  scene_->cancel();
-  simulation_.clear();
-  editor_.load({});
+  showDocument({});
   setPath({});
-  view_->fitCircuit();
 }
 
 void MainWindow::open() {
@@ -151,7 +212,7 @@ bool MainWindow::saveAs() {
   QFileDialog dialog(this, tr("Save project"), QFileInfo(path_).path(), fileFilter());
   dialog.setAcceptMode(QFileDialog::AcceptSave);
   dialog.setDefaultSuffix(kFileSuffix);
-  if (!path_.isEmpty()) dialog.selectFile(QFileInfo(path_).fileName());
+  dialog.selectFile(path_.isEmpty() ? name_ + '.' + kFileSuffix : name_);
   return dialog.exec() == QDialog::Accepted && saveFile(dialog.selectedFiles().value(0));
 }
 
@@ -179,11 +240,65 @@ void MainWindow::createFileActions() {
   };
   bar->addAction(add(tr("&New"), QKeySequence("Ctrl+N"), [this] { startNew(); }));
   bar->addAction(add(tr("&Open..."), QKeySequence("Ctrl+O"), [this] { open(); }));
+  QMenu *list = menu->addMenu(tr("&Examples"));
+  for (const Example &example : examples()) {
+    QAction *action = list->addAction(QCoreApplication::translate("Examples", example.name));
+    connect(action, &QAction::triggered, this, [this, &example] {
+      if (mayLeave()) openExample(example);
+    });
+  }
   bar->addAction(add(tr("&Save"), QKeySequence("Ctrl+S"), [this] { save(); }));
   add(tr("Save &as..."), QKeySequence("Ctrl+Shift+S"), [this] { saveAs(); });
   menu->addSeparator();
   add(tr("&Quit"), QKeySequence("Ctrl+Q"), [this] { close(); });
   connect(&editor_.undoStack(), &QUndoStack::cleanChanged, this, [this](bool clean) { setWindowModified(!clean); });
+}
+
+void MainWindow::createHelpActions() {
+  QMenu *menu = menuBar()->addMenu(tr("&Help"));
+  QAction *keys = menu->addAction(tr("&Keyboard and mouse"), this, [this] { showShortcuts(); });
+  keys->setShortcut(QKeySequence("F1"));
+  menu->addAction(tr("&About %1").arg(QString::fromUtf8(kDisplayName)), this, [this] {
+    QMessageBox::about(this, tr("About"),
+                       tr("<h3>%1 %2</h3><p>A free digital circuit simulator for students.</p>"
+                          "<p>Free software under the GNU General Public License, version 3 or later. It comes with no warranty.</p>")
+                           .arg(QString::fromUtf8(kDisplayName), QString::fromUtf8(kVersion)));
+  });
+}
+
+void MainWindow::showShortcuts() {
+  const auto row = [](const QString &key, const QString &what) {
+    return QString("<tr><td><b>%1</b>&nbsp;&nbsp;</td><td>%2</td></tr>").arg(key.toHtmlEscaped(), what.toHtmlEscaped());
+  };
+  QString html = "<h3>" + tr("Mouse") + "</h3><table cellpadding='3'>";
+  html += row(tr("Drag from a pin"), tr("Draw a wire to another pin or wire"));
+  html += row(tr("Click a switch or button"), tr("Use it"));
+  html += row(tr("Double-click"), tr("Name a gate, clock or LED"));
+  html += row(tr("Right-click"), tr("Menu for the component"));
+  html += row(tr("Wheel"), tr("Zoom"));
+  html += row(tr("Middle button, or Space and drag"), tr("Move the view")) + "</table>";
+  // From the menus themselves, so that this list is never out of date.
+  for (const QAction *title : menuBar()->actions()) {
+    QString rows;
+    for (const QAction *action : title->menu()->actions())
+      if (!action->shortcut().isEmpty())
+        rows += row(action->shortcut().toString(QKeySequence::NativeText), action->text().remove('&').remove("..."));
+    if (!rows.isEmpty()) html += "<h3>" + title->text().remove('&').toHtmlEscaped() + "</h3><table cellpadding='3'>" + rows + "</table>";
+  }
+  html += "<h3>" + tr("Drawing area") + "</h3><table cellpadding='3'>" + row(tr("Arrow keys"), tr("Move the selection by one step")) +
+          row(tr("Enter"), tr("Use the selected switches and buttons")) + row(tr("Esc"), tr("Cancel, or clear the selection")) + "</table>";
+
+  QDialog dialog(this);
+  dialog.setWindowTitle(tr("Keyboard and mouse"));
+  dialog.resize(460, 560);
+  auto *layout = new QVBoxLayout(&dialog);
+  auto *text = new QTextBrowser;
+  text->setHtml(html);
+  auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+  connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+  layout->addWidget(text);
+  layout->addWidget(buttons);
+  dialog.exec();
 }
 
 void MainWindow::createStatusBar() {
@@ -286,13 +401,18 @@ void MainWindow::createActions() {
   connect(wire, &QAction::toggled, scene_, &EditorScene::setWireTool);
   connect(scene_, &EditorScene::wireToolChanged, wire, &QAction::setChecked);
   bar->addAction(add(edit, wire, {QKeySequence("W")}));
+  QAction *name = command(edit, tr("&Name..."), {QKeySequence("F2")}, [this] { renameSelected(); });
   QAction *rotate = command(edit, tr("&Rotate"), {QKeySequence("R")}, [this] { scene_->rotateSelection(1); });
   QAction *rotateBack = command(edit, tr("Rotate &back"), {QKeySequence("Shift+R")}, [this] { scene_->rotateSelection(-1); });
   QAction *more = command(edit, tr("&More inputs"), {QKeySequence("]")}, [this] { scene_->changeInputs(1); });
   QAction *fewer = command(edit, tr("&Fewer inputs"), {QKeySequence("[")}, [this] { scene_->changeInputs(-1); });
   edit->addSeparator();
   command(edit, tr("&Search components"), standard(QKeySequence::Find), [this] { palette_->focusSearch(); });
-  bar->addActions({rotate, remove, more, fewer});
+  bar->addActions({name, rotate, remove, more, fewer});
+  name->setIconText(tr("Name"));
+  selectionMenu_->addActions({name, rotate, more, fewer});
+  selectionMenu_->addSeparator();
+  selectionMenu_->addActions({cut, copy, paste, remove});
   bar->addSeparator();
 
   QAction *in = command(view, tr("Zoom &in"), {QKeySequence("Ctrl+="), QKeySequence("Ctrl++")}, [this] { view_->zoomIn(); });
@@ -301,8 +421,26 @@ void MainWindow::createActions() {
   QAction *fit = command(view, tr("&Fit circuit"), {QKeySequence("F")}, [this] { view_->fitCircuit(); });
   bar->addActions({in, out, fit});
 
+  view->addSeparator();
+  QMenu *themes = view->addMenu(tr("&Theme"));
+  auto *group = new QActionGroup(this);
+  const auto addTheme = [&](const QString &text, Theme theme) {
+    QAction *action = themes->addAction(text);
+    action->setCheckable(true);
+    action->setChecked(theme == savedTheme());
+    group->addAction(action);
+    connect(action, &QAction::triggered, this, [theme] {
+      applyTheme(theme);
+      saveTheme(theme);
+    });
+  };
+  addTheme(tr("Same as the &system"), Theme::System);
+  addTheme(tr("&Light"), Theme::Light);
+  addTheme(tr("&Dark"), Theme::Dark);
+
   const QList<QAction *> needSelection{cut, copy, remove, rotate, rotateBack, more, fewer};
-  const auto update = [needSelection, this] {
+  const auto update = [needSelection, name, this] {
+    name->setEnabled(scene_->selectedComponent().has_value());
     const bool any = !scene_->selectedItems().isEmpty();
     for (QAction *action : needSelection) action->setEnabled(any);
   };

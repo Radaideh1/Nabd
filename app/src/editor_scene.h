@@ -26,11 +26,14 @@ public:
   void select(const edit::Ids &ids);
 
   bool wireTool() const { return wireTool_; }
+  // The selected component, if it is the only one.
+  std::optional<io::ItemId> selectedComponent() const;
 
 public slots:
   // With the wire tool, a wire can also start on another wire.
   void setWireTool(bool on);
-  void placeComponent(const QString &type, QPointF at);
+  void placeComponent(const QString &variant, QPointF at); // text for findVariant()
+  void setLabel(io::ItemId component, const QString &label);
   void deleteSelection();
   void rotateSelection(int quarterTurns);
   void nudgeSelection(int dx, int dy);
@@ -47,12 +50,15 @@ signals:
   void hintChanged(const QString &hint);
   void wireToolChanged(bool on);
   void clipboardChanged(bool hasContent);
+  void renameRequested(); // of the selected component
+  void menuRequested(const QPoint &screenPosition);
 
 protected:
   void mousePressEvent(QGraphicsSceneMouseEvent *) override;
   void mouseMoveEvent(QGraphicsSceneMouseEvent *) override;
   void mouseReleaseEvent(QGraphicsSceneMouseEvent *) override;
   void mouseDoubleClickEvent(QGraphicsSceneMouseEvent *) override;
+  void contextMenuEvent(QGraphicsSceneContextMenuEvent *) override;
   void dragEnterEvent(QGraphicsSceneDragDropEvent *) override;
   void dragMoveEvent(QGraphicsSceneDragDropEvent *) override;
   void dragLeaveEvent(QGraphicsSceneDragDropEvent *) override;
@@ -91,6 +97,7 @@ private:
   QPointF pressedAt_;
   io::ItemId pressedItem_ = 0;
   bool selectOnlyPressed_ = false; // on release, if it was not a drag
+  bool rightClickUsed_ = false;    // it cancelled a wire: no menu
   bool operatePressed_ = false;    // the same: a plain click on a switch
   io::ItemId pressedButton_ = 0;
 

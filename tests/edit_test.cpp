@@ -256,6 +256,9 @@ TEST_CASE("random edits, part 4", "[random4]") { checkRandomEdits(30); }
 
 TEST_CASE("lines of one net get a dot where they branch", "[edit]") {
   CHECK(branchPoints({{{0, 0}, {10, 0}}, {{0, 0}, {4, 0}, {4, 5}}}) == std::vector<Point>{{4, 0}});
-  CHECK(branchPoints({{{0, 0}, {10, 0}}, {{10, 0}, {10, 5}}}).empty()); // just a corner
+  // Two wires that leave one pin in different directions; the pin is the third.
+  CHECK(branchPoints({{{0, 0}, {10, 0}}, {{10, 0}, {10, 5}}}) == std::vector<Point>{{10, 0}});
+  CHECK(branchPoints({{{0, 0}, {10, 0}}, {{0, 0}, {10, 0}}}).empty()); // on top of each other
+  CHECK(branchPoints({{{0, 0}, {10, 0}, {10, 5}}, {{20, 0}, {30, 0}}}).empty()); // just a corner
   CHECK(branchPoints({{{0, 0}, {10, 0}}}).empty());
 }

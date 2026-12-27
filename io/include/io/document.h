@@ -28,6 +28,7 @@ struct Component {
   Point position;
   int rotation = 0; // quarter turns clockwise, 0 to 3
   core::Params params;
+  std::string label = {}; // name given by the user, UTF-8
   bool operator==(const Component &) const = default;
 };
 

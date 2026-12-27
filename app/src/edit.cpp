@@ -328,12 +328,15 @@ std::vector<Point> branchPoints(const std::vector<Path> &paths) {
   for (const Path &path : paths) corners.insert(path.begin(), path.end());
   for (const Point p : corners) {
     std::set<Point> directions;
-    for (const Path &path : paths)
+    std::size_t ends = 0;
+    for (const Path &path : paths) {
+      ends += (path.front() == p) + (path.back() == p);
       for (std::size_t i = 0; i + 1 < path.size(); ++i)
         if (onSegment(path[i], path[i + 1], p))
           for (const Point end : {path[i], path[i + 1]})
             if (end != p) directions.insert({sign(end.x - p.x), sign(end.y - p.y)});
-    if (directions.size() >= 3) branches.insert(p);
+    }
+    if (directions.size() >= (ends >= 2 ? 2U : 3U)) branches.insert(p);
   }
   return {branches.begin(), branches.end()};
 }
@@ -442,6 +445,10 @@ void rotateItems(Document &doc, const Ids &items, int quarterTurns) {
     else if (a || b)
       setPath(wire, route(doc, routeEnd(doc, wire.a), routeEnd(doc, wire.b), {}, id));
   }
+}
+
+void setLabel(Document &doc, ItemId component, const std::string &label) {
+  if (const auto it = doc.components.find(component); it != doc.components.end()) it->second.label = label;
 }
 
 void setInputs(Document &doc, const Ids &items, std::uint32_t inputs) {

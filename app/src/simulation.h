@@ -48,6 +48,10 @@ public:
   bool unstable() const { return !unstableNets_.empty(); }
   bool wireUnstable(io::ItemId wire) const;
 
+  // True when outputs that always drive are wired together: a beginner's
+  // mistake that gives X as soon as they differ.
+  bool outputsJoined() const { return outputsJoined_; }
+
   // Runs for this much time on the user's clock. Called by the timer.
   void advance(double seconds);
 
@@ -66,10 +70,12 @@ signals:
   void valuesChanged();
   void runningChanged(bool running);
   void stabilityChanged(bool unstable);
+  void outputsJoinedChanged(bool joined);
 
 private:
   void setInput(io::ItemId component, core::Logic value);
   void afterRun();
+  void checkOutputs();
   void checkStability();
   void setUnstable(std::set<std::uint32_t> nets);
   bool hasType(io::ItemId component, const char *type) const;
@@ -85,6 +91,7 @@ private:
   double clockFrequency_ = 1;
   double fraction_ = 0; // of a tick, left over from the last slice
 
+  bool outputsJoined_ = false;
   std::set<std::uint32_t> unstableNets_;
   core::Tick nextCheck_ = 0; // unsettled ticks before the next stability check
 };

@@ -111,12 +111,14 @@ TEST_CASE("the palette finds and places components", "[ui]") {
       count += !list->item(i)->isHidden() && !list->item(i)->data(Qt::UserRole).toString().isEmpty();
     return count;
   };
-  CHECK(visible() == 15);
+  CHECK(visible() == 15 + 4 * 6); // and six gates each with 3, 4, 6 and 8 inputs
   QTest::keyClicks(search, "or");
   QTest::keyClick(search, Qt::Key_Return);
   REQUIRE(w.doc().components.size() == 1);
   CHECK(w.doc().components.begin()->second.type == "or");
   search->setText("inverter");
+  CHECK(visible() == 1);
+  search->setText("nand 3");
   CHECK(visible() == 1);
   search->setText("nothing like this");
   CHECK(visible() == 0);

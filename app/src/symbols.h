@@ -45,6 +45,20 @@ struct Symbol {
 const std::vector<Symbol> &symbols();              // in palette order
 const Symbol *findSymbol(const std::string &type); // null if unknown
 
+// What the palette offers: a type and, for gates, the number of inputs.
+// Written as text, for example "led", "and" or "and:3".
+struct Variant {
+  const Symbol *symbol = nullptr; // null if the text names no component
+  core::Params params;
+};
+Variant findVariant(const std::string &text);
+// Entries with more than two inputs, in palette order.
+struct WideGates {
+  const char *category;
+  std::uint32_t inputs;
+};
+const std::vector<WideGates> &wideGates();
+
 // Line width of symbols and wires, in grid steps.
 inline constexpr double kLineWidth = 0.18;
 

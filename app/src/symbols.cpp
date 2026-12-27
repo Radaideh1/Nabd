@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "symbols.h"
 
+#include "core/basic_components.h"
+
 #include <QPainterPath>
 #include <QTransform>
 
@@ -197,6 +199,28 @@ const Symbol *findSymbol(const std::string &type) {
   for (const Symbol &s : symbols())
     if (type == s.type) return &s;
   return nullptr;
+}
+
+Variant findVariant(const std::string &text) {
+  const std::size_t colon = text.find(':');
+  Variant variant{findSymbol(text.substr(0, colon)), {}};
+  if (colon == std::string::npos || !variant.symbol) return variant;
+  const std::string number = text.substr(colon + 1);
+  const int inputs = number.size() == 1 ? number[0] - '0' : 0;
+  if (!variant.symbol->variableInputs || inputs < static_cast<int>(core::kMinGateInputs) || inputs > static_cast<int>(core::kMaxGateInputs))
+    return {};
+  variant.params.inputs = static_cast<std::uint32_t>(inputs);
+  return variant;
+}
+
+const std::vector<WideGates> &wideGates() {
+  static const std::vector<WideGates> all = {
+      {QT_TRANSLATE_NOOP("Symbols", "Gates with 3 inputs"), 3},
+      {QT_TRANSLATE_NOOP("Symbols", "Gates with 4 inputs"), 4},
+      {QT_TRANSLATE_NOOP("Symbols", "Gates with 6 inputs"), 6},
+      {QT_TRANSLATE_NOOP("Symbols", "Gates with 8 inputs"), 8},
+  };
+  return all;
 }
 
 } // namespace app

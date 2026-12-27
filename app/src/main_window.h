@@ -7,11 +7,13 @@
 #include <QMainWindow>
 
 class QLabel;
+class QMenu;
 
 namespace app {
 
 class EditorScene;
 class EditorView;
+struct Example;
 class Palette;
 
 class MainWindow : public QMainWindow {
@@ -29,6 +31,9 @@ public:
   // Both show a message and return false if it did not work.
   bool openFile(const QString &path);
   bool saveFile(const QString &path);
+  void openExample(const Example &example);
+  // Asks for the name of the selected component.
+  void renameSelected();
   const QString &filePath() const { return path_; }
 
 protected:
@@ -39,6 +44,9 @@ private:
   void createActions();
   void createSimulationActions();
   void createStatusBar();
+  void createHelpActions();
+  void showShortcuts();
+  void place(const QString &variant);
 
   void startNew();
   void open();
@@ -46,15 +54,22 @@ private:
   bool saveAs();
   // Offers to save changes. False if the user wants to stay.
   bool mayLeave();
-  void setPath(const QString &path);
+  // `name` is shown while there is no file yet.
+  void setPath(const QString &path, const QString &name = {});
+  void showDocument(io::Document doc);
 
   Editor editor_;
   Simulation simulation_;
   EditorScene *scene_;
   EditorView *view_;
   Palette *palette_;
-  QLabel *warning_;
+  QLabel *warning_;  // the circuit does not settle
+  QLabel *joined_;   // outputs are wired together
+  QLabel *info_;     // about the open example
+  QLabel *welcome_;  // on the empty drawing area
+  QMenu *selectionMenu_;
   QString path_; // empty until the project is saved
+  QString name_;
 };
 
 } // namespace app

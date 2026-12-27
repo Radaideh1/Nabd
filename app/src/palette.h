@@ -19,8 +19,9 @@ public slots:
   void focusSearch();
 
 signals:
-  // Double-click or Enter: place the component without dragging.
-  void componentChosen(const QString &type);
+  // Double-click or Enter: place the component without dragging. The text is
+  // one for findVariant().
+  void componentChosen(const QString &variant);
 
 protected:
   void changeEvent(QEvent *) override;

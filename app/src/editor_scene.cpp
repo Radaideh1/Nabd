@@ -4,6 +4,7 @@
 #include "symbols.h"
 
 #include <QApplication>
+#include <QGraphicsSceneContextMenuEvent>
 #include <QGraphicsSceneDragDropEvent>
 #include <QGraphicsSceneMouseEvent>
 #include <QMimeData>
@@ -26,6 +27,12 @@ io::Point toGrid(QPointF p) { return {qRound(p.x() / kGrid), qRound(p.y() / kGri
 double distance(QPointF scene, io::Point p) {
   const QPointF d = scene / kGrid - QPointF(p.x, p.y);
   return std::hypot(d.x(), d.y());
+}
+
+io::ItemId addVariant(io::Document &doc, const Variant &variant, io::Point at) {
+  const io::ItemId id = edit::addComponent(doc, variant.symbol->type, at);
+  edit::setInputs(doc, {id}, variant.params.inputs);
+  return id;
 }
 
 template <typename Item, typename Value>
@@ -129,7 +136,7 @@ void EditorScene::updateHint() {
   else if (wireTool_)
     emit hintChanged(tr("Wire tool: click a pin or a wire to start. Esc returns to selecting."));
   else
-    emit hintChanged(tr("Click a pin to start a wire. Click a switch to change it. Press W to start on another wire."));
+    emit hintChanged(tr("Click a pin to start a wire. Click a switch to change it. F2 names a component, F1 shows all keys."));
 }
 
 // --- Selection and commands ---
@@ -155,14 +162,32 @@ void EditorScene::selectEverything() {
     if (dynamic_cast<DocumentItem *>(item)) item->setSelected(true);
 }
 
-void EditorScene::placeComponent(const QString &type, QPointF at) {
+void EditorScene::placeComponent(const QString &text, QPointF at) {
   cancel();
-  if (!findSymbol(type.toStdString())) return;
+  const Variant variant = findVariant(text.toStdString());
+  if (!variant.symbol) return;
   io::Document next = editor_.document();
-  const io::ItemId id = edit::addComponent(next, type.toStdString(), toGrid(at));
+  const io::ItemId id = addVariant(next, variant, toGrid(at));
   edit::connectTouchingPins(next, {id});
   editor_.apply(tr("Place component"), next);
   select({id});
+}
+
+void EditorScene::setLabel(io::ItemId component, const QString &label) {
+  cancel();
+  io::Document next = editor_.document();
+  edit::setLabel(next, component, label.toStdString());
+  editor_.apply(tr("Name component"), next);
+}
+
+std::optional<io::ItemId> EditorScene::selectedComponent() const {
+  std::optional<io::ItemId> found;
+  for (const io::ItemId id : selectedIds())
+    if (components_.contains(id)) {
+      if (found) return std::nullopt;
+      found = id;
+    }
+  return found;
 }
 
 void EditorScene::deleteSelection() {
@@ -361,7 +386,8 @@ void EditorScene::wireClick(QPointF at) {
 void EditorScene::mousePressEvent(QGraphicsSceneMouseEvent *event) {
   event->accept(); // otherwise the view starts a selection rectangle
   const QPointF at = event->scenePos();
-  if (event->button() == Qt::RightButton && mode_ == Mode::Wiring) {
+  rightClickUsed_ = event->button() == Qt::RightButton && mode_ == Mode::Wiring;
+  if (rightClickUsed_) {
     cancel();
     return;
   }
@@ -473,7 +499,30 @@ void EditorScene::mouseReleaseEvent(QGraphicsSceneMouseEvent *event) {
   editor_.apply(tr("Move"), next);
 }
 
-void EditorScene::mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event) { mousePressEvent(event); }
+void EditorScene::mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event) {
+  const QPointF at = event->scenePos();
+  if (event->button() == Qt::LeftButton && mode_ == Mode::Idle && !anchorAt(at, !wireTool_)) {
+    // Switches and buttons are often clicked fast; those are named with F2.
+    const DocumentItem *item = itemUnder(at);
+    if (item && components_.contains(item->id()) && !simulation_.inputPosition(item->id())) {
+      select({item->id()});
+      event->accept();
+      emit renameRequested();
+      return;
+    }
+  }
+  mousePressEvent(event);
+}
+
+void EditorScene::contextMenuEvent(QGraphicsSceneContextMenuEvent *event) {
+  event->accept();
+  if (std::exchange(rightClickUsed_, false)) return;
+  cancel();
+  DocumentItem *item = itemUnder(event->scenePos());
+  if (!item) clearSelection();
+  else if (!item->isSelected()) select({item->id()});
+  emit menuRequested(event->screenPos());
+}
 
 // --- Dragging from the palette ---
 
@@ -483,11 +532,11 @@ void EditorScene::dragEnterEvent(QGraphicsSceneDragDropEvent *event) {
 }
 
 void EditorScene::dragMoveEvent(QGraphicsSceneDragDropEvent *event) {
-  const std::string type = event->mimeData()->data(kComponentMimeType).toStdString();
-  event->setAccepted(findSymbol(type) != nullptr);
+  const Variant variant = findVariant(event->mimeData()->data(kComponentMimeType).toStdString());
+  event->setAccepted(variant.symbol != nullptr);
   if (!event->isAccepted()) return;
   io::Document preview = editor_.document();
-  edit::addComponent(preview, type, toGrid(event->scenePos()));
+  addVariant(preview, variant, toGrid(event->scenePos()));
   show(preview);
 }
 

@@ -94,6 +94,11 @@ Component componentFrom(const Json &value, const core::Registry &registry, const
   const auto name = std::find(std::begin(kValueNames), std::end(kValueNames), initial);
   if (name == std::end(kValueNames)) fail(where, "unknown value \"" + initial + "\"");
   c.params.initial = static_cast<core::Logic>(name - std::begin(kValueNames));
+  if (value.contains("label")) {
+    c.label = textField(value, "label", where);
+    const bool control = std::any_of(c.label.begin(), c.label.end(), [](char ch) { return static_cast<unsigned char>(ch) < 0x20; });
+    if (c.label.size() > kMaxLabelBytes || control) fail(where, "the name is too long or has unusable characters");
+  }
   // Before anything relies on the number of pins.
   if (type->check)
     if (const std::string_view error = type->check(c.params); !error.empty()) fail(where, std::string(error));
@@ -146,7 +151,7 @@ std::string toJson(const Document &doc) {
   root["formatVersion"] = kFormatVersion;
   root["nextId"] = doc.nextId;
   Json &components = root["components"] = Json::array();
-  for (const auto &[id, c] : doc.components)
+  for (const auto &[id, c] : doc.components) {
     // All params are written, so that a changed default cannot change old files.
     components.push_back({{"id", id},
                           {"type", c.type},
@@ -156,6 +161,8 @@ std::string toJson(const Document &doc) {
                           {"delay", c.params.delay},
                           {"halfPeriod", c.params.halfPeriod},
                           {"initial", kValueNames[static_cast<int>(c.params.initial)]}});
+    if (!c.label.empty()) components.back()["label"] = c.label;
+  }
   Json &junctions = root["junctions"] = Json::array();
   for (const auto &[id, j] : doc.junctions) junctions.push_back({{"id", id}, {"position", pointToJson(j.position)}});
   Json &wires = root["wires"] = Json::array();

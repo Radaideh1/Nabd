@@ -17,6 +17,8 @@ namespace app {
 // Without a value (nothing is simulated) the line is plain.
 QPen valuePen(std::optional<core::Logic> value, const QPalette &palette);
 // Behind wires that keep changing.
+// Fill of an LED that is on, bright in both themes.
+QColor litColor();
 QColor unstableColor(const QPalette &palette);
 
 QString valueName(core::Logic value); // "0", "1", "Z" or "X"

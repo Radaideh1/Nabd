@@ -48,7 +48,8 @@ Path route(const Document &doc, RouteEnd from, RouteEnd to, Point heading = {}, 
 // Drops repeated points and points in the middle of a straight line.
 Path simplified(const Path &path);
 
-// Places where lines of one net run in three or more directions.
+// Places where lines of one net run in three or more directions. Wires meet
+// end to end only at a pin or junction; a pin itself is one of the directions.
 std::vector<Point> branchPoints(const std::vector<Path> &pathsOfNet);
 
 // True when the two ends belong to the same net.
@@ -68,6 +69,7 @@ void moveSegment(Document &doc, ItemId wire, std::size_t segment, Point delta);
 void rotateItems(Document &doc, const Ids &items, int quarterTurns);
 // Sets the number of inputs of those components that support it.
 void setInputs(Document &doc, const Ids &items, std::uint32_t inputs);
+void setLabel(Document &doc, ItemId component, const std::string &label);
 // Also removes the wires of removed components, and stubs left behind.
 void removeItems(Document &doc, const Ids &items);
 // Wires pins of the given components to other pins at the same place.

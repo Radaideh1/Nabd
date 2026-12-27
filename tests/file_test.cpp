@@ -36,6 +36,7 @@ io::Document randomDocument(std::mt19937 &rng) {
     ids.push_back(edit::addComponent(doc, symbols()[static_cast<std::size_t>(pick(symbols().size()))].type, {pick(80) - 40, pick(60) - 30}));
     edit::rotateItems(doc, {ids.back()}, pick(4));
     edit::setInputs(doc, {ids.back()}, static_cast<std::uint32_t>(2 + pick(7)));
+    if (pick(2)) edit::setLabel(doc, ids.back(), "Teil " + std::to_string(pick(100)));
     doc.components[ids.back()].params.initial = static_cast<Logic>(pick(4));
   }
   const auto anyPin = [&] {

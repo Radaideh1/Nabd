@@ -36,6 +36,8 @@ QPen valuePen(std::optional<Logic> value, const QPalette &palette) {
   return pen;
 }
 
+QColor litColor() { return QColor(0xFF, 0xB0, 0x20); }
+
 QColor unstableColor(const QPalette &palette) {
   return palette.color(QPalette::Base).lightness() < 128 ? QColor(0x80, 0x70, 0x00) : QColor(0xFF, 0xE8, 0x60);
 }

@@ -5,10 +5,13 @@
 #include "value_style.h"
 
 #include <QCoreApplication>
+#include <QFontMetricsF>
+#include <QGraphicsScene>
 #include <QPainter>
 #include <QPalette>
 #include <QStyleOptionGraphicsItem>
 
+#include <algorithm>
 #include <utility>
 
 namespace app {
@@ -16,13 +19,46 @@ namespace {
 
 constexpr double kDotRadius = 3.5;
 
-QColor lineColor(const QStyleOptionGraphicsItem *option) {
+// Not option->palette: that one stays as it was when the theme changes.
+QPalette colorsOf(const QGraphicsItem &item) { return item.scene()->palette(); }
+
+QColor lineColor(const QStyleOptionGraphicsItem *option, const QPalette &palette) {
   const bool selected = option->state & QStyle::State_Selected;
-  return option->palette.color(selected ? QPalette::Highlight : QPalette::Text);
+  return palette.color(selected ? QPalette::Highlight : QPalette::Text);
 }
 
 QPen linePen(const QColor &color, double width) {
   return QPen(color, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+}
+
+QFont labelFont() {
+  QFont font;
+  font.setPixelSize(13);
+  return font;
+}
+
+// Beside the body, on the first side without pins, so that no wire runs
+// through the text.
+QRectF labelPlace(const io::Component &c, const Symbol &symbol) {
+  if (c.label.empty()) return {};
+  const QTransform turn = QTransform().rotate(90 * c.rotation);
+  const QRectF body = turn.mapRect(symbol.body(c.params));
+  const QRectF area(body.topLeft() * kGrid, body.size() * kGrid);
+  const QSizeF size = QFontMetricsF(labelFont()).size(Qt::TextSingleLine, QString::fromStdString(c.label)) + QSizeF(2, 0);
+  const auto used = [&](QPointF side) {
+    const auto pins = symbol.pins(c.params);
+    return std::any_of(pins.begin(), pins.end(), [&](const PinShape &pin) {
+      return (turn.map(QPointF(pin.direction.x, pin.direction.y)) - side).manhattanLength() < 0.5;
+    });
+  };
+  constexpr double kGap = 6;
+  QRectF text({}, size);
+  text.moveCenter(area.center());
+  if (!used({0, -1})) text.moveBottom(area.top() - kGap);
+  else if (!used({0, 1})) text.moveTop(area.bottom() + kGap);
+  else if (!used({1, 0})) text.moveLeft(area.right() + kGap);
+  else text.moveRight(area.left() - kGap);
+  return text;
 }
 
 } // namespace
@@ -41,7 +77,10 @@ void ComponentItem::show(const io::Component &component, std::vector<bool> wired
   wired_ = std::move(wired);
   setPos(toScene(component.position));
   setRotation(90 * component.rotation);
-  setToolTip(QCoreApplication::translate("Symbols", findSymbol(component.type)->name));
+  const Symbol &symbol = *findSymbol(component.type);
+  labelArea_ = labelPlace(component, symbol);
+  const QString name = QCoreApplication::translate("Symbols", symbol.name);
+  setToolTip(component.label.empty() ? name : QString("%1 (%2)").arg(QString::fromStdString(component.label).toHtmlEscaped(), name));
   update();
 }
 
@@ -59,7 +98,8 @@ QRectF ComponentItem::boundingRect() const {
   for (const PinShape &pin : symbol->pins(component_.params))
     r |= QRectF(pin.position.x - 0.5, pin.position.y - 0.5, 1, 1);
   r.adjust(-0.5, -0.5, 0.5, 0.5);
-  return {r.topLeft() * kGrid, r.size() * kGrid};
+  const QRectF drawn(r.topLeft() * kGrid, r.size() * kGrid);
+  return drawn | QTransform().rotate(-90 * component_.rotation).mapRect(labelArea_);
 }
 
 QPainterPath ComponentItem::shape() const {
@@ -74,11 +114,20 @@ QPainterPath ComponentItem::shape() const {
 void ComponentItem::paint(QPainter *g, const QStyleOptionGraphicsItem *option, QWidget *) {
   const Symbol *symbol = findSymbol(component_.type);
   if (!symbol) return;
-  const SymbolColors colors{lineColor(option), option->palette.color(QPalette::Base)};
+  const QPalette palette = colorsOf(*this);
+  const SymbolColors colors{lineColor(option, palette), palette.color(QPalette::Base)};
+  if (!labelArea_.isEmpty()) {
+    g->save();
+    g->rotate(-90 * component_.rotation); // the text stays upright
+    g->setFont(labelFont());
+    g->setPen(colors.line);
+    g->drawText(labelArea_, Qt::AlignCenter | Qt::TextSingleLine, QString::fromStdString(component_.label));
+    g->restore();
+  }
   g->scale(kGrid, kGrid);
   g->setPen(linePen(colors.line, kLineWidth));
   g->save();
-  SymbolState state{component_.rotation, position_, valuePen(core::Logic::One, option->palette).color()};
+  SymbolState state{component_.rotation, position_, litColor()};
   if (!state.value && !pins_.empty()) state.value = pins_[0];
   symbol->draw(*g, component_.params, colors, state);
   g->restore();
@@ -90,7 +139,7 @@ void ComponentItem::paint(QPainter *g, const QStyleOptionGraphicsItem *option, Q
   for (std::size_t i = 0; i < pins.size(); ++i)
     if (i >= wired_.size() || !wired_[i]) {
       const std::optional<core::Logic> value = i < pins_.size() ? std::optional(pins_[i]) : std::nullopt;
-      g->setPen(linePen(selected ? colors.line : valuePen(value, option->palette).color(), 0.12));
+      g->setPen(linePen(selected ? colors.line : valuePen(value, palette).color(), 0.12));
       g->drawEllipse(QPointF(pins[i].position.x, pins[i].position.y), 0.3, 0.3);
     }
 
@@ -136,19 +185,20 @@ QPainterPath WireItem::shape() const {
 }
 
 void WireItem::paint(QPainter *g, const QStyleOptionGraphicsItem *option, QWidget *) {
+  const QPalette palette = colorsOf(*this);
   const QPainterPath line = polyline(path_);
   // Marks go behind the line, so that its value stays readable.
   if (unstable_) {
-    g->setPen(linePen(unstableColor(option->palette), 9));
+    g->setPen(linePen(unstableColor(palette), 9));
     g->drawPath(line);
   }
   if (option->state & QStyle::State_Selected) {
-    QColor mark = option->palette.color(QPalette::Highlight);
+    QColor mark = palette.color(QPalette::Highlight);
     mark.setAlphaF(0.55F);
     g->setPen(linePen(mark, 7.5));
     g->drawPath(line);
   }
-  g->setPen(valuePen(value_, option->palette));
+  g->setPen(valuePen(value_, palette));
   g->drawPath(line);
   g->setBrush(g->pen().color());
   g->setPen(Qt::NoPen);
@@ -164,9 +214,10 @@ void JunctionItem::setValue(std::optional<core::Logic> value) {
 QRectF JunctionItem::boundingRect() const { return {-5, -5, 10, 10}; }
 
 void JunctionItem::paint(QPainter *g, const QStyleOptionGraphicsItem *option, QWidget *) {
+  const QPalette palette = colorsOf(*this);
   g->setPen(Qt::NoPen);
   const bool selected = option->state & QStyle::State_Selected;
-  g->setBrush(selected ? lineColor(option) : valuePen(value_, option->palette).color());
+  g->setBrush(selected ? lineColor(option, palette) : valuePen(value_, palette).color());
   g->drawEllipse(QPointF(0, 0), kDotRadius, kDotRadius);
 }
 

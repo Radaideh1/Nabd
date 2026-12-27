@@ -33,6 +33,7 @@ public:
   // is empty when the component is not simulated.
   void setValues(std::optional<core::Logic> position, std::vector<core::Logic> pins);
   std::size_t pinCount() const { return wired_.size(); }
+  QRectF labelArea() const { return labelArea_; }
 
   QRectF boundingRect() const override;
   QPainterPath shape() const override; // the body without the pins
@@ -43,6 +44,7 @@ private:
   std::vector<bool> wired_;
   std::optional<core::Logic> position_;
   std::vector<core::Logic> pins_;
+  QRectF labelArea_; // relative to the position, but not rotated
 };
 
 class WireItem : public DocumentItem {

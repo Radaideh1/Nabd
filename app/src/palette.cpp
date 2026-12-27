@@ -17,7 +17,7 @@
 namespace app {
 namespace {
 
-constexpr int kTypeRole = Qt::UserRole; // empty for a category title
+constexpr int kTypeRole = Qt::UserRole; // text for findVariant(), empty for a category title
 constexpr int kKeywordsRole = Qt::UserRole + 1;
 constexpr QSize kIconSize(44, 32);
 
@@ -35,17 +35,19 @@ protected:
   }
 };
 
-QIcon symbolIcon(const Symbol &symbol, const QPalette &palette, qreal pixelRatio) {
+QIcon symbolIcon(const Variant &variant, const QPalette &palette, qreal pixelRatio) {
   QPixmap pixmap(kIconSize * pixelRatio);
   pixmap.setDevicePixelRatio(pixelRatio);
   pixmap.fill(Qt::transparent);
   QPainter g(&pixmap);
   g.setRenderHint(QPainter::Antialiasing);
   g.translate(kIconSize.width() / 2.0, kIconSize.height() / 2.0);
-  g.scale(6.4, 6.4);
+  const QRectF body = variant.symbol->body(variant.params);
+  const double scale = std::min(6.4, kIconSize.height() / (body.height() + 0.4));
+  g.scale(scale, scale);
   const SymbolColors colors{palette.color(QPalette::Text), palette.color(QPalette::Base)};
   g.setPen(QPen(colors.line, kLineWidth * 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-  symbol.draw(g, {}, colors, {});
+  variant.symbol->draw(g, variant.params, colors, {});
   return QIcon(pixmap);
 }
 
@@ -68,20 +70,30 @@ Palette::Palette(QWidget *parent) : QWidget(parent), search_(new QLineEdit), lis
   layout->addWidget(search_);
   layout->addWidget(list_);
 
+  const auto addTitle = [this](const QString &text) {
+    auto *title = new QListWidgetItem(text, list_);
+    title->setFlags(Qt::ItemIsEnabled);
+    QFont font = title->font();
+    font.setBold(true);
+    title->setFont(font);
+  };
+  const auto addEntry = [this](const QString &name, const QString &variant, const QString &keywords) {
+    auto *item = new QListWidgetItem(name, list_);
+    item->setData(kTypeRole, variant);
+    item->setData(kKeywordsRole, keywords);
+    item->setToolTip(tr("Drag into the drawing area, or double-click to place"));
+  };
   QString category;
   for (const Symbol &symbol : symbols()) {
-    if (translated(symbol.category) != category) {
-      category = translated(symbol.category);
-      auto *title = new QListWidgetItem(category, list_);
-      title->setFlags(Qt::ItemIsEnabled);
-      QFont font = title->font();
-      font.setBold(true);
-      title->setFont(font);
-    }
-    auto *item = new QListWidgetItem(translated(symbol.name), list_);
-    item->setData(kTypeRole, QString::fromLatin1(symbol.type));
-    item->setData(kKeywordsRole, category + ' ' + QString::fromLatin1(symbol.keywords));
-    item->setToolTip(tr("Drag into the drawing area, or double-click to place"));
+    if (translated(symbol.category) != category) addTitle(category = translated(symbol.category));
+    addEntry(translated(symbol.name), QString::fromLatin1(symbol.type), category + ' ' + QString::fromLatin1(symbol.keywords));
+  }
+  for (const WideGates &wide : wideGates()) {
+    addTitle(translated(wide.category));
+    for (const Symbol &symbol : symbols())
+      if (symbol.variableInputs)
+        addEntry(tr("%1, %2 inputs").arg(translated(symbol.name)).arg(wide.inputs), QString("%1:%2").arg(symbol.type).arg(wide.inputs),
+                 translated(wide.category) + ' ' + QString::fromLatin1(symbol.keywords));
   }
   updateIcons();
 
@@ -124,8 +136,8 @@ void Palette::filter(const QString &text) {
 
 void Palette::updateIcons() {
   for (int row = 0; row < list_->count(); ++row)
-    if (const Symbol *symbol = findSymbol(list_->item(row)->data(kTypeRole).toString().toStdString()))
-      list_->item(row)->setIcon(symbolIcon(*symbol, palette(), devicePixelRatioF()));
+    if (const Variant variant = findVariant(list_->item(row)->data(kTypeRole).toString().toStdString()); variant.symbol)
+      list_->item(row)->setIcon(symbolIcon(variant, palette(), devicePixelRatioF()));
 }
 
 void Palette::changeEvent(QEvent *event) {
