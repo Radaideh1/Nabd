@@ -18,6 +18,7 @@ void addChipSymbols(std::vector<Symbol> &all);
 void addAnalogSymbols(std::vector<Symbol> &all);
 void addSwitchSymbols(std::vector<Symbol> &all, const char *category);
 void addAnalogChipSymbols(std::vector<Symbol> &all);
+void addBoardSymbols(std::vector<Symbol> &all);
 void addSensorSymbols(std::vector<Symbol> &all);
 void addOutputSymbols(std::vector<Symbol> &all);
 

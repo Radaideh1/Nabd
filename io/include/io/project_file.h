@@ -16,6 +16,8 @@ inline constexpr int kFormatVersion = 2;
 
 // Longest component name that is accepted, in bytes of UTF-8.
 inline constexpr std::size_t kMaxLabelBytes = 400;
+// Longest program of a board and longest path of its file, in bytes.
+inline constexpr std::size_t kMaxCodeBytes = 512 * 1024, kMaxCodeFileBytes = 4096;
 
 // The text is not a usable project. what() can be shown to the user.
 class LoadError : public std::runtime_error {

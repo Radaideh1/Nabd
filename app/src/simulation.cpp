@@ -26,6 +26,7 @@ constexpr int kStepsPerCheck = 20;              // of the analog engine, between
 constexpr double kStepSeconds = 0.02;          // on the wall, for a single step of an analog circuit
 constexpr double kSpansPerSecond = 250;         // of the recorded curves, per second on the wall
 constexpr double kMaxPeriodsPerSecond = 100;    // of the fastest wave with automatic speed
+constexpr std::size_t kMaxOutput = 60'000;      // bytes of Serial output that are kept
 constexpr unsigned kLastKey = 15, kSliderEnd = 100, kSliderStep = 10;
 
 Simulation::Problem problemOf(analog::Fault::Kind kind) {
@@ -68,6 +69,7 @@ void Simulation::setDocument(const io::Document &doc) {
     const auto it = doc.components.find(n.first);
     return it == doc.components.end() || !isNumber(it->second.type);
   });
+  takePrograms(doc);
   try {
     io::Circuit next = io::findCircuit(doc, registry_);
     io::Bridge bridge(next, registry_);
@@ -108,7 +110,84 @@ bool Simulation::hasSetting(io::ItemId component, analog::Setting setting) const
   return part && circuit_.analogParts[*part].type->setting == setting;
 }
 
+// --- Programs ---
+
+void Simulation::takePrograms(const io::Document &doc) {
+  const auto gone = [&](const auto &entry) {
+    const auto it = doc.components.find(entry.first);
+    return it == doc.components.end() || !io::findBoard(it->second.type);
+  };
+  std::erase_if(programs_, gone);
+  std::erase_if(programOrigins_, gone);
+  for (const auto &[id, component] : doc.components) {
+    if (!io::findBoard(component.type)) continue;
+    io::Component &origin = programOrigins_[id];
+    if (programs_.contains(id) && origin.type == component.type && origin.code == component.code && origin.codeFile == component.codeFile) continue;
+    origin = component;
+    Program &program = programs_[id];
+    program.file = component.codeFile;
+    translate(program, component.type, component.code);
+  }
+}
+
+void Simulation::translate(Program &program, const std::string &type, const std::string &text) {
+  if (program.text == text) return;
+  const std::string file = program.file;
+  program = {.text = text, .file = file};
+  if (text.find_first_not_of(" \t\r\n") == std::string::npos) return;
+  mcu::Compiled result = mcu::compile(text, io::findBoard(type)->board);
+  program.translated = std::move(result.program);
+  program.errors = std::move(result.errors);
+}
+
+void Simulation::setProgramText(io::ItemId board, const std::string &text) {
+  const auto it = programs_.find(board);
+  if (it == programs_.end() || it->second.text == text) return;
+  translate(it->second, programOrigins_.at(board).type, text);
+  updateAnalog();
+  emit valuesChanged();
+}
+
+const Simulation::Program *Simulation::program(io::ItemId board) const {
+  const auto it = programs_.find(board);
+  return it == programs_.end() ? nullptr : &it->second;
+}
+
+std::optional<mcu::Message> Simulation::programError(io::ItemId board) const {
+  if (const Program *p = program(board); p && !p->errors.empty()) return p->errors.front();
+  const mcu::Machine *machine = boards_.machine(board);
+  return machine ? machine->error() : std::nullopt;
+}
+
+std::vector<mcu::Message> Simulation::programNotes(io::ItemId board) const {
+  const mcu::Machine *machine = boards_.machine(board);
+  return machine ? machine->notes() : std::vector<mcu::Message>();
+}
+
+void Simulation::sendToProgram(io::ItemId board, const std::string &text) {
+  if (mcu::Machine *machine = boards_.machine(board)) machine->receive(text);
+}
+
+void Simulation::takeOutput() {
+  for (auto &[id, program] : programs_) {
+    mcu::Machine *machine = boards_.machine(id);
+    if (!machine) continue;
+    const std::string text = machine->takeOutput();
+    program.sent += text.size();
+    program.output += text;
+    if (program.output.size() > 2 * kMaxOutput) program.output.erase(0, program.output.size() - kMaxOutput);
+  }
+}
+
+void Simulation::clearOutput() {
+  for (auto &[id, program] : programs_) program.output.clear(), program.sent = 0;
+}
+
 void Simulation::updateAnalog() {
+  io::Boards::Programs programs;
+  for (const auto &[id, program] : programs_)
+    if (program.translated) programs[id] = program.translated;
+  boards_.set(circuit_, programs, analog_.time());
   std::vector<analog::Part> parts = circuit_.analogParts;
   analogItems_ = circuit_.analogItems;
   for (std::size_t i = 0; i < parts.size(); ++i) {
@@ -120,18 +199,28 @@ void Simulation::updateAnalog() {
     const std::vector<io::ItemId> items = bridge_.items();
     analogItems_.insert(analogItems_.end(), items.begin(), items.end());
   }
+  const std::vector<analog::Part> undriven = parts;
+  boards_.drive(parts);
   // The nets of an unchanged circuit can still have other numbers.
   if (parts != analog_.parts() || analog_.solution().voltages.size() != circuit_.netCount) {
     if (analog_.setCircuit(std::move(parts), circuit_.netCount)) {
       curves_.clear();
       analogTarget_ = 0;
+      if (!boards_.empty()) { // the programs start again too
+        boards_.restart(0);
+        clearOutput();
+        parts = undriven;
+        boards_.drive(parts);
+        analog_.setCircuit(std::move(parts), circuit_.netCount);
+      }
     }
     applySpeed();
     restartLoads();
   }
-  if (!bridge_.nets().empty()) {
+  if (together()) {
     bridge_.restart(*simulator_, analog_);
     bridge_.takeVoltages(*simulator_, analog_);
+    boards_.takeLevels(analog_.solution());
   }
   checkProblem();
   takeProbeValues();
@@ -140,6 +229,7 @@ void Simulation::updateAnalog() {
 // 1, 2 or 5 times a power of ten, so that the slowest wave takes one to 2.5 seconds.
 double Simulation::analogSpeed() const {
   if (chosenSpeed_) return *chosenSpeed_;
+  if (!boards_.empty()) return 1; // delay(1000) is a second
   double slowest = std::numeric_limits<double>::infinity(), fastest = 0;
   for (const analog::Part &part : analog_.parts())
     for (std::size_t i = 0; i < part.values.size(); ++i)
@@ -196,7 +286,8 @@ void Simulation::checkProblem() {
         for (const std::size_t part : fault.parts) causes_.insert(analogItems_[part]);
   }
   if (problem == Problem::None && !overloaded_.empty()) {
-    problem = Problem::Overload;
+    const bool board = std::any_of(overloaded_.begin(), overloaded_.end(), [this](io::ItemId id) { return programs_.contains(id); });
+    problem = board ? Problem::BoardOverload : Problem::Overload;
     causes_ = overloaded_;
   }
   if (problem == problem_) return;
@@ -225,6 +316,11 @@ void Simulation::restartLoads() {
 // Counts the values of this moment for so long.
 void Simulation::takeLoads(double seconds) {
   loadTime_ += seconds;
+  for (auto &[id, program] : programs_)
+    if (const mcu::Machine *machine = boards_.machine(id)) {
+      const mcu::PinState &pin = machine->pin(io::findBoard(programOrigins_.at(id).type)->led);
+      if (pin.drives() && pin.volts > 0) program.lightSum += seconds * (pin.mode == mcu::PinState::Mode::Pulses ? pin.duty : 1);
+    }
   for (std::size_t i = 0; i < loads_.size(); ++i)
     if (const analog::Part &part = analog_.parts()[i]; part.type->load) loadSums_[i] += seconds * part.type->load(part, analog_.solution().parts[i]);
   for (std::size_t i = 0; i < loads_.size(); ++i)
@@ -247,6 +343,11 @@ void Simulation::turnMotors(double seconds) {
 void Simulation::describe(io::ItemId component, std::string &chosen, bool &moved, double &turn, std::vector<double> &currents) const {
   const analog::Part *part = analogPart(component);
   if (!part) return;
+  if (const Program *p = program(component)) {
+    if (const auto error = programError(component)) chosen = error->line > 0 ? tr("error, line %1").arg(error->line).toStdString() : tr("error").toStdString();
+    else if (!p->translated) chosen = tr("no program").toStdString();
+    else chosen = p->file.empty() ? tr("program").toStdString() : p->file.substr(p->file.find_last_of('/') + 1);
+  }
   const std::size_t index = *circuit_.analogPartOf(component);
   if (part->type->quantity.unit[0] != 0) chosen = analog::formatPlain(analog::chosen(*part), part->type->quantity.unit);
   moved = analog_.solution().parts[index].moved;
@@ -256,6 +357,7 @@ void Simulation::describe(io::ItemId component, std::string &chosen, bool &moved
 
 void Simulation::showLoads() {
   if (loadTime_ <= 0) return;
+  for (auto &[id, program] : programs_) program.light = std::exchange(program.lightSum, 0.0) / loadTime_;
   for (std::size_t i = 0; i < loads_.size(); ++i) {
     loads_[i] = std::exchange(loadSums_[i], 0.0) / loadTime_;
     // Stays marked until something is changed, so that it can be read.
@@ -280,6 +382,8 @@ void Simulation::clear() {
   positions_.clear();
   numbers_.clear();
   turns_.clear();
+  programs_.clear();
+  programOrigins_.clear();
   released_.clear();
   fraction_ = 0;
   setUnstable({});
@@ -292,6 +396,7 @@ io::Document Simulation::withSwitchPositions(io::Document doc) const {
     if (component.type == "switch" || hasSetting(id, analog::Setting::Switch))
       if (const auto position = inputPosition(id)) component.params.initial = *position;
     if (const auto it = numbers_.find(id); it != numbers_.end()) component.params.data = {static_cast<std::uint8_t>(it->second)};
+    if (const Program *p = program(id)) component.code = p->text;
   }
   return doc;
 }
@@ -335,6 +440,7 @@ std::string Simulation::reading(io::ItemId component) const {
 QString Simulation::details(io::ItemId component) const {
   const analog::Part *part = analogPart(component);
   if (!part || part->type->pins < 2) return {};
+  if (const Program *p = program(component)) return p->translated ? tr("Double-click for its program and what it sends") : tr("Double-click to choose its program");
   const analog::PartResult &result = analog_.solution().parts.at(*circuit_.analogPartOf(component));
   QStringList list;
   const auto add = [&list](double value, const char *unit) { list << QString::fromStdString(analog::formatReading(std::abs(value), unit)); };
@@ -467,7 +573,9 @@ void Simulation::reset() {
   analog_.restart();
   analogTarget_ = 0;
   curves_.clear();
-  if (bridge_.nets().empty()) {
+  boards_.restart(0);
+  clearOutput();
+  if (!together()) {
     restartLoads();
     checkProblem();
     takeProbeValues();
@@ -479,7 +587,7 @@ void Simulation::reset() {
 
 void Simulation::step() {
   setRunning(false);
-  if (!bridge_.nets().empty()) {
+  if (together()) {
     advanceTogether(kStepSeconds);
     turnMotors(kStepSeconds);
     raiseButtons(true);
@@ -499,7 +607,7 @@ void Simulation::step() {
 void Simulation::advance(double seconds) {
   seconds = std::clamp(seconds, 0.0, kMaxCatchUp);
   if (circuit_.parts.empty() && circuit_.analogParts.empty()) return;
-  if (bridge_.nets().empty()) {
+  if (!together()) {
     advanceDigital(seconds);
     advanceAnalog(seconds);
   } else {
@@ -520,7 +628,8 @@ void Simulation::advanceTogether(double seconds) {
     takeLoads(length);
     takeProbeValues();
   };
-  bridge_.run(*simulator_, analog_, seconds * analogSpeed(), {ticksPerSecond() / analogSpeed(), observe, [&work] { return work.elapsed() < kMaxSliceMs; }});
+  bridge_.run(*simulator_, analog_, seconds * analogSpeed(), {ticksPerSecond() / analogSpeed(), observe, [&work] { return work.elapsed() < kMaxSliceMs; }, &boards_});
+  takeOutput();
   analogTarget_ = analog_.time();
   showLoads();
   if (analog_.solution().faults.size() != faults || overloaded_.size() != overloaded) checkProblem();

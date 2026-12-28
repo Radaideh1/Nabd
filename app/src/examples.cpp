@@ -6,6 +6,7 @@
 
 #include <QCoreApplication>
 
+#include <map>
 #include <string>
 #include <string_view>
 
@@ -867,6 +868,109 @@ Document colorMixer() {
   return d.doc;
 }
 
+// --- Boards with a program ---
+
+// The pins of the ESP32 board that are used here, by their number for a program.
+constexpr std::uint32_t kPin34 = 3, kPin2 = 26, kPin15 = 27, kGroundPin = 28, kSupplyPin = 29;
+
+ItemId addBoard(Drawing &d, Point at, const char *code) {
+  const ItemId id = d.addAnalog("esp32", at);
+  d.doc.components.at(id).code = code;
+  return id;
+}
+// An LED with its resistor from pin 2 to the ground of the board.
+void addLight(Drawing &d, ItemId board) {
+  const ItemId r = d.addAnalog("resistor", {16, 8}, 0, {220}, "R"), led = d.addAnalog("lightdiode", {24, 8}, 0, {}, "LED");
+  d.wire(board, kPin2, r, 0);
+  d.wire(r, 1, led, 0);
+  const ItemId ground = d.addAnalog("ground", {30, 18});
+  d.wire(led, 1, ground, 0);
+  d.wire(board, kGroundPin, ground, 0);
+}
+
+Document blink() {
+  Drawing d;
+  addLight(d, addBoard(d, {0, 0}, R"(// The LED is on for half a second and off for half a second.
+const int led = 2;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(led, OUTPUT);
+}
+
+void loop() {
+  digitalWrite(led, HIGH);
+  Serial.println("on");
+  delay(500);
+  digitalWrite(led, LOW);
+  Serial.println("off");
+  delay(500);
+}
+)"));
+  return d.doc;
+}
+
+Document readButton() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Each press of the button turns the LED on or off.
+const int led = 2;
+const int button = 15;
+
+bool light = false;
+int before = HIGH;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(led, OUTPUT);
+  pinMode(button, INPUT_PULLUP);  // HIGH until the button connects it to ground
+}
+
+void loop() {
+  int now = digitalRead(button);
+  if (before == HIGH && now == LOW) {
+    light = !light;
+    digitalWrite(led, light);
+    Serial.println(light ? "LED on" : "LED off");
+  }
+  before = now;
+  delay(20);  // a real button bounces for a few milliseconds
+}
+)");
+  addLight(d, board);
+  const ItemId button = d.addAnalog("pushcontact", {16, 14}, 0, {}, "Button");
+  d.wire(board, kPin15, button, 0);
+  for (const auto &[id, c] : std::map(d.doc.components))
+    if (c.type == "ground") d.wire(button, 1, id, 0);
+  return d.doc;
+}
+
+Document readPotentiometer() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// The potentiometer sets how bright the LED is.
+const int led = 2;
+const int knob = 34;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(led, OUTPUT);
+}
+
+void loop() {
+  int value = analogRead(knob);              // 0 to 4095 for 0 V to 3.3 V
+  int brightness = map(value, 0, 4095, 0, 255);
+  analogWrite(led, brightness);
+  Serial.printf("%4d = %.2f V\n", value, value * 3.3 / 4095);
+  delay(200);
+}
+)");
+  addLight(d, board);
+  const ItemId knob = d.addAnalog("potentiometer", {-20, -8}, 1, {10'000}, "Knob");
+  d.wire(board, kPin34, knob, 2);
+  d.wire(board, kSupplyPin, knob, 0);
+  d.toGround(knob, 1, {-20, 0});
+  return d.doc;
+}
+
 Document motorSwitch() {
   Drawing d;
   const ItemId battery = d.addAnalog("battery", {0, 10}, 0, {6, 0}), button = d.addAnalog("pushcontact", {10, 14}, 0, {}, "Go");
@@ -892,6 +996,7 @@ const std::vector<Example> &examples() {
   static const char *const analog = QT_TRANSLATE_NOOP("Examples", "Analog");
   static const char *const mixed = QT_TRANSLATE_NOOP("Examples", "Digital with analog");
   static const char *const sensors = QT_TRANSLATE_NOOP("Examples", "Sensors and outputs");
+  static const char *const boards = QT_TRANSLATE_NOOP("Examples", "Boards with a program");
   static const char *const series74 = QT_TRANSLATE_NOOP("Examples", "74 series");
   static const char *const series4000 = QT_TRANSLATE_NOOP("Examples", "4000 series");
   static const std::vector<Example> all = {
@@ -983,6 +1088,12 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Click along the three potentiometers and mix the light of the RGB LED. The further to the left, the brighter."), colorMixer},
       {sensors, QT_TRANSLATE_NOOP("Examples", "Motor with a transistor"),
        QT_TRANSLATE_NOOP("Examples", "Hold Go. The slider of the motor is its load: the more, the slower it turns. The diode takes the current when the transistor blocks."), motorSwitch},
+      {boards, QT_TRANSLATE_NOOP("Examples", "Blink"),
+       QT_TRANSLATE_NOOP("Examples", "The first program for every board. Click \"Edit in VS Code\" below, change a delay and save: the board takes it over at once."), blink},
+      {boards, QT_TRANSLATE_NOOP("Examples", "Button and LED"),
+       QT_TRANSLATE_NOOP("Examples", "Click the button: the program sees its pin go LOW and turns the LED on or off."), readButton},
+      {boards, QT_TRANSLATE_NOOP("Examples", "Potentiometer and LED"),
+       QT_TRANSLATE_NOOP("Examples", "Click along the potentiometer. The program measures its voltage, sets the brightness of the LED and prints both."), readPotentiometer},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),

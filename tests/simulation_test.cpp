@@ -145,7 +145,10 @@ TEST_CASE("the clock follows the chosen speed", "[simulation]") {
   CHECK(edges(1) == 3); // at 0.5, 1 and 1.5 s; the one at 2 s is just missed
   CHECK(edges(10) == 39);
 
-  auto *speed = w.window.findChild<QComboBox *>();
+  QComboBox *speed = nullptr;
+  for (QComboBox *box : w.window.findChildren<QComboBox *>())
+    if (box->accessibleName() == "Clock speed") speed = box;
+  REQUIRE(speed);
   CHECK(speed->findData(1.0) >= 0);
   speed->setCurrentIndex(speed->findData(5.0));
   emit speed->activated(speed->currentIndex());

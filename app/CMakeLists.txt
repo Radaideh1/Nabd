@@ -5,6 +5,8 @@ configure_file(src/app_info.h.in generated/app_info.h @ONLY)
 # The UI is a library so that tests can link it without the main() function.
 add_library(app_ui STATIC
   src/analog_symbols.cpp
+  src/board_panel.cpp src/board_panel.h
+  src/board_symbols.cpp
   src/chip_symbols.cpp
   src/curve_log.cpp src/curve_log.h
   src/curves.cpp src/curves.h
@@ -18,6 +20,7 @@ add_library(app_ui STATIC
   src/items.cpp src/items.h
   src/main_window.cpp src/main_window.h
   src/palette.cpp src/palette.h
+  src/program_files.cpp src/program_files.h
   src/signal_log.cpp src/signal_log.h
   src/simulation.cpp src/simulation.h
   src/symbol_drawing.cpp src/symbol_drawing.h

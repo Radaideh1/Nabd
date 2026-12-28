@@ -4,6 +4,7 @@
 #include "analog/solver.h"
 #include "core/simulator.h"
 #include "curve_log.h"
+#include "io/boards.h"
 #include "io/bridge.h"
 #include "io/circuit.h"
 #include "signal_log.h"
@@ -31,7 +32,7 @@ public:
 
   // Forgets the circuit and all switch positions, before another project.
   void clear();
-  // The document with the switches as they stand now, for saving.
+  // The document with the switches and programs as they are now, for saving.
   io::Document withSwitchPositions(io::Document doc) const;
   const core::Registry &registry() const { return registry_; }
 
@@ -69,9 +70,26 @@ public:
   void describe(io::ItemId component, std::string &chosen, bool &moved, double &turn, std::vector<double> &currents) const;
 
   // Why analog parts have no solution or would break, or none if all is well.
-  enum class Problem { None, MissingGround, ShortCircuit, NoCurrentPath, Unsolvable, Overload };
+  enum class Problem { None, MissingGround, ShortCircuit, NoCurrentPath, Unsolvable, Overload, BoardOverload };
   Problem problem() const { return problem_; }
   bool faulty(io::ItemId component) const { return causes_.contains(component); }
+
+  // --- Boards with a program ---
+  struct Program {
+    std::string text, file;             // the file only has its name here, see ProgramFiles
+    std::shared_ptr<const mcu::Program> translated; // null if it is empty or has mistakes
+    std::vector<mcu::Message> errors;   // of the translation
+    std::string output;                 // sent with Serial, the last part of it
+    std::uint64_t sent = 0;             // bytes of all output
+    double light = 0, lightSum = 0;     // of the LED on the board: 1 is always on
+  };
+  const Program *program(io::ItemId board) const; // null for other components
+  // The mistake that keeps it from running, or ended it.
+  std::optional<mcu::Message> programError(io::ItemId board) const;
+  std::vector<mcu::Message> programNotes(io::ItemId board) const;
+  // Another version of the program. It starts at once, the circuit goes on.
+  void setProgramText(io::ItemId board, const std::string &text);
+  void sendToProgram(io::ItemId board, const std::string &text); // for Serial.read()
 
   // Where a switch, button or pulser stands; empty for other components.
   std::optional<core::Logic> inputPosition(io::ItemId component) const;
@@ -120,6 +138,12 @@ signals:
 
 private:
   void setInput(io::ItemId component, core::Logic value);
+  void takePrograms(const io::Document &doc);
+  void translate(Program &program, const std::string &type, const std::string &text);
+  void takeOutput();
+  void clearOutput();
+  // Both engines depend on each other, or on a program.
+  bool together() const { return !bridge_.nets().empty() || !boards_.empty(); }
   // Tells the analog engine if something about its parts changed.
   void updateAnalog();
   void applySpeed();
@@ -146,6 +170,9 @@ private:
   core::Registry registry_;
   io::Circuit circuit_;
   io::Bridge bridge_;
+  io::Boards boards_;
+  std::map<io::ItemId, Program> programs_;
+  std::map<io::ItemId, io::Component> programOrigins_; // from the document, to see when it changes
   std::vector<io::ItemId> analogItems_; // of the parts in analog_, which end with those of the bridge
   std::optional<core::Simulator> simulator_;
   SignalLog log_;

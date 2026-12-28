@@ -26,7 +26,7 @@ constexpr double kApart = 5e-6; // seconds
 } // namespace
 
 const BoardType *findBoard(std::string_view part) {
-  static const BoardType kTypes[] = {{"esp32", mcu::esp32(), kEsp32Pins, 0}};
+  static const BoardType kTypes[] = {{"esp32", mcu::esp32(), kEsp32Pins, 0, 2}};
   const auto it = std::find_if(std::begin(kTypes), std::end(kTypes), [part](const BoardType &t) { return t.part == part; });
   return it == std::end(kTypes) ? nullptr : &*it;
 }

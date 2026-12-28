@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Boards with a program in the real window.
+#include "board_panel.h"
+#include "examples.h"
+#include "items.h"
+#include "ui_window.h"
+
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <QComboBox>
+#include <QDir>
+#include <QDockWidget>
+#include <QFile>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QTemporaryDir>
+
+#include <cmath>
+
+using namespace test_ui;
+using Catch::Matchers::WithinAbs;
+using Problem = Simulation::Problem;
+
+namespace {
+
+struct Lab : Window {
+  Simulation &sim = window.simulation();
+  QTemporaryDir folder;
+
+  Lab() { sim.setRunning(false); } // the tests move time themselves
+  void open(const char *name) {
+    for (const Example &example : examples())
+      if (std::string(example.name) == name) {
+        window.openExample(example);
+        QApplication::processEvents();
+        sim.setRunning(false);
+        return;
+      }
+    FAIL("no example " << name);
+  }
+  ItemId find(const std::string &type, const std::string &label = "") {
+    for (const auto &[id, c] : doc().components)
+      if (c.type == type && c.label == label) return id;
+    throw std::runtime_error("no " + type);
+  }
+  void run(double seconds) { // on the wall
+    for (int frames = static_cast<int>(std::lround(seconds * 50)); frames > 0; --frames) sim.advance(0.02);
+  }
+  QString write(const char *name, const QByteArray &text) {
+    const QString path = folder.filePath(name);
+    QFile file(path);
+    REQUIRE(file.open(QIODevice::WriteOnly));
+    file.write(text);
+    return path;
+  }
+  QString monitor() { return window.board().findChild<QPlainTextEdit *>()->toPlainText(); }
+  bool says(const QString &text) {
+    const auto labels = window.board().findChildren<QLabel *>();
+    return std::any_of(labels.begin(), labels.end(), [&](const QLabel *l) { return l->isVisible() && l->text().contains(text); });
+  }
+  std::string chosen(ItemId id) {
+    std::string text;
+    bool moved = false;
+    double turn = 0;
+    std::vector<double> currents;
+    sim.describe(id, text, moved, turn, currents);
+    return text;
+  }
+};
+
+} // namespace
+
+TEST_CASE("the example Blink blinks", "[boards-ui]") {
+  Lab w;
+  w.open("Blink");
+  w.checkNoClashes();
+  const ItemId led = w.find("lightdiode", "LED"), board = w.find("esp32");
+  int right = 0;
+  for (int i = 0; i < 200; ++i) { // four seconds
+    w.sim.advance(0.02);
+    const double phase = std::fmod(w.sim.analogTime(), 1.0);
+    const bool on = w.sim.load(led) > 0.1;
+    right += on == (phase < 0.5) ? 1 : 0;
+    CHECK((w.sim.program(board)->light > 0.5) == on);
+    if (i == 110) w.screenshot("board_blink");
+  }
+  CHECK(right >= 190); // the frames in which it changes can be either
+  CHECK(w.sim.problem() == Problem::None);
+  CHECK(w.monitor().startsWith("on\noff\non\noff\n"));
+  CHECK_THAT(w.sim.analogTime(), WithinAbs(4, 1e-6));
+
+  w.trigger("Reset");
+  CHECK(w.sim.analogTime() == 0);
+  w.run(0.1);
+  CHECK(w.monitor() == "on\n");
+  w.trigger("Step");
+  CHECK_THAT(w.sim.analogTime(), WithinAbs(0.12, 1e-6));
+}
+
+TEST_CASE("the example with a button turns the LED on and off", "[boards-ui]") {
+  Lab w;
+  w.open("Button and LED");
+  w.checkNoClashes();
+  const ItemId led = w.find("lightdiode", "LED"), button = w.find("pushcontact", "Button");
+  w.run(0.2);
+  CHECK(w.sim.load(led) < 1e-3);
+  for (const bool on : {true, false, true}) {
+    w.sim.pressButton(button);
+    w.run(0.1);
+    CHECK((w.sim.load(led) > 0.1) == on);
+    w.sim.releaseButton(button);
+    w.run(0.1);
+    CHECK((w.sim.load(led) > 0.1) == on);
+  }
+  CHECK(w.monitor() == "LED on\nLED off\nLED on\n");
+  CHECK(w.sim.analogTime() > 0.7); // a click does not start the circuit again
+  w.screenshot("board_button");
+}
+
+TEST_CASE("the example with a potentiometer measures it", "[boards-ui]") {
+  Lab w;
+  w.open("Potentiometer and LED");
+  w.checkNoClashes();
+  const ItemId led = w.find("lightdiode", "LED"), knob = w.find("potentiometer", "Knob");
+  const auto bright = [&](unsigned position) {
+    w.sim.chooseNumber(knob, position);
+    w.run(0.5);
+    CHECK(w.sim.problem() == Problem::None);
+    double sum = 0;
+    for (int i = 0; i < 10; ++i) w.run(0.02), sum += w.sim.load(led);
+    return sum / 10;
+  };
+  const double full = std::max(bright(0), bright(100)), half = bright(50);
+  CHECK(std::min(bright(0), bright(100)) < 1e-3);
+  CHECK(full > 0.1);
+  CHECK_THAT(half / full, WithinAbs(0.5, 0.03));
+  bright(50);
+  CHECK((w.monitor().contains("2047 = 1.65 V") || w.monitor().contains("2048 = 1.65 V")));
+  w.screenshot("board_potentiometer");
+}
+
+TEST_CASE("a program file is chosen, watched and saved with the project", "[boards-ui]") {
+  Lab w;
+  const ItemId board = w.drop("esp32", {0, 0});
+  w.key(Qt::Key_Escape);
+  CHECK(w.chosen(board) == "no program");
+  const QString path = w.write("first.ino", "\xEF\xBB\xBFvoid setup() { Serial.begin(115200); Serial.print(\"one \"); }\nvoid loop() { }");
+  REQUIRE(w.window.useProgram(board, path));
+  CHECK(w.chosen(board) == "first.ino");
+  CHECK(w.window.findChild<QDockWidget *>("board")->isVisible());
+  w.run(0.1);
+  CHECK(w.monitor() == "one ");
+  CHECK(w.says("Program: first.ino"));
+
+  // Saved in the other program: it starts again without a click, and without an undo step.
+  const int steps = w.window.editor().undoStack().count();
+  w.write("first.ino", "void setup() { Serial.begin(115200); Serial.print(\"two \"); }\nvoid loop() { }");
+  REQUIRE(QTest::qWaitFor([&] { return w.sim.program(board)->text.find("two") != std::string::npos; }, 10000));
+  w.run(0.1);
+  CHECK(w.monitor() == "two ");
+  CHECK(w.window.editor().undoStack().count() == steps);
+
+  // A mistake is shown with its line, and the correction starts the program.
+  w.write("first.ino", "void setup() {\n  pinMode(2, OUTPUT)\n}\nvoid loop() { }");
+  w.window.programFiles().readAll();
+  CHECK(w.says("Line"));
+  CHECK(w.says("does not start"));
+  CHECK(w.chosen(board).starts_with("error, line "));
+  w.screenshot("board_mistake");
+  w.write("first.ino", "void setup() { Serial.begin(115200); Serial.print(\"three \"); }\nvoid loop() { }");
+  w.window.programFiles().readAll();
+  w.run(0.1);
+  CHECK(w.monitor() == "three ");
+  CHECK_FALSE(w.says("Line"));
+
+  // The project names the file beside it without the folder, and keeps the newest text.
+  const QString project = w.folder.filePath("lab.circuit");
+  REQUIRE(w.window.saveFile(project));
+  QFile saved(project);
+  REQUIRE(saved.open(QIODevice::ReadOnly));
+  const QByteArray json = saved.readAll();
+  CHECK(json.contains("\"codeFile\": \"first.ino\""));
+  CHECK(json.contains("three"));
+  saved.close();
+
+  // It opens with the file as it is then, or without the file.
+  w.write("first.ino", "void setup() { Serial.begin(115200); Serial.print(\"four \"); }\nvoid loop() { }");
+  REQUIRE(w.window.openFile(project));
+  w.sim.setRunning(false);
+  w.run(0.1);
+  CHECK(w.monitor() == "four ");
+  REQUIRE(QFile::remove(path));
+  REQUIRE(w.window.openFile(project));
+  w.sim.setRunning(false);
+  w.run(0.1);
+  CHECK(w.monitor() == "three ");
+  CHECK(w.says("cannot be read"));
+}
+
+TEST_CASE("undo takes back the choice of a program", "[boards-ui]") {
+  Lab w;
+  const ItemId board = w.drop("esp32", {0, 0});
+  const QString first = w.write("a.ino", "void setup() { }\nvoid loop() { }"), second = w.write("b.ino", "void setup() { }\nvoid loop() { delay(1); }");
+  REQUIRE(w.window.useProgram(board, first));
+  REQUIRE(w.window.useProgram(board, second));
+  CHECK(w.chosen(board) == "b.ino");
+  w.write("a.ino", "void setup() { }\nvoid loop() { delay(7); }"); // while it is not used
+  w.trigger("Undo");
+  CHECK(w.chosen(board) == "a.ino");
+  CHECK(w.sim.program(board)->text.find("delay(7)") != std::string::npos);
+  w.trigger("Undo");
+  CHECK(w.chosen(board) == "no program");
+  w.trigger("Redo");
+  CHECK(w.chosen(board) == "a.ino");
+}
+
+TEST_CASE("only programs of this computer are read", "[boards-ui]") {
+  Lab w;
+  const QString text = w.write("notes.txt", "secret");
+  CHECK_FALSE(ProgramFiles::usable(text));
+  CHECK_FALSE(ProgramFiles::usable("//server/share/a.ino"));
+  CHECK_FALSE(ProgramFiles::usable("\\\\server\\share\\a.ino"));
+  CHECK_FALSE(ProgramFiles::usable("a.ino"));
+  QString why;
+  CHECK_FALSE(ProgramFiles::read(text, &why));
+  CHECK_FALSE(why.isEmpty());
+  CHECK_FALSE(ProgramFiles::read(w.folder.filePath("missing.ino"), &why));
+  CHECK_FALSE(ProgramFiles::read(w.write("large.ino", QByteArray(600'000, ' ')), &why));
+
+  // A project cannot make the program look at other files.
+  io::Document doc;
+  for (const char *path : {"notes.txt", "//server/share/a.ino", "\\\\server\\share\\a.ino", "../../x.exe", "sub/a.ino"})
+    doc.components[doc.nextId++] = {.type = "esp32", .position = {}, .codeFile = path};
+  ProgramFiles::makeAbsolute(doc, w.folder.filePath("p.circuit"));
+  for (ItemId id = 1; id <= 4; ++id) CHECK(doc.components[id].codeFile.empty());
+  CHECK(QString::fromStdString(doc.components[5].codeFile) == QDir::cleanPath(w.folder.filePath("sub/a.ino")));
+  ProgramFiles::makeRelative(doc, w.folder.filePath("p.circuit"));
+  CHECK(doc.components[5].codeFile == "sub/a.ino");
+}
+
+TEST_CASE("the panel opens the file at the line of a mistake", "[boards-ui]") {
+  if (ProgramFiles::findVisualStudioCode().isEmpty()) SKIP("Visual Studio Code is not installed");
+  Lab w;
+  QStringList last;
+  w.window.programFiles().start = [&](const QString &, const QStringList &arguments) {
+    last = arguments;
+    return true;
+  };
+  const ItemId board = w.drop("esp32", {0, 0});
+  const QString path = w.write("a.ino", "void setup() { }\nvoid loop() {\n  digitalWrit(2, HIGH);\n}");
+  REQUIRE(w.window.useProgram(board, path));
+  emit w.window.board().openRequested(board, 3);
+  CHECK(last == QStringList{"--goto", QDir::toNativeSeparators(path) + ":3"});
+  emit w.window.board().openRequested(board, 0);
+  CHECK(last == QStringList{QDir::toNativeSeparators(path)});
+}
+
+TEST_CASE("text for the board, several boards, and too much voltage", "[boards-ui]") {
+  Lab w;
+  const ItemId first = w.drop("esp32", {-12, 0}), second = w.drop("esp32", {12, 0});
+  REQUIRE(w.window.useProgram(first, w.write("a.ino", "void setup() { Serial.begin(115200); }\nvoid loop() { if (Serial.available()) Serial.println(Serial.readStringUntil('\\n').toInt() * 2); }")));
+  REQUIRE(w.window.useProgram(second, w.write("b.ino", "void setup() { Serial.begin(115200); Serial.println(\"b\"); }\nvoid loop() { }")));
+  w.run(0.1);
+  CHECK(w.monitor() == "b\n");
+  w.window.board().showBoard(first);
+  CHECK(w.monitor().isEmpty());
+  auto *line = w.window.board().findChild<QLineEdit *>();
+  QTest::keyClicks(line, "21");
+  QTest::keyClick(line, Qt::Key_Return);
+  w.run(0.1);
+  CHECK(w.monitor() == "42\n");
+  CHECK(line->text().isEmpty());
+  CHECK(w.window.board().findChild<QComboBox *>()->count() == 2);
+  w.window.board().showBoard(second);
+  CHECK(w.monitor() == "b\n");
+
+  // 5 V at a pin that stands 3.3 V.
+  io::Document doc = w.doc();
+  const ItemId source = edit::addComponent(doc, "vsource", {40, 0}), ground = edit::addComponent(doc, "ground", {40, 20});
+  doc.components[source].values = {5};
+  const auto wire = [&](WireEnd a, WireEnd b) { edit::addWire(doc, a, b, edit::route(doc, edit::routeEnd(doc, a), edit::routeEnd(doc, b))); };
+  wire(WireEnd::ofPin(source, 0), WireEnd::ofPin(second, 25));
+  wire(WireEnd::ofPin(source, 1), WireEnd::ofPin(ground, 0));
+  w.window.editor().apply("5 V", doc);
+  w.run(0.1);
+  CHECK(w.sim.problem() == Problem::BoardOverload);
+  CHECK(w.sim.faulty(second));
+  CHECK_FALSE(w.sim.faulty(first));
+  w.screenshot("board_overload");
+}

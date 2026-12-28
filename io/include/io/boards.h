@@ -22,6 +22,7 @@ struct BoardType {
   const mcu::Board &board;
   std::span<const int> pins; // for each pin of the part: the number for the program, or kNoGpio
   std::uint32_t enable;      // the pin that holds the processor in reset
+  int led;                   // number of the pin with an LED on the board
 };
 inline constexpr int kNoGpio = -1;
 const BoardType *findBoard(std::string_view part); // null for all other types

@@ -37,6 +37,7 @@ struct ComponentValues {
   bool moved = false;
   double turn = 0;
   std::vector<double> currents = {};
+  double light = 0;
   bool faulty = false;                 // it causes the fault that is reported
   bool operator==(const ComponentValues &) const = default;
 };

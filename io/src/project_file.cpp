@@ -2,12 +2,14 @@
 #include "io/project_file.h"
 
 #include "core/instrument_components.h"
+#include "io/boards.h"
 #include "io/circuit.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cstdint>
+#include <tuple>
 
 namespace io {
 namespace {
@@ -121,6 +123,12 @@ Component componentFrom(const Json &value, const core::Registry &registry, const
     const bool control = std::any_of(c.label.begin(), c.label.end(), [](char ch) { return static_cast<unsigned char>(ch) < 0x20; });
     if (c.label.size() > kMaxLabelBytes || control) fail(where, "the name is too long or has unusable characters");
   }
+  for (const auto &[key, text, longest] : {std::tuple("code", &c.code, kMaxCodeBytes), std::tuple("codeFile", &c.codeFile, kMaxCodeFileBytes)}) {
+    if (!value.contains(key)) continue;
+    if (!findBoard(c.type)) fail(where, "only a board can have a program");
+    *text = textField(value, key, where);
+    if (text->size() > longest) fail(where, std::string("\"") + key + "\" is too long");
+  }
   // Before anything relies on the number of pins.
   if (analogType) {
     checkAnalog(c, *analogType, value, where);
@@ -189,6 +197,8 @@ std::string toJson(const Document &doc) {
     if (!c.params.data.empty()) components.back()["data"] = c.params.data;
     if (!c.values.empty()) components.back()["values"] = c.values;
     if (!c.label.empty()) components.back()["label"] = c.label;
+    if (!c.code.empty()) components.back()["code"] = c.code;
+    if (!c.codeFile.empty()) components.back()["codeFile"] = c.codeFile;
   }
   Json &junctions = root["junctions"] = Json::array();
   for (const auto &[id, j] : doc.junctions) junctions.push_back({{"id", id}, {"position", pointToJson(j.position)}});

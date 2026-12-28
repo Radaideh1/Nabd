@@ -36,6 +36,7 @@ public slots:
   void setLabel(io::ItemId component, const QString &label);
   void setData(io::ItemId component, const std::vector<std::uint8_t> &data);
   void setValues(io::ItemId component, const std::vector<double> &values);
+  void setProgram(io::ItemId component, const std::string &code, const std::string &file);
   void deleteSelection();
   void rotateSelection(int quarterTurns);
   void nudgeSelection(int dx, int dy);

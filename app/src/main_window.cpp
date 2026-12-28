@@ -3,6 +3,7 @@
 
 #include "app_info.h"
 #include "analog/value_text.h"
+#include "board_panel.h"
 #include "curves.h"
 #include "data_dialog.h"
 #include "edit.h"
@@ -33,6 +34,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QSaveFile>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QTextBrowser>
 #include <QTimer>
@@ -64,6 +66,7 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent), scene_(new EditorScene(editor_, simulation_, this)), view_(new EditorView(*scene_)), palette_(new Palette),
       timing_(new TimingDiagram(editor_, simulation_)), timingDock_(new QDockWidget(tr("Timing diagram"), this)),
       curves_(new Curves(editor_, simulation_)), curvesDock_(new QDockWidget(tr("Curves"), this)),
+      files_(new ProgramFiles(editor_, simulation_, this)), board_(new BoardPanel(editor_, simulation_, *files_)), boardDock_(new QDockWidget(tr("Board"), this)),
       warning_(banner(tr("⚠ This circuit does not settle: the marked wires keep changing."), "#FFE860")),
       joined_(banner(tr("⚠ Outputs are wired together. The wire shows X when they differ. Use one gate, tri-state buffers, or open collectors with a pull-up."), "#FFC8B8")),
       problem_(banner({}, "#FFE860")), info_(banner({}, "#CFE6FA")), welcome_(new QLabel), selectionMenu_(new QMenu(this)) {
@@ -109,7 +112,15 @@ MainWindow::MainWindow(QWidget *parent)
   };
   addBottomDock(timingDock_, "timing", timing_, 220);
   addBottomDock(curvesDock_, "curves", curves_, 260);
+  addBottomDock(boardDock_, "board", board_, 240);
   tabifyDockWidget(timingDock_, curvesDock_);
+  tabifyDockWidget(curvesDock_, boardDock_);
+  connect(board_, &BoardPanel::chooseRequested, this, &MainWindow::chooseProgram);
+  connect(board_, &BoardPanel::openRequested, this, &MainWindow::openProgram);
+  // Back from the other program, in case a change was missed.
+  connect(qApp, &QGuiApplication::applicationStateChanged, files_, [this](Qt::ApplicationState state) {
+    if (state == Qt::ApplicationActive) files_->readAll();
+  });
   const auto find = [this](io::ItemId item) {
     scene_->select({item});
     for (QGraphicsItem *selected : scene_->selectedItems()) view_->ensureVisible(selected);
@@ -170,13 +181,18 @@ const io::Component *MainWindow::selectionWithData() const {
   // While a component is being deleted, the scene may still have it selected.
   const auto it = editor_.document().components.find(*id);
   if (it == editor_.document().components.end()) return nullptr;
-  return DataDialog::handles(it->second.type) || ValueDialog::handles(it->second.type) ? &it->second : nullptr;
+  return DataDialog::handles(it->second.type) || ValueDialog::handles(it->second.type) || io::findBoard(it->second.type) ? &it->second : nullptr;
 }
 
 void MainWindow::editSelectedData() {
   const io::Component *component = selectionWithData();
   if (!component) return;
   const io::ItemId id = *scene_->selectedComponent();
+  if (io::findBoard(component->type)) {
+    showBoard(id);
+    if (component->code.empty() && component->codeFile.empty()) chooseProgram(id);
+    return;
+  }
   if (ValueDialog::handles(component->type)) {
     ValueDialog dialog(*component, this);
     if (dialog.exec() == QDialog::Accepted) scene_->setValues(id, dialog.values());
@@ -184,6 +200,59 @@ void MainWindow::editSelectedData() {
   }
   DataDialog dialog(*component, this);
   if (dialog.exec() == QDialog::Accepted) scene_->setData(id, dialog.bytes());
+}
+
+void MainWindow::showBoard(io::ItemId board) {
+  board_->showBoard(board);
+  boardDock_->show();
+  boardDock_->raise();
+}
+
+bool MainWindow::useProgram(io::ItemId board, const QString &path) {
+  QString why;
+  const auto text = ProgramFiles::read(path, &why);
+  if (!text) {
+    QMessageBox::critical(this, tr("Cannot use the program"), tr("%1 could not be used.\n\n%2").arg(QDir::toNativeSeparators(path), why));
+    return false;
+  }
+  scene_->setProgram(board, *text, QDir::cleanPath(path).toStdString());
+  showBoard(board);
+  return true;
+}
+
+void MainWindow::chooseProgram(io::ItemId board) {
+  const Simulation::Program *program = simulation_.program(board);
+  if (!program) return;
+  const QString from = !program->file.empty() ? QString::fromStdString(program->file) : !path_.isEmpty() ? QFileInfo(path_).path() : QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+  const QString path = QFileDialog::getOpenFileName(this, tr("Choose a program"), from, ProgramFiles::filter());
+  if (!path.isEmpty()) useProgram(board, path);
+}
+
+void MainWindow::openProgram(io::ItemId board, int line) {
+  const Simulation::Program *program = simulation_.program(board);
+  if (!program) return;
+  QString path = QString::fromStdString(program->file);
+  if (path.isEmpty() || files_->missing(board)) {
+    QFileDialog dialog(this, tr("Where to keep the program"), !path_.isEmpty() ? QFileInfo(path_).path() : QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation), ProgramFiles::filter());
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setDefaultSuffix("ino");
+    dialog.selectFile(path.isEmpty() ? QStringLiteral("program.ino") : QFileInfo(path).fileName());
+    if (dialog.exec() != QDialog::Accepted) return;
+    path = dialog.selectedFiles().value(0);
+    program = simulation_.program(board); // time went on
+    if (!program || path.isEmpty()) return;
+    std::string text = program->text;
+    if (text.empty())
+      text = "void setup() {\n  pinMode(LED_BUILTIN, OUTPUT);\n}\n\nvoid loop() {\n  digitalWrite(LED_BUILTIN, HIGH);\n  delay(500);\n  digitalWrite(LED_BUILTIN, LOW);\n  delay(500);\n}\n";
+    QSaveFile file(path);
+    if (!ProgramFiles::usable(path) || !file.open(QIODevice::WriteOnly) || file.write(text.data(), static_cast<qint64>(text.size())) < 0 || !file.commit()) {
+      QMessageBox::critical(this, tr("Cannot save the program"), tr("%1 could not be saved. Its name must end with .ino.").arg(QDir::toNativeSeparators(path)));
+      return;
+    }
+    if (!useProgram(board, path)) return;
+  }
+  if (!files_->openInEditor(path, line))
+    QMessageBox::information(this, tr("Open the program"), tr("Visual Studio Code was not found. Open this file in any editor:\n\n%1\n\nThe board takes over each change when you save.").arg(QDir::toNativeSeparators(path)));
 }
 
 void MainWindow::showProblem(Simulation::Problem problem) {
@@ -197,6 +266,7 @@ void MainWindow::showProblem(Simulation::Problem problem) {
     break;
   case Problem::NoCurrentPath: text = tr("⚠ The current of the marked source has no way back. Close its circuit."); break;
   case Problem::Overload: text = tr("⚠ Too much for the marked part: a real one would break. Put a larger resistor in line with it."); break;
+  case Problem::BoardOverload: text = tr("⚠ Too much for the board: its pins stand 3.3 V and 40 mA. A real one would break. Put a resistor in line, or lower the voltage."); break;
   case Problem::Unsolvable: text = tr("⚠ This circuit cannot be calculated: its values are too far apart."); break;
   }
   problem_->setText(text);
@@ -214,6 +284,7 @@ void MainWindow::setPath(const QString &path, const QString &name) {
 void MainWindow::showDocument(io::Document doc) {
   scene_->cancel();
   simulation_.clear();
+  files_->forget();
   editor_.load(std::move(doc));
   info_->hide();
   view_->fitCircuit();
@@ -229,6 +300,12 @@ void MainWindow::openExample(const Example &example) {
     curvesDock_->setVisible(wanted);
     if (wanted) curvesDock_->raise();
     QTimer::singleShot(0, this, [this] { view_->fitCircuit(); }); // when the area has its new size
+  }
+  const auto board = std::find_if(components.begin(), components.end(), [](const auto &item) { return io::findBoard(item.second.type) != nullptr; });
+  if (const bool wanted = board != components.end(); wanted || boardDock_->isVisible()) {
+    if (wanted) showBoard(board->first);
+    else boardDock_->hide();
+    QTimer::singleShot(0, this, [this] { view_->fitCircuit(); });
   }
   setPath({}, text(example.name));
   info_->setText(QString("<b>%1.</b> %2 <a href='hide'>%3</a>").arg(text(example.name), text(example.description), tr("Hide")));
@@ -253,13 +330,16 @@ bool MainWindow::openFile(const QString &path) {
     return fail(QString::fromUtf8(error.what()));
   }
   edit::repair(doc);
+  ProgramFiles::makeAbsolute(doc, path);
   showDocument(std::move(doc));
   setPath(path);
   return true;
 }
 
 bool MainWindow::saveFile(const QString &path) {
-  const std::string text = io::toJson(simulation_.withSwitchPositions(editor_.document()));
+  io::Document doc = simulation_.withSwitchPositions(editor_.document());
+  ProgramFiles::makeRelative(doc, path);
+  const std::string text = io::toJson(doc);
   // Writes to a new file first: the old one survives a full disk or a crash.
   QSaveFile file(path);
   if (!file.open(QIODevice::WriteOnly) || file.write(text.data(), static_cast<qint64>(text.size())) < 0 || !file.commit()) {
@@ -353,7 +433,7 @@ void MainWindow::showShortcuts() {
   QString html = "<h3>" + tr("Mouse") + "</h3><table cellpadding='3'>";
   html += row(tr("Drag from a pin"), tr("Draw a wire to another pin or wire"));
   html += row(tr("Click a switch or button"), tr("Use it"));
-  html += row(tr("Double-click"), tr("Name a gate, clock or LED; change the value of a resistor or the data of a ROM"));
+  html += row(tr("Double-click"), tr("Name a gate, clock or LED; change the value of a resistor, the data of a ROM or the program of a board"));
   html += row(tr("Right-click"), tr("Menu for the component"));
   html += row(tr("Wheel"), tr("Zoom"));
   html += row(tr("Middle button, or Space and drag"), tr("Move the view")) + "</table>";
@@ -441,6 +521,15 @@ void MainWindow::createSimulationActions() {
   });
   menu->addAction(curves);
   bar->addAction(curves);
+  QAction *board = boardDock_->toggleViewAction();
+  board->setText(tr("&Board"));
+  board->setShortcut(QKeySequence("B"));
+  board->setToolTip(tr("Show the program of a board and what it sends (B)"));
+  connect(board, &QAction::triggered, boardDock_, [this](bool on) {
+    if (on) boardDock_->raise();
+  });
+  menu->addAction(board);
+  bar->addAction(board);
   QAction *addWires = new QAction(tr("&Wire in the timing diagram"), this);
   addWires->setShortcut(QKeySequence("Shift+T"));
   const auto forCurves = [this] {
@@ -597,7 +686,7 @@ void MainWindow::createActions() {
   const auto update = [needSelection, name, editData, this] {
     const io::Component *component = selectionWithData();
     editData->setEnabled(component != nullptr);
-    editData->setText(component && ValueDialog::handles(component->type) ? tr("&Edit value...") : tr("&Edit data..."));
+    editData->setText(component && io::findBoard(component->type) ? tr("&Program...") : component && ValueDialog::handles(component->type) ? tr("&Edit value...") : tr("&Edit data..."));
     name->setEnabled(scene_->selectedComponent().has_value());
     const bool any = !scene_->selectedItems().isEmpty();
     for (QAction *action : needSelection) action->setEnabled(any);

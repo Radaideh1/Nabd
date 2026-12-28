@@ -114,6 +114,7 @@ void EditorScene::updateValues() {
     simulation_.describe(id, values.chosen, values.moved, values.turn, values.currents);
     values.details = simulation_.details(id);
     values.faulty = simulation_.faulty(id);
+    if (const auto *program = simulation_.program(id)) values.light = program->light;
     item->setValues(std::move(values));
   }
 }
@@ -202,6 +203,16 @@ void EditorScene::setValues(io::ItemId component, const std::vector<double> &val
   io::Document next = editor_.document();
   edit::setValues(next, component, values);
   editor_.apply(tr("Change value"), next);
+}
+
+void EditorScene::setProgram(io::ItemId component, const std::string &code, const std::string &file) {
+  cancel();
+  io::Document next = editor_.document();
+  const auto it = next.components.find(component);
+  if (it == next.components.end()) return;
+  it->second.code = code;
+  it->second.codeFile = file;
+  editor_.apply(tr("Choose program"), next);
 }
 
 std::optional<io::ItemId> EditorScene::selectedComponent() const {

@@ -32,6 +32,10 @@ struct Component {
   // Analog parts: one for each analog::Parameter. Their switches use
   // params.initial, their sliders params.data with a number of percent.
   std::vector<double> values = {};
+  // Boards: the program, and the file it comes from. The project keeps the text
+  // too, so that it runs where the file is missing. UTF-8.
+  std::string code = {};
+  std::string codeFile = {}; // empty if there is none
   bool operator==(const Component &) const = default;
 };
 

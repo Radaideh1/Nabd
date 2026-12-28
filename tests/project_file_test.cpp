@@ -28,6 +28,7 @@ Document example() {
   doc.components[15] = {.type = "potentiometer", .position = {60, 0}, .rotation = 0, .params = {.data = {37}}, .values = {1e6}};
   doc.wires[16] = {WireEnd::ofPin(13, 1), WireEnd::ofPin(14, 0), {{41, 9}}};
   doc.components[2].label = "مدخل \"A\" \\ é";
+  doc.components[17] = {.type = "esp32", .position = {90, 0}, .code = "void setup() { }\n\tvoid loop() { } // \"é\" \\", .codeFile = "programs/مثال.ino"};
   doc.nextId = 40;
   return doc;
 }
@@ -132,6 +133,8 @@ TEST_CASE("invalid files are refused with a reason") {
   CHECK_THAT(after("18\n", "256\n"), ContainsSubstring("out of range"));
   CHECK_THAT(after("\"data\": [", "\"data\": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,"), ContainsSubstring("32 bytes"));
   CHECK_THAT(after("\"rotation\": 0", "\"data\": 5, \"rotation\": 0"), ContainsSubstring("not a list"));
+  CHECK_THAT(after("\"rotation\": 0", "\"code\": \"x\", \"rotation\": 0"), ContainsSubstring("only a board"));
+  CHECK_THAT(after("\"code\": \"void", "\"code\": \"" + std::string(600'000, 'x')), ContainsSubstring("too long"));
   // The message says which entry is wrong.
   CHECK_THAT(after("\"type\": \"nand\"", "\"type\": \"magic\""), ContainsSubstring("Component 2"));
 }

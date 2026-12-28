@@ -319,6 +319,7 @@ void addAnalogSymbols(std::vector<Symbol> &all) {
       {"voltmeter", QT_TRANSLATE_NOOP("Symbols", "Voltmeter"), meters, "analog measure volt multimeter", false, meterPins, meterBody, drawMeter<'V'>, meterIcon<'V'>},
       {"ammeter", QT_TRANSLATE_NOOP("Symbols", "Ammeter"), meters, "analog measure current ampere multimeter", false, meterPins, meterBody, drawMeter<'A'>, meterIcon<'A'>},
   });
+  addBoardSymbols(all);
   addSensorSymbols(all);
   addOutputSymbols(all);
 }

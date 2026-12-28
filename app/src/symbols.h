@@ -36,6 +36,7 @@ struct SymbolState {
   bool moved = false;                // the contacts of a relay, or a fuse that melted
   double turn = 0;                   // degrees, of a motor
   std::span<const double> currents = {}; // into each pin, the average since the last frame
+  double light = 0;                  // of the LED on a board
 };
 
 struct PinShape {
