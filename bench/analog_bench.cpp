@@ -79,6 +79,18 @@ std::vector<Part> amplifiers(std::uint32_t count) {
   return parts;
 }
 
+// Op-amps that amplify a sine 10 times each.
+std::vector<Part> opamps(std::uint32_t count) {
+  std::vector<Part> parts{{findPartType("ground"), {}, 0, {0}}, {findPartType("vsource"), {12}, 0, {1, 0}}, {findPartType("vsource"), {12}, 0, {0, 2}}, {findPartType("sine"), {0.1, 1000, 0}, 0, {3, 0}}};
+  for (std::uint32_t i = 0; i < count; ++i) {
+    const std::uint32_t minus = 4 + 2 * i, out = minus + 1;
+    parts.push_back({findPartType("opamp"), {}, 0, {3, minus, out, 1, 2}});
+    parts.push_back({findPartType("resistor"), {9000}, 0, {out, minus}});
+    parts.push_back({findPartType("resistor"), {1000}, 0, {minus, 0}});
+  }
+  return parts;
+}
+
 } // namespace
 
 int main() {
@@ -119,5 +131,7 @@ int main() {
   follow("1 transistor amplifier", amplifiers(1), 6);
   follow("10 transistor amplifiers", amplifiers(10), 33);
   follow("10 CMOS inverters", inverters(10), 13);
+  follow("1 op-amp", opamps(1), 6);
+  follow("10 op-amps", opamps(10), 24);
   return solved ? EXIT_SUCCESS : EXIT_FAILURE;
 }

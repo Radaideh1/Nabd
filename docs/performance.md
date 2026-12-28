@@ -59,6 +59,11 @@ Transistors, with 1 kHz at the input:
 | 1 amplifier | 5.3 us | 130 |
 | 10 amplifiers side by side | 74 us | 130 |
 | 10 CMOS inverters in a row, square wave | 44 us | 150 |
+| 1 op-amp, gain of 10 | 8.6 us | 130 |
+| 10 op-amps at the same supplies | 320 us | 130 |
+
+An op-amp has several nodes inside, and ten at the same supplies are one large area, so this is the slowest circuit
+here. With automatic speed the window shows one period in a second, which takes 42 ms of work.
 
 Both engines in one circuit (`mixed_bench`): digital outputs that drive an LED each and all
 change at the same moment. Every change sets up the analog circuit anew.
