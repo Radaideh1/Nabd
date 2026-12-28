@@ -124,7 +124,7 @@ Feedback loops are legal (latches, ring oscillators). The engine must never hang
 
 Do them in order. Each one ends with a working, tested, committed state.
 
-**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. Analog step A1 is done. `docs/library.md` lists what exists and what is missing.
+**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. Analog steps A1 and A2 are done. `docs/library.md` lists what exists and what is missing.
 
 | # | Goal | Done when |
 |---|------|-----------|
@@ -145,7 +145,7 @@ Do them in order. Each one ends with a working, tested, committed state.
 | A4 | NPN, PNP, NMOS, PMOS | Transistor as switch and as amplifier, CMOS inverter |
 | A5 | Both engines in one circuit | A digital gate drives an LED through a resistor and a transistor |
 
-Rules for the analog engine: compare every test circuit with known equations, check Kirchhoff's laws, use general teaching models and not those of manufacturers. If a circuit cannot be solved, show a message and never a wrong number.
+Rules for the analog engine: the steps in time must not depend on the size of the slices, compare every test circuit with known equations, check Kirchhoff's laws, use general teaching models and not those of manufacturers. If a circuit cannot be solved, show a message and never a wrong number.
 
 **After M5 (backlog, one item at a time, only when asked):** buses, truth table generator, K-map, circuit from boolean expression, user-made subcircuits, Arabic UI.
 

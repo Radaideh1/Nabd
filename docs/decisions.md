@@ -422,3 +422,44 @@ rise more than once, so all bits become X and not only the lowest.
 - Analog wires have no colors for 0 and 1. Their voltage is in the tool tip.
 - The switch is called "Switch in a line" (id `contact`), because "Switch" is the digital
   input.
+
+## 46. Analog circuits over time
+
+- Every circuit starts at time 0 with empty capacitors and inductors without current, and
+  not in its steady state as in SPICE. Students want to see how it charges.
+- The method is the second-order one of Alexander with two stages (SDIRK2). The usual
+  trapezoidal rule rings after a switch or a square wave jumps; this one does not, and it
+  needs only the charges at the start of a step. An LC circuit loses less than 0.5 % of
+  its energy in 100 periods.
+- The length of a step adapts to the circuit. All steps are a power of two of one unit, so
+  the factors of a matrix are used again. Jumps of square waves are at the end of a step.
+- The steps do not depend on the slices of the window, so a slow computer gives the same
+  curve. They do depend on the chosen speed, within the tolerance.
+- Using a switch or changing a value keeps time and charges. New connections start again
+  from time 0, as in the digital engine.
+- Ideal parts can ask for an endless current or voltage for a moment: a capacitor at a
+  battery, or an inductor whose switch opens. Charge and current move at once then, and
+  the endless value itself is not shown. This hides the spark of a real coil.
+
+## 47. Analog time in the window
+
+- Analog time is in seconds and is separate from the units of the digital engine until both
+  are connected (step A5).
+- "Analog time per second" is the speed. Automatic lets the slowest wave take one to two
+  and a half seconds. Without a wave it is real time.
+- F6 goes on by a fiftieth of a second on the wall, because an analog circuit has no
+  "next change".
+
+## 48. Curves
+
+- Curves are in a window of their own beside the timing diagram: levels and voltages need
+  different axes. Voltage and current are never on one axis.
+- Voltmeters and ammeters appear by themselves. There are at most eight curves, because
+  more colors cannot be told apart. The order of the colors was checked for color-blind
+  people, and every curve has a number at its end.
+- A curve keeps its color while others come and go.
+- When there are far more values than pixels, only the lowest and highest of each short
+  span are kept, and the numbers beside the names say so ("-5 V to 5 V").
+- Meters show the value of this moment, not an effective value.
+- Capacitors are written as 1000 µF and not as 1 mF, as on real parts.
+- The curves open with an example that changes with time and close with one that does not.

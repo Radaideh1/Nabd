@@ -15,10 +15,10 @@ Pins, symbols and texts are our own work.
 | Blocks | multiplexers, decoders, 7-segment decoder |
 | 74 series | 117 chips |
 | 4000 series | 67 chips |
-| Analog parts | ground, resistor, potentiometer, switch in a line |
-| Analog sources | battery, voltage source, current source, all constant |
+| Analog parts | ground, resistor, potentiometer, capacitor, inductor, switch in a line |
+| Analog sources | battery, voltage source, current source, sine source, square wave source |
 | Analog meters | voltmeter, ammeter |
-| Instruments | timing diagram (in place of SCOPE) |
+| Instruments | timing diagram and curves of voltage and current (in place of SCOPE) |
 
 Other names for parts we have: Logic Switch is our switch, +V is the constant 1
 or a voltage source, Ground is the constant 0 or our analog ground, Lamp is the LED, "Buffer 3S Quad" is the 74125, the flip-flops
@@ -36,9 +36,8 @@ with set and reset (SR, SRN, RN) are ours with S and R, or the 7474, 7476 and 74
 
 ## Analog parts still missing
 
-The analog engine (folder `analog/`) solves circuits with constant sources. The next
-steps are agreed in `CLAUDE.md`: capacitor, inductor, sine and square sources and curves
-over time; diodes; transistors; and then analog and digital parts in one circuit.
+The analog engine (folder `analog/`) follows circuits through time. The next
+steps are agreed in `CLAUDE.md`: diodes; transistors; and then analog and digital parts in one circuit.
 
 What is not part of these steps, by how many students need it:
 

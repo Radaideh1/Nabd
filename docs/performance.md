@@ -32,9 +32,22 @@ in MSVC Debug builds, where every `std::vector` allocates a debugging helper.
 | Square net, 10 x 10 nodes | 0.2 ms |
 | Square net, 20 x 20 nodes | 2.4 ms |
 
-Measured on 2026-12-28 on the same laptop. A solution is needed only when something is
-changed, so this is far below what can be seen. The matrix is a full one; with
-capacitors there will be many solutions per second, so measure again then.
+Measured on 2026-12-28 on the same laptop. In another run on that day the numbers were
+about 1.6 times as large; the clock speed of the processor changes.
+
+A circuit that changes with time needs many steps. Low-pass filters in a line behind a
+square wave of 1 kHz, 20 periods, the best of three:
+
+| Filters | One step | Steps for a period |
+|---|---|---|
+| 1 | 0.3 us | 210 |
+| 10 | 2.2 us | 270 |
+| 50 | 35 us | 290 |
+
+With automatic speed the window needs a few hundred steps per second, so there is much
+room. A circuit that is too large for the chosen speed runs slower and does not block.
+The matrix is a full one. If large circuits are too slow, a sparse one is the first thing
+to try.
 
 ## Next
 

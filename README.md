@@ -30,6 +30,10 @@ To start with a finished circuit, open one under File > Examples.
   `10k`, `4.7k` or `12V` are changed with F3 or a double-click. Click along a potentiometer to move
   its slider. Voltmeters go across a part, ammeters into the line. Point at a part to see its voltage,
   current and power.
+- Simulation > Curves shows voltages and currents over time. Voltmeters and ammeters are in it by
+  themselves; select a wire or a part and press Shift+T to add it. Turn the wheel to zoom, drag to look
+  back, and click to set a marker: the distance from it is shown as time and as frequency.
+- "Analog time per second" is the slow motion for fast circuits. Automatic fits the slowest wave.
 - Analog and digital parts can be in one drawing, but not wired together yet.
 - Press F2 to name the selected component. The right mouse button opens a menu.
 - Gates with 3, 4, 6 and 8 inputs are at the end of the list.
@@ -49,7 +53,8 @@ driven) dotted, `X` (unknown or conflict) dashed.
 | F6 | Pause and go to the next change |
 | F7 | Reset |
 | Enter | Use the selected switches, buttons, key pads and potentiometers |
-| T, Shift+T | Timing diagram, show the selected wire in it |
+| T, G | Timing diagram, curves of voltage and current |
+| Shift+T | Show the selected wire or part there |
 | W | Wire tool: also start a wire on another wire |
 | R, Shift+R | Rotate |
 | ] and [ | More or fewer gate inputs |
