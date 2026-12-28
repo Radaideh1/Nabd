@@ -109,6 +109,19 @@ TEST_CASE("no text makes the translation hang or crash", "[mcu]") {
     INFO(deep);
     CHECK_FALSE(errorOf(text).empty());
   }
+  // Close to the limits, and everything at once: long sums in brackets in blocks.
+  for (const int blocks : {10, 40, 95, 120})
+    for (const int brackets : {5, 30, 48, 60}) {
+      std::string text = "int x;\nvoid loop() { }\nvoid setup() { ";
+      for (int i = 0; i < blocks; ++i) text += "if (x) ";
+      text += "x = ";
+      for (int i = 0; i < brackets; ++i) text += "(";
+      text += "1";
+      for (int i = 0; i < brackets; ++i) text += " + 1 - 1 * 1)";
+      const mcu::Compiled result = mcu::compile(text + "; }", mcu::esp32());
+      CAPTURE(blocks, brackets);
+      CHECK((result.program != nullptr) == (blocks + 2 * brackets < 97)); // brackets count twice
+    }
   std::string sum = "int x; void loop() { }\nvoid setup() { x = 1";
   for (int i = 0; i < 20000; ++i) sum += " + 1";
   CHECK_FALSE(errorOf(sum + "; }").empty());

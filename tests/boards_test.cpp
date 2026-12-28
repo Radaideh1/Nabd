@@ -56,7 +56,7 @@ struct Bench {
       nets[gpio == -1 ? 13U : gpio == -2 ? 29U : gpio == -3 ? 0U : static_cast<std::size_t>(std::find(type->pins.begin(), type->pins.end(), gpio) - type->pins.begin())] = net;
     const io::ItemId id = circuit.analogItems.at(part("esp32", nets));
     const mcu::Compiled result = mcu::compile(program, type->board);
-    for (const mcu::Message &m : result.errors) FAIL(m.line << ": " << m.text);
+    if (!result.errors.empty()) FAIL(result.errors[0].line << ": " << result.errors[0].text);
     programs[id] = result.program;
     return id;
   }

@@ -119,7 +119,7 @@ int main() {
       const auto start = std::chrono::steady_clock::now();
       for (steps = 0; simulator.step(0.02);) ++steps; // 20 periods
       best = std::min(best, std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count());
-      solved = solved && simulator.solution().faults.empty() && steps > 1000;
+      solved = solved && simulator.solution().faults.empty() && simulator.time() > 0.0199; // it got to the end
     }
     std::printf("%-28s %8.2f us per step, %d steps\n", name, best / steps, steps);
   };

@@ -15,7 +15,7 @@ struct Sketch {
 
   static std::shared_ptr<const mcu::Program> translated(const std::string &source) {
     mcu::Compiled result = mcu::compile(source, mcu::esp32());
-    for (const mcu::Message &m : result.errors) FAIL("line " << m.line << ": " << m.text);
+    if (!result.errors.empty()) FAIL("line " << result.errors[0].line << ": " << result.errors[0].text);
     REQUIRE(result.program);
     return result.program;
   }

@@ -13,7 +13,9 @@ using EKind = Expression::Kind;
 using SKind = Statement::Kind;
 using TKind = Token::Kind;
 
-constexpr int kMaxNesting = 100; // so that no text can use up the memory for calls
+// So that no text can use up the memory for calls.
+constexpr int kMaxNesting = 100;
+constexpr int kMaxHeight = 120; // of an expression, for example 1 + 1 + 1 ...
 
 const std::map<std::string, std::string, std::less<>> kSimpleTypes{
     {"void", "void"}, {"bool", "bool"}, {"boolean", "bool"}, {"float", "float"}, {"double", "double"}, {"String", "String"}, {"byte", "unsigned char"},
@@ -462,8 +464,13 @@ private:
   }
   template <typename... Parts> static ExpressionPtr make(EKind kind, int line, std::string text, Parts... parts) {
     ExpressionPtr e = make(kind, line, std::move(text));
-    (e->parts.push_back(std::move(parts)), ...);
+    (add(*e, std::move(parts)), ...);
     return e;
+  }
+  static void add(Expression &e, ExpressionPtr part) {
+    e.height = std::max(e.height, part->height + 1);
+    if (e.height > kMaxHeight) fail(part->line, "This line is too long.");
+    e.parts.push_back(std::move(part));
   }
 
   ExpressionPtr expression() {
@@ -499,17 +506,18 @@ private:
     return make(EKind::Choice, line, "", std::move(test), std::move(yes), assignment());
   }
 
+  // Signs of this level and those that bind more.
   ExpressionPtr binary(std::size_t level) {
-    static const std::vector<std::set<std::string, std::less<>>> kLevels{{"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="}, {"<", ">", "<=", ">="}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"}};
-    if (level == kLevels.size()) return unary();
-    ExpressionPtr left = binary(level + 1);
-    int count = 0;
-    while (now().kind == TKind::Sign && kLevels[level].contains(now().text)) {
-      if (++count > kMaxNesting) fail(now().line, "This line is too long.");
-      const std::string sign = now().text;
+    static const std::map<std::string, std::size_t, std::less<>> kLevels{{"||", 0}, {"&&", 1}, {"|", 2}, {"^", 3}, {"&", 4}, {"==", 5}, {"!=", 5}, {"<", 6}, {">", 6}, {"<=", 6}, {">=", 6},
+                                                                         {"<<", 7}, {">>", 7}, {"+", 8}, {"-", 8}, {"*", 9}, {"/", 9}, {"%", 9}};
+    ExpressionPtr left = unary();
+    while (now().kind == TKind::Sign) {
+      const auto sign = kLevels.find(now().text);
+      if (sign == kLevels.end() || sign->second < level) break;
       const int line = now().line;
       ++at_;
-      left = make(EKind::Binary, line, sign, std::move(left), binary(level + 1));
+      ExpressionPtr right = binary(sign->second + 1);
+      left = make(EKind::Binary, line, sign->first, std::move(left), std::move(right));
     }
     return left;
   }
@@ -527,7 +535,7 @@ private:
       e->type = type();
       pointers(e->type);
       expect(")", "this conversion");
-      e->parts.push_back(unary());
+      add(*e, unary());
       return e;
     }
     if (acceptName("sizeof")) {
@@ -547,7 +555,7 @@ private:
 
   void arguments(Expression &e) { // after the (
     while (!now().is(")")) {
-      e.parts.push_back(assignment());
+      add(e, assignment());
       if (!accept(",")) break;
     }
     expect(")", "this call");
@@ -611,7 +619,7 @@ private:
         ExpressionPtr e = make(EKind::Cast, line);
         e->type = type();
         if (types_.contains(e->type.name) && now().is("{")) {
-          e->parts.push_back(list_());
+          add(*e, list_());
           return e;
         }
         expect("(", "this conversion");
@@ -646,7 +654,7 @@ private:
     expect("{", "this list");
     while (!now().is("}")) {
       if (now().is(".")) fail(now().line, "Names inside of a list are not supported in the simulator yet. Write only the values.");
-      e->parts.push_back(now().is("{") ? list_() : assignment());
+      add(*e, now().is("{") ? list_() : assignment());
       if (!accept(",")) break;
     }
     expect("}", "this list");

@@ -46,6 +46,7 @@ struct Expression {
   bool arrow = false;
   TypeName type = {};
   std::vector<ExpressionPtr> parts = {};
+  int height = 1; // of the tree below, which the compiler walks through
 };
 
 struct Variable {
