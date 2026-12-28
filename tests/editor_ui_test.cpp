@@ -2,7 +2,11 @@
 #include "palette.h"
 #include "ui_window.h"
 
+#include <QImage>
 #include <QLineEdit>
+#include <QPainter>
+#include <QScreen>
+#include <QScrollBar>
 #include <QSettings>
 #include <QTreeWidget>
 
@@ -177,4 +181,70 @@ TEST_CASE("the wheel zooms and the middle button pans", "[ui]") {
   QTest::mouseRelease(w.canvas, Qt::MiddleButton, {}, middle + QPoint(50, 30));
   const QPointF after = w.view.mapToScene(middle + QPoint(50, 30));
   CHECK((after - before).manhattanLength() < 2);
+}
+
+// Every pixel the view asks for must be covered, also those that the area only
+// touches. This is what left lines on screens with a scale of 125 %.
+TEST_CASE("the background covers what was there before", "[ui][paint]") {
+  struct Open : EditorScene {
+    using EditorScene::drawBackground;
+  };
+  Window w;
+  for (const double scale : {1.0, 1.25, 1.6, 2.0}) {
+    for (const double part : {0.0, 0.2, 0.5, 0.8}) {
+      QImage image(60, 60, QImage::Format_RGB32);
+      image.fill(Qt::red);
+      QPainter g(&image);
+      g.setRenderHint(QPainter::Antialiasing);
+      g.setClipRect(10, 10, 40, 40);
+      g.scale(scale, scale);
+      const QRectF area(QPointF(10 + part, 10 + part) / scale, QPointF(49 + part, 49 + part) / scale);
+      (w.window.scene().*(&Open::drawBackground))(&g, area);
+      g.end();
+      int red = 0;
+      for (int y = 10; y < 50; ++y)
+        for (int x = 10; x < 50; ++x) red += qRed(image.pixel(x, y)) > qBlue(image.pixel(x, y)) + 8;
+      CAPTURE(scale, part);
+      CHECK(red == 0);
+    }
+  }
+}
+
+// Compares what is on the screen after moves with a fresh drawing. With a scaled
+// screen the edges of a repainted area lie between two pixels, at a place that
+// depends on the position of the view. The screen of the tests never showed the
+// lines, a real one did: set QT_QPA_PLATFORM=windows to check there.
+TEST_CASE("moving leaves nothing behind on the screen", "[ui][paint]") {
+  Window w;
+  w.window.resize(760, 520); // all of it on the screen of the test
+  w.window.simulation().setRunning(false);
+  const auto onScreen = [&w] {
+    QApplication::processEvents();
+    return w.window.screen()->grabWindow(w.window.winId()).toImage().convertToFormat(QImage::Format_RGB32);
+  };
+  w.drop("segdecoder", {0, 0});
+  w.click({0, 0});
+  int x = 0;
+  for (int shift = 0; shift < 8; ++shift) {
+    w.view.horizontalScrollBar()->setValue(w.view.horizontalScrollBar()->value() + 1);
+    w.view.verticalScrollBar()->setValue(w.view.verticalScrollBar()->value() + 1);
+    QTest::mousePress(w.canvas, Qt::LeftButton, {}, w.at({x, 0}));
+    const int step = x == 0 ? 1 : -1;
+    for (int i = 0; i < 6; ++i) {
+      w.moveHeld({x += step, 0});
+      QApplication::processEvents();
+    }
+    QTest::mouseRelease(w.canvas, Qt::LeftButton, {}, w.at({x, 0}));
+    const QImage moved = onScreen();
+    w.canvas->update();
+    const QImage fresh = onScreen();
+    REQUIRE(moved.size() == fresh.size());
+    REQUIRE(moved.width() >= 760);
+    int different = 0;
+    for (int row = 0; row < moved.height(); ++row)
+      for (int column = 0; column < moved.width(); ++column) different += moved.pixel(column, row) != fresh.pixel(column, row);
+    if (const QString folder = qEnvironmentVariable("SCREENSHOTS"); different > 0 && !folder.isEmpty()) moved.save(folder + "/moved.png");
+    CAPTURE(shift, w.canvas->devicePixelRatioF());
+    CHECK(different == 0);
+  }
 }

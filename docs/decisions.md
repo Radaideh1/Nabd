@@ -269,3 +269,12 @@ in the same way.
 - The digit display and the decoder show 10 to 15 as A to F.
 - Unknown segments are hatched and dark ones are outlines, so a display does not
   depend on color alone.
+
+## 36. Lines left behind on scaled screens
+
+With a screen scale of 125 % the edge of a repainted area can lie inside a pixel.
+The background was filled with smooth edges, so that pixel kept some of its old
+color and moving a component left a trail of thin lines. The background is now
+filled without smoothing and a little past the edge. The test screen of Qt never
+showed this, so one test draws the background directly, and the screen test can
+also be run in a real window.

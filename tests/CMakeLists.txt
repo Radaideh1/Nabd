@@ -42,6 +42,7 @@ if(BUILD_APP)
   enable_warnings(app_tests)
   add_test(NAME app_edit COMMAND app_tests "[edit]")
   add_test(NAME app_ui COMMAND app_tests "[ui]")
+  add_test(NAME app_paint_scaled COMMAND app_tests "[paint]") # a screen with a scale of 125 %
   add_test(NAME app_files COMMAND app_tests "[files]")
   add_test(NAME app_polish COMMAND app_tests "[polish]")
   add_test(NAME app_simulation COMMAND app_tests "[simulation]")
@@ -50,9 +51,10 @@ if(BUILD_APP)
     list(APPEND qt_tests app_random_edits_${part})
   endforeach()
 
-  list(APPEND qt_tests app_smoke_test app_edit app_ui app_files app_polish app_simulation)
+  list(APPEND qt_tests app_smoke_test app_edit app_ui app_paint_scaled app_files app_polish app_simulation)
   set_tests_properties(${qt_tests} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     TIMEOUT 120) # a dialog that nobody answers would wait forever
+  set_tests_properties(app_paint_scaled PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.25")
   if(WIN32)
     set_tests_properties(${qt_tests} PROPERTIES ENVIRONMENT_MODIFICATION
       "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")

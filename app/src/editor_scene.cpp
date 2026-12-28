@@ -115,16 +115,21 @@ void EditorScene::updateValues() {
 
 void EditorScene::drawBackground(QPainter *g, const QRectF &rect) {
   const QPalette colors = palette();
-  g->fillRect(rect, colors.color(QPalette::Base));
   const double scale = g->worldTransform().m11();
+  // On a scaled screen the edge of the area can lie inside a pixel. A smooth
+  // edge would mix in what was there before and leave lines behind.
+  const QRectF area = rect.adjusted(-3 / scale, -3 / scale, 3 / scale, 3 / scale);
+  g->setRenderHint(QPainter::Antialiasing, false);
+  g->fillRect(area, colors.color(QPalette::Base));
+  g->setRenderHint(QPainter::Antialiasing);
   const double step = scale < 0.7 ? kGrid * 5 : kGrid; // fewer dots from far away
   if (scale < 0.15) return;
   QColor dot = colors.color(QPalette::Text);
   dot.setAlphaF(0.3F);
   g->setPen(QPen(dot, 1.5 / scale, Qt::SolidLine, Qt::RoundCap));
   QList<QPointF> dots;
-  for (double x = std::ceil(rect.left() / step) * step; x <= rect.right(); x += step)
-    for (double y = std::ceil(rect.top() / step) * step; y <= rect.bottom(); y += step) dots << QPointF(x, y);
+  for (double x = std::ceil(area.left() / step) * step; x <= area.right(); x += step)
+    for (double y = std::ceil(area.top() / step) * step; y <= area.bottom(); y += step) dots << QPointF(x, y);
   g->drawPoints(dots.constData(), static_cast<int>(dots.size()));
 }
 
