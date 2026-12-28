@@ -2,7 +2,7 @@
 
 A free desktop circuit simulator for students, for Windows and Linux.
 Digital logic came first, and analog circuits are being added step by step;
-IoT with microcontrollers has begun with an ESP32 board (docs/iot.md).
+IoT has begun with the ESP32 family and the usual sensors (docs/iot.md).
 
 **Status:** early development. Circuits can be drawn, work live, and can be
 saved and opened again.
@@ -48,6 +48,9 @@ To start with a finished circuit, open one under File > Examples.
   Studio Code or any other editor: each time you save, the board starts with the new version. The Board panel shows mistakes with
   their line, and what the program sends with `Serial.print()`. Try File > Examples > Boards with a program;
   [docs/programs.md](docs/programs.md) lists what programs can use.
+- Sensors for programs (BME280, DHT22 and more) are wired to a board and read with their usual libraries, which are built in.
+  Each has a slider for everything it feels, and its light shows that it has power. Two of a kind on one I²C bus
+  need different addresses: double-click one. Try File > Examples > Sensors with a program.
 - Press F2 to name the selected component. The right mouse button opens a menu.
 - Gates with 3, 4, 6 and 8 inputs are at the end of the list.
 

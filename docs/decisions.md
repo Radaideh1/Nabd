@@ -630,3 +630,37 @@ General teaching models. What they leave out:
 - A project may come from someone else. Therefore only files with the endings .ino, .cpp, .c and .h are read or opened, and
   nothing at a network address: Windows would send the name of the user there.
 - VS Code is started directly and not through its script, because a script would read the path as a command line once more.
+
+## 61. Only the ESP32 family for now
+
+- The project owner decided on 2026-12-28 to concentrate on the ESP32. Arduino, Raspberry Pi and STM32 boards are set aside.
+- S3, C3, C6, S2 and the C3 SuperMini differ in their pins, their chip and what each pin can do, not in the interpreter. The numbers of the
+  usual pins (LED, I²C, serial) are those of the Arduino core of Espressif.
+
+## 62. Classes in the interpreter
+
+- Libraries for sensors are classes, so the interpreter knows them now: constructors, `public` and `private`, several functions with one
+  name. No inheritance and no templates; both give a message.
+- Our libraries (`mcu/arduino/*.h`) are written in the language of the programs and are built into the program. So
+  they are also a test of the interpreter, and a student can read them. They have the names of the known libraries, but nothing is copied.
+
+## 63. Sensors for programs are divided in two
+
+- What a sensor answers and when is in `devices/`, a library that knows neither circuits nor programs. Its electrical side (supply,
+  pull-up resistors, shunt) is an analog part. `io::Boards` joins the two.
+- A sensor begins to live when it gets its voltage, and forgets everything when it loses it. Without a supply
+  the resistors of the module pull both I²C wires LOW, as with a real one.
+- What it drives by itself (DHT, 1-Wire, echo) are real levels in the circuit, at the exact time. So a missing pull-up resistor
+  or a voltage divider matters.
+- I²C goes as whole messages and not as bits. A bit every 10 us would need two steps of the circuit for each edge and
+  make a weather station a hundred times slower, and no student would see a difference. The levels of both wires are checked before a message,
+  the time of a message is right, and sensors with the same address mix their answers.
+- The numbers inside are those of the data sheets, with the check sums and calibrations, so programs without a library work too.
+  The test of the BME280 is the example in the data sheet of the BMP280.
+- Every mistake that beginners make with I²C has a message of its own.
+
+## 64. Several sliders at one part
+
+- A BME280 feels three things. `PartType::more` lists the sliders after the first, and `data` in the file has one byte for each.
+  Files with one slider stay as they were, so the format version does not change.
+- Numbers from 1000 to 9999 are shown with all their digits: 1015 hPa was shown as 1020.

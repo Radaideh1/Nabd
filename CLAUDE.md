@@ -40,9 +40,10 @@ Check what is installed first. If Qt 6 or a compiler is missing, say exactly wha
 core/    simulation engine. Pure C++ standard library. NO Qt.
 analog/  analog engine (voltages and currents). Pure C++ standard library. NO Qt, does not know core.
 mcu/     interpreter for Arduino programs. Pure C++ standard library. NO Qt, does not know core or analog.
-io/      document model, netlist builder, boards, load/save project files. Depends on core, analog and mcu. NO Qt.
-app/     Qt user interface. Depends on core, analog, mcu and io.
-tests/   unit tests for core, analog, mcu and io, and tests that drive the real window.
+devices/ sensors and chips that talk to a program (I²C, 1-Wire). Pure C++ standard library. NO Qt, does not know core, analog or mcu.
+io/      document model, netlist builder, boards, load/save project files. Depends on core, analog, mcu and devices. NO Qt.
+app/     Qt user interface. Depends on core, analog, mcu, devices and io.
+tests/   unit tests for core, analog, mcu, devices and io, and tests that drive the real window.
 bench/   engine benchmark, results in docs/performance.md.
 docs/    design notes and decisions.
 ```
@@ -54,6 +55,7 @@ Rules:
 - Component types live in a **registry** (id, pins, delay, evaluate function). Adding a component must not require editing the scheduler. UI symbols are registered separately in `app`.
 - Analog parts are described in `analog/src/part_types.cpp` with ideal elements. Adding one must not require editing the solver.
 - Boards: electrical side in `analog/src/board_types.cpp`, pins and names in `mcu/src/board.cpp`, which pin is which in `io/src/boards.cpp`, symbol in `app/src/board_symbols.cpp`.
+- Sensors for programs: electrical side and sliders in `analog/src/device_types.cpp`, what they answer in `devices/src/`, symbol in `app/src/module_symbols.cpp`, Arduino library of our own in `mcu/arduino/`.
 - Components may hold internal state (needed for flip-flops, memory and later an MCU).
 
 ## 4. Simulation engine
@@ -128,7 +130,7 @@ Feedback loops are legal (latches, ring oscillators). The engine must never hang
 
 Do them in order. Each one ends with a working, tested, committed state.
 
-**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. Analog steps A1 to A5 are done. IoT steps I1 to I3 are done (I3 with an ESP32). `docs/library.md` lists what exists and what is missing.
+**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. Analog steps A1 to A5 are done. IoT steps I1 to I4 are done, and of I5 the buses I²C and 1-Wire with twelve sensors (UART and SPI are missing). `docs/library.md` lists what exists and what is missing.
 
 | # | Goal | Done when |
 |---|------|-----------|
@@ -160,7 +162,7 @@ Where both engines meet (`io/bridge.h`): a digital output is 0 V or 5 V behind 5
 | I1 | Both engines in one circuit (the same as A5) | A digital gate drives an LED through a resistor and a transistor |
 | I2 | Sensors and outputs that need no program | A light sensor with a comparator switches a lamp through a relay |
 | I3 | The first board with a program | "Blink", "button" and "read a potentiometer" run on an ESP32 |
-| I4 | More boards | The same program runs on an Arduino UNO, and both boards in one circuit |
+| I4 | More boards of the ESP32 family: S3, C3, C6, S2, C3 SuperMini | The same program runs on all of them |
 | I5 | UART, I²C, SPI, 1-Wire and the sensors on them | A weather station prints its values |
 | I6 | Displays, clocks and memory | The weather station shows and stores its values |
 | I7 | Motors, drivers, distance and motion sensors | A servo follows the measured distance |
@@ -168,7 +170,7 @@ Where both engines meet (`io/bridge.h`): a digital output is 0 V or 5 V behind 5
 | I9 | LoRa, BLE, RFID, GNSS, Modbus, CAN | A sensor node reaches a gateway through LoRa |
 | I10 | Batteries, chargers, sleep, power budget | The simulator tells how long a node runs on its battery |
 
-Programs are written in Visual Studio Code: a board points to its `.ino` file, the app opens it there, watches it and reloads it after saving. No code editor in the app. Our own interpreter (`mcu/`) runs it, so nothing else has to be installed; `docs/programs.md` lists what programs can use. The user wanted the ESP32 before the Arduino.
+Programs are written in Visual Studio Code: a board points to its `.ino` file, the app opens it there, watches it and reloads it after saving. No code editor in the app. Our own interpreter (`mcu/`) runs it, so nothing else has to be installed; `docs/programs.md` lists what programs can use. The user wants only the ESP32 family for now: Arduino, Raspberry Pi and STM32 boards are set aside until they ask (2026-12-28).
 
 **After M5 (backlog, one item at a time, only when asked):** buses, truth table generator, K-map, circuit from boolean expression, user-made subcircuits, Arabic UI.
 

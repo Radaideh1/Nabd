@@ -89,8 +89,12 @@ An ESP32 board with a program (`board_bench`). The time is what one second of th
 | PWM of 5 kHz on an LED | 74 ms |
 | PWM of 1 kHz on a capacitor | 30 ms |
 | Calculates with `float` all the time | 160 ms |
+| Reads a BME280 all the time (I²C) | 10 ms |
+| Reads a DHT22 every two seconds | 2 ms |
+| Reads a DS18B20 all the time (1-Wire) | 460 ms |
 
-So even a program that never waits leaves more than 80 % of the time free.
+So even a program that never waits leaves more than 80 % of the time free. The exception is 1-Wire without a pause, because
+each bit is a real pulse in the circuit; usual programs wait 0.75 s for each measurement.
 
 With automatic speed the window needs a few hundred steps per second, so there is much
 room. A circuit that is too large for the chosen speed runs slower and does not block.

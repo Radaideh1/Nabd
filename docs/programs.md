@@ -3,14 +3,24 @@
 Write the program in Visual Studio Code or any other editor, choose the file at the board (double-click it), and it runs.
 Each time the file is saved, the board starts with the new version. No compiler and no Arduino software is needed.
 
-## Board
+## Boards
 
-**ESP32 DevKit, 30 pins.** The numbers at the pins are those for the program. `LED_BUILTIN` is pin 2.
+| Board | `LED_BUILTIN` | I²C: SDA, SCL | `analogRead()` at |
+|---|---|---|---|
+| ESP32 DevKit, 30 pins | 2 | 21, 22 | 32 to 36, 39, 25 to 27, 0, 2, 4, 12 to 15 |
+| ESP32-S3 DevKitC-1 | RGB LED, 48 | 8, 9 | 1 to 20 |
+| ESP32-C3 DevKitM-1 | RGB LED, 8 | 8, 9 | 0 to 5 |
+| ESP32-C3 SuperMini | 8, on when LOW | 8, 9 | 0 to 5 |
+| ESP32-C6 DevKitC-1 | RGB LED, 8 | 23, 22 | 0 to 6 |
+| ESP32-S2 Saola | RGB LED, 18 | 8, 9 | 1 to 20 |
 
-- Pins 34, 35, 36 and 39 are only inputs and have no resistors inside.
+The numbers at the pins are those for the program.
+
+- ESP32: pins 34, 35, 36 and 39 are only inputs and have no resistors inside. The S2 has this at pin 46.
 - The pins stand 3.3 V and 40 mA. 5 V gives a warning, like a short circuit.
-- 3V3 gives up to 500 mA. VIN has the 5 V of USB. EN at ground holds the program; let go, it starts again.
+- 3V3 gives up to 500 mA. VIN or 5V has the 5 V of USB. EN or RST at ground holds the program; let go, it starts again.
 - The board is supplied over USB. Its GND is the ground of the circuit.
+- An RGB LED is used with `rgbLedWrite(RGB_BUILTIN, red, green, blue)`, `Adafruit_NeoPixel`, or `digitalWrite(LED_BUILTIN, HIGH)` for white.
 
 ## Functions
 
@@ -27,14 +37,43 @@ Each time the file is saved, the board starts with the new version. No compiler 
 
 ## Language
 
-Works: variables of all usual types, arrays, `struct`, `enum`, pointers, references as parameters, functions, `if`, `for`, `while`, `do`,
-`switch`, `const`, `static`, `#define`, `#ifdef` and `#if`.
+Works: variables of all usual types, arrays, `struct`, `class` with constructors, `public` and `private`, `enum`, `typedef`, `using`, pointers,
+references as parameters, functions, several functions with one name, `if`, `for`, `while`, `do`, `switch`, `const`, `static`, `#define`, `#ifdef` and `#if`.
 
-Does not work yet: classes with functions of their own, templates, functions without a name (`[]`), and libraries such as `WiFi.h` or `Servo.h`.
-The board then shows a message with the line. The libraries come with the parts they belong to, see [iot.md](iot.md).
+Does not work yet: classes that inherit from others, templates, functions without a name (`[]`), and libraries such as `WiFi.h` or
+`Servo.h`. The board then shows a message with the line. The libraries come with the parts they belong to, see [iot.md](iot.md).
+
+## Libraries
+
+They are built in, so nothing has to be installed here. They are written for CircuitLab and have the names and functions of the known ones, so
+the same program runs on a real board after installing those in the Arduino software.
+
+| `#include` | For | Pins |
+|---|---|---|
+| `Wire.h` | I²C: `Wire` and, on ESP32, S3 and S2, `Wire1` | `Wire.begin()` takes the usual pins, `Wire.begin(sda, scl)` any others |
+| `DHT.h` | DHT11, DHT22 | any |
+| `OneWire.h`, `DallasTemperature.h` | DS18B20, also many on one wire | any, with 4.7 kΩ to 3V3 |
+| `Adafruit_BME280.h`, `Adafruit_BMP280.h` | temperature, pressure, with the BME280 also humidity | I²C, 0x76 or 0x77 |
+| `Adafruit_SHT31.h` | temperature, humidity | I²C, 0x44 or 0x45 |
+| `Adafruit_AHTX0.h` | temperature, humidity (AHT20) | I²C, 0x38 |
+| `BH1750.h` | light | I²C, 0x23 or 0x5C |
+| `Adafruit_MPU6050.h` | acceleration, rotation | I²C, 0x68 or 0x69 |
+| `Adafruit_ADS1X15.h` | four voltages with 16 bits (ADS1115) | I²C, 0x48 to 0x4B |
+| `Adafruit_INA219.h` | voltage and current of a load | I²C, 0x40, 0x41, 0x44, 0x45 |
+| `Adafruit_NeoPixel.h` | the RGB LED of a board | `RGB_BUILTIN` |
+
+The HC-SR04 needs no library: `pulseIn()` measures its echo. Every sensor can also be used without a library, with `Wire` and the registers of its data sheet.
+
+- Begin with the address `0x76` for a BME280: `begin()` without one asks at 0x77, as the original does.
+- If a sensor does not answer, the Board panel says why: wrong address, swapped wires, no supply, a wire that is held LOW.
+- A module with HC-SR04 answers with 5 V. Two resistors make 3.3 V out of it, see the example "Parking aid".
 
 ## What is different from a real board
 
 - The speed of calculations is an estimate. `delay()`, `millis()`, PWM and pulses are exact.
 - A mistake such as an array index that is too large stops the program with a message. A real board would restart or go on with wrong values.
+- I²C is not shown as single bits: a message of `Wire` arrives as a whole after the time that it needs. An I²C that a program makes by
+  itself with `digitalWrite()` does not work, and both wires must go directly from the board to the sensor. 1-Wire, DHT and
+  the echo of the HC-SR04 are real pulses on the wire.
+- Sensors have no noise and feel a change at once.
 - `analogRead()` has no noise and is linear up to 3.3 V.
