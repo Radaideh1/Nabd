@@ -14,7 +14,7 @@ and has a test.
 | I3 | The first board with a program: pins, analog inputs, PWM, time, serial monitor | **Done.** "Blink", "button" and "read a potentiometer" run on an ESP32 |
 | I4 | More boards of the ESP32 family | **Done.** The same program runs on the ESP32, S3, C3, C6, S2 and the C3 SuperMini |
 | I5 | Buses (UART, I²C, SPI, 1-Wire) and the sensors on them | **I²C, 1-Wire and twelve sensors are done:** a weather station prints temperature, humidity and pressure. UART, SPI and the other sensors are missing |
-| I6 | Displays, clocks and memory | The weather station shows its values on an OLED and stores them |
+| I6 | Displays, clocks and memory | **OLED and LCD over I²C are done:** the weather station shows its values. Clocks and memory, which store them, are missing |
 | I7 | Movement: motors, drivers, distance and motion sensors | A program steers a servo by the distance that is measured |
 | I8 | Network inside the simulator: Wi-Fi, HTTP, MQTT, dashboard | Two boards exchange values through an MQTT broker, and a dashboard shows them |
 | I9 | LoRa, BLE, RFID, GNSS, RS-485 with Modbus, CAN | A sensor node reaches a gateway through LoRa |
@@ -43,7 +43,8 @@ Missing: UART and SPI; BME680; VEML7700,
 TSL2561, TCS34725, APDS-9960; SGP30, CCS811, SCD41, MH-Z19, PMS5003; MCP3008, MCP4725; PCF8574, MCP23017, TCA9548A;
 INA226, ACS712; MPR121; thermocouple with MAX6675. A view that decodes what is on a bus.
 
-**I6, displays, clocks and memory.** LCD 16×2 and 20×4 (parallel and I²C), SSD1306 and SH1106, small colour TFT,
+**I6, displays, clocks and memory.** Done: OLED 128×64 with SSD1306, LCD 16×2 and 20×4, all over I²C.
+Missing: LCD with parallel wires, SH1106, small colour TFT,
 TM1637, MAX7219 with a matrix, WS2812B; DS1307, DS3231; AT24C32, W25Q flash, SD card.
 
 **I7, movement.** Servo (SG90, MG996R), 28BYJ-48 and NEMA 17 stepper, brushless motor with controller; L293D, L298N,

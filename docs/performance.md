@@ -92,8 +92,10 @@ An ESP32 board with a program (`board_bench`). The time is what one second of th
 | Reads a BME280 all the time (I²C) | 10 ms |
 | Reads a DHT22 every two seconds | 2 ms |
 | Reads a DS18B20 all the time (1-Wire) | 460 ms |
+| Draws on an OLED all the time | 240 ms |
+| Writes on an LCD all the time | 13 ms |
 
-So even a program that never waits leaves more than 80 % of the time free. The exception is 1-Wire without a pause, because
+So even a program that never waits leaves about 75 % of the time free or more. The exception is 1-Wire without a pause, because
 each bit is a real pulse in the circuit; usual programs wait 0.75 s for each measurement.
 
 With automatic speed the window needs a few hundred steps per second, so there is much

@@ -51,6 +51,7 @@ To start with a finished circuit, open one under File > Examples.
 - Sensors for programs (BME280, DHT22 and more) are wired to a board and read with their usual libraries, which are built in.
   Each has a slider for everything it feels, and its light shows that it has power. Two of a kind on one I²C bus
   need different addresses: double-click one. Try File > Examples > Sensors with a program.
+- An OLED and two LCDs show what a program writes on them. Try File > Examples > Displays with a program.
 - Press F2 to name the selected component. The right mouse button opens a menu.
 - Gates with 3, 4, 6 and 8 inputs are at the end of the list.
 

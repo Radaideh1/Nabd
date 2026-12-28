@@ -664,3 +664,20 @@ General teaching models. What they leave out:
 - A BME280 feels three things. `PartType::more` lists the sliders after the first, and `data` in the file has one byte for each.
   Files with one slider stay as they were, so the format version does not change.
 - Numbers from 1000 to 9999 are shown with all their digits: 1015 hPa was shown as 1020.
+
+## 65. Displays
+
+- The chips are simulated and not the libraries: the SSD1306 takes its commands, the HD44780 its four wires behind the PCF8574. So
+  programs without a library work, and mistakes look as they do on a real display (dark boxes, every second row, noise before the first picture).
+- A display gives `devices::Picture`: dots, how clearly they can be seen, and the light behind them. It is made only when
+  the window draws, from the state of the chip and the time. Blinking and scrolling therefore cost nothing while the circuit runs.
+- The colors of the glass are the same in the light and in the dark theme, as those of the real thing.
+- The letters with 5 by 7 dots were drawn for this project in the usual shapes. Our library shows no logo at the start.
+- The module of the LCD keeps the wires near 3.3 V, although many real ones pull them up to 5 V. Every beginner would otherwise see a warning
+  about the board before the first letter. `docs/programs.md` says it clearly.
+
+## 66. Classes that start with Print
+
+- `print`, `println` and `printf` of displays come from `Print`, as on a real board. The text of `Print` is read once more inside the
+  new class, and its own functions replace those with the same parameters. This is right because `write()` is virtual there.
+- Any other base class stays refused. Copying it would call the wrong function where C++ calls that of the base, and pointers to the base are missing.

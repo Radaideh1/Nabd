@@ -40,7 +40,9 @@ The numbers at the pins are those for the program.
 Works: variables of all usual types, arrays, `struct`, `class` with constructors, `public` and `private`, `enum`, `typedef`, `using`, pointers,
 references as parameters, functions, several functions with one name, `if`, `for`, `while`, `do`, `switch`, `const`, `static`, `#define`, `#ifdef` and `#if`.
 
-Does not work yet: classes that inherit from others, templates, functions without a name (`[]`), and libraries such as `WiFi.h` or
+A class can start with `: public Print` (after `#include <Print.h>`): with its own `write()` it has `print`, `println` and `printf`.
+
+Does not work yet: classes that inherit from any other, templates, functions without a name (`[]`), and libraries such as `WiFi.h` or
 `Servo.h`. The board then shows a message with the line. The libraries come with the parts they belong to, see [iot.md](iot.md).
 
 ## Libraries
@@ -60,9 +62,23 @@ the same program runs on a real board after installing those in the Arduino soft
 | `Adafruit_MPU6050.h` | acceleration, rotation | I²C, 0x68 or 0x69 |
 | `Adafruit_ADS1X15.h` | four voltages with 16 bits (ADS1115) | I²C, 0x48 to 0x4B |
 | `Adafruit_INA219.h` | voltage and current of a load | I²C, 0x40, 0x41, 0x44, 0x45 |
+| `Adafruit_SSD1306.h`, `Adafruit_GFX.h` | OLED display with 128 × 64 dots | I²C, 0x3C or 0x3D |
+| `LiquidCrystal_I2C.h` | LCD with 16 × 2 or 20 × 4 letters | I²C, 0x27 or 0x3F |
 | `Adafruit_NeoPixel.h` | the RGB LED of a board | `RGB_BUILTIN` |
 
 The HC-SR04 needs no library: `pulseIn()` measures its echo. Every sensor can also be used without a library, with `Wire` and the registers of its data sheet.
+
+Displays:
+
+- OLED: draw first, then call `display()`. Works: text in all sizes, lines, rectangles, circles, triangles, round corners, `drawBitmap`,
+  `setRotation`, `getTextBounds`, `dim`, `invertDisplay` and scrolling. The degree sign is `(char)247`. Fonts from other files do not work yet.
+- `begin()` of the OLED is also true without a display, as in the original. The Board panel tells when nobody has the address.
+- A program for 128 × 32 dots leaves every second row of this display dark, as a real one does.
+- LCD: it needs 5 V (VIN or 5V). With 3.3 V, or with the contrast turned down, nothing can be seen. Dark boxes in the first line
+  mean that the program has not started it: `lcd.init()` is missing.
+- Text stays on an LCD until something else is written there, so put spaces behind a number that can get shorter. The degree sign is `(char)223`.
+  `println()` writes two strange signs, because an LCD knows no new line. Use `setCursor(column, row)`.
+- `createChar()` makes up to eight letters of your own. Japanese letters of the chip are shown as an empty box.
 
 - Begin with the address `0x76` for a BME280: `begin()` without one asks at 0x77, as the original does.
 - If a sensor does not answer, the Board panel says why: wrong address, swapped wires, no supply, a wire that is held LOW.
@@ -75,5 +91,8 @@ The HC-SR04 needs no library: `pulseIn()` measures its echo. Every sensor can al
 - I²C is not shown as single bits: a message of `Wire` arrives as a whole after the time that it needs. An I²C that a program makes by
   itself with `digitalWrite()` does not work, and both wires must go directly from the board to the sensor. 1-Wire, DHT and
   the echo of the HC-SR04 are real pulses on the wire.
+- The module of the LCD keeps both wires of I²C near 3.3 V. **Many real ones pull them up to their 5 V, which is too much for an ESP32:**
+  use a level shifter there, or remove the resistors of the module.
+- An OLED starts empty. The original library shows a logo when `display()` comes before `clearDisplay()`.
 - Sensors have no noise and feel a change at once.
 - `analogRead()` has no noise and is linear up to 3.3 V.

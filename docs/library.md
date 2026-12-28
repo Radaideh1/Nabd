@@ -21,6 +21,7 @@ Pins, symbols and texts are our own work.
 | Sensors | photo resistor, photo diode, photo transistor, NTC, PTC, LM35, TMP36, soil moisture, water level, rain, gas, force, flex, microphone, reed switch, Hall sensor, tilt, vibration, touch, motion |
 | Boards with a program | ESP32, ESP32-S3, C3, C6 and S2 board, ESP32-C3 SuperMini ([programs.md](programs.md)) |
 | Sensors for programs | DHT11, DHT22, DS18B20, HC-SR04, BME280, BMP280, SHT31, AHT20, BH1750, MPU6050, ADS1115, INA219 |
+| Displays for programs | OLED 128×64 (SSD1306), LCD 16×2 and 20×4, over I²C |
 | Lamps, motors and sound | lamp, RGB LED, buzzer, DC motor, fan, water pump, solenoid |
 | Analog diodes | diode, Schottky diode, Zener diode, LED with two pins, bridge rectifier |
 | Analog transistors | NPN and PNP transistor, N-channel and P-channel MOSFET |

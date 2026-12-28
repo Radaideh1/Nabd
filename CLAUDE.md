@@ -55,7 +55,7 @@ Rules:
 - Component types live in a **registry** (id, pins, delay, evaluate function). Adding a component must not require editing the scheduler. UI symbols are registered separately in `app`.
 - Analog parts are described in `analog/src/part_types.cpp` with ideal elements. Adding one must not require editing the solver.
 - Boards: electrical side in `analog/src/board_types.cpp`, pins and names in `mcu/src/board.cpp`, which pin is which in `io/src/boards.cpp`, symbol in `app/src/board_symbols.cpp`.
-- Sensors for programs: electrical side and sliders in `analog/src/device_types.cpp`, what they answer in `devices/src/`, symbol in `app/src/module_symbols.cpp`, Arduino library of our own in `mcu/arduino/`.
+- Sensors for programs: electrical side and sliders in `analog/src/device_types.cpp`, what they answer in `devices/src/`, symbol in `app/src/module_symbols.cpp` (displays: `display_symbols.cpp`), Arduino library of our own in `mcu/arduino/`.
 - Components may hold internal state (needed for flip-flops, memory and later an MCU).
 
 ## 4. Simulation engine
@@ -130,7 +130,7 @@ Feedback loops are legal (latches, ring oscillators). The engine must never hang
 
 Do them in order. Each one ends with a working, tested, committed state.
 
-**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. Analog steps A1 to A5 are done. IoT steps I1 to I4 are done, and of I5 the buses I²C and 1-Wire with twelve sensors (UART and SPI are missing). `docs/library.md` lists what exists and what is missing.
+**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. Analog steps A1 to A5 are done. IoT steps I1 to I4 are done, and of I5 the buses I²C and 1-Wire with twelve sensors (UART and SPI are missing). Of I6 the OLED and two LCDs over I²C (clocks and memory are missing). `docs/library.md` lists what exists and what is missing.
 
 | # | Goal | Done when |
 |---|------|-----------|
