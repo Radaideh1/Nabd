@@ -380,3 +380,45 @@ rise more than once, so all bits become X and not only the lowest.
   the bytes with a text for the ASCII display.
 - In a search with several words, a single digit is a number of its own: "nand 3" means
   three inputs and not every chip with a 3.
+
+## 43. A second engine for analog circuits
+
+- `analog/` stands beside `core/`, and neither knows the other. The digital engine is
+  unchanged. `io` finds the connections for both.
+- It uses modified nodal analysis with our own solver for linear equations, so there is no
+  new library. The matrix is a full one, which is fast enough for circuits of students.
+- A part describes itself with ideal elements (resistor, voltage, current, join, ground)
+  through `Builder`. A new part does not change the solver.
+- Resistors, sources and meters are ideal: a voltmeter takes no current and an ammeter has
+  no resistance. A battery can have an internal resistance.
+- A closed switch joins two nodes. Two closed switches side by side are therefore no
+  problem, but the current of each one is not known and is not shown.
+- Areas that meet only at ground are solved one by one. A fault in one leaves the other
+  results.
+- Every result is put into Kirchhoff's laws again before it is shown. If it does not
+  satisfy them, there is a message and no number.
+
+## 44. Faults in analog circuits
+
+- Ground is needed and is not chosen silently, because voltages without a reference mean
+  nothing and SPICE programs need it too. The message comes only when there is a source and
+  a closed loop, so it does not disturb while drawing.
+- Sources or ammeters in a loop without resistance are a short circuit, also when their
+  voltages happen to agree: the currents would not be determined.
+- An open pin is not a fault. A current source with an open pin is taken as not in use.
+
+## 45. Analog parts in the editor and in files
+
+- `formatVersion` is 2. Analog parts have a list `values` in SI units, in the order of the
+  parameters of their type. Version 1 files are read as before.
+- The position of a potentiometer is a whole number of percent in `data`, and a switch in a
+  line uses `initial` like the digital one. Operating them is not an edit (entry 26).
+- Values are read as people write them: `10k`, `4k7`, `4,7k`. `m` is milli and `M` is mega,
+  which differs from SPICE, where both are milli.
+- Nets of digital parts get the first numbers, so an analog part never disturbs a running
+  digital circuit beside it.
+- Until both engines are connected, a wire between an analog and a digital part shows a
+  message and no analog values, instead of a guess.
+- Analog wires have no colors for 0 and 1. Their voltage is in the tool tip.
+- The switch is called "Switch in a line" (id `contact`), because "Switch" is the digital
+  input.

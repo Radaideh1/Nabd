@@ -15,10 +15,13 @@ Pins, symbols and texts are our own work.
 | Blocks | multiplexers, decoders, 7-segment decoder |
 | 74 series | 117 chips |
 | 4000 series | 67 chips |
+| Analog parts | ground, resistor, potentiometer, switch in a line |
+| Analog sources | battery, voltage source, current source, all constant |
+| Analog meters | voltmeter, ammeter |
 | Instruments | timing diagram (in place of SCOPE) |
 
-Other names for parts we have: Logic Switch is our switch, +V and Ground are the
-constants 1 and 0, Lamp is the LED, "Buffer 3S Quad" is the 74125, the flip-flops
+Other names for parts we have: Logic Switch is our switch, +V is the constant 1
+or a voltage source, Ground is the constant 0 or our analog ground, Lamp is the LED, "Buffer 3S Quad" is the 74125, the flip-flops
 with set and reset (SR, SRN, RN) are ours with S and R, or the 7474, 7476 and 74107.
 
 ## Digital parts still missing
@@ -31,28 +34,26 @@ with set and reset (SR, SRN, RN) are ours with S and R, or the 7474, 7476 and 74
 | 4051 to 4053, 4066 | Analog switches: signals pass in both directions |
 | Bus with several bits as one wire | Changes the editor and the file format |
 
-## Parts that need an analog engine
+## Analog parts still missing
 
-These parts work with voltage and current. Our engine knows only 0, 1, Z and X, so
-they could be drawn but would not do anything. They are **not in the library**, so that
-everything in it works. They need a second engine that solves the
-circuit equations (as SPICE does). `CLAUDE.md` lists this as not in scope, so it is
-a decision of its own. If it is taken, this is a sensible order, by how many
-students need the parts:
+The analog engine (folder `analog/`) solves circuits with constant sources. The next
+steps are agreed in `CLAUDE.md`: capacitor, inductor, sine and square sources and curves
+over time; diodes; transistors; and then analog and digital parts in one circuit.
 
-| Step | Parts | Used by |
+What is not part of these steps, by how many students need it:
+
+| Order | Parts | Used by |
 |---|---|---|
-| 1 | resistor, variable resistor, capacitor, inductor, battery, voltage and current source, ground, switches, multimeter, voltage and current over time | all fields of engineering, physics |
-| 2 | diode, Zener and Schottky diode, LED, bridge rectifier, fuse, lamp | electronics, power, mechatronics |
-| 3 | signal generator, sine and pulse sources, frequency response, transformer, crystal | communications, power |
-| 4 | bipolar transistors, Darlington pairs, MOSFETs, JFETs | electronics |
-| 5 | ideal op-amp, comparator, controlled sources, voltage reference and regulator | electronics, control, biomedical |
-| 6 | 555 timer, A/D and D/A converter, opto isolator, relay: here both engines meet | mechatronics, embedded systems |
-| 7 | DC and stepper motor, buzzer, speaker, photo diode, photo transistor, photo resistor | mechatronics, IoT |
-| 8 | SCR, triac, diac, IGBT, unijunction transistor | power electronics |
-| 9 | function blocks: integrator, differentiator, summer, gain, limiter, multiplier, divider, transfer function, slew rate | control |
-| 10 | PLL, VCO, modulators, variable gain amplifiers, analog multiplexers, named amplifiers and references (AD620, AD633, REFxx ...) | communications, instrumentation |
-| 11 | MESFETs, vacuum tubes, tunnel and Shockley diodes, coupled cores | few courses |
+| 1 | fuse, lamp, push button and changeover switch | all fields of engineering, physics |
+| 2 | frequency response, transformer, crystal | communications, power |
+| 3 | Darlington pairs, JFETs | electronics |
+| 4 | ideal op-amp, comparator, controlled sources, voltage reference and regulator | electronics, control, biomedical |
+| 5 | 555 timer, A/D and D/A converter, opto isolator, relay: here both engines meet | mechatronics, embedded systems |
+| 6 | DC and stepper motor, buzzer, speaker, photo diode, photo transistor, photo resistor | mechatronics, IoT |
+| 7 | SCR, triac, diac, IGBT, unijunction transistor | power electronics |
+| 8 | function blocks: integrator, differentiator, summer, gain, limiter, multiplier, divider, transfer function, slew rate | control |
+| 9 | PLL, VCO, modulators, variable gain amplifiers, analog multiplexers, named amplifiers and references (AD620, AD633, REFxx ...) | communications, instrumentation |
+| 10 | MESFETs, vacuum tubes, tunnel and Shockley diodes, coupled cores | few courses |
 
 Only for drawing, without any function in a simulation: connectors (DB, IDC, SIP,
 jacks, AC plugs), antennas, cables, warning signs, resistor packs as a package. They

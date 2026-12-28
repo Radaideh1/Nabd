@@ -1,7 +1,8 @@
 # CircuitLab
 
 A free desktop circuit simulator for students, for Windows and Linux.
-Digital logic comes first; microcontrollers and IoT are planned later.
+Digital logic came first, and analog circuits are being added step by step;
+microcontrollers and IoT are planned later.
 
 **Status:** early development. Circuits can be drawn, work live, and can be
 saved and opened again.
@@ -25,6 +26,11 @@ To start with a finished circuit, open one under File > Examples.
 - A hex key pad is used by clicking its keys. The bytes of a ROM or data sequencer are changed with F3 or a double-click.
 - Open-collector outputs need a pull-up resistor to give a 1.
 - Simulation > Timing diagram shows the signals over time.
+- Analog circuits: a Ground symbol is needed, because voltages are counted from there. Values such as
+  `10k`, `4.7k` or `12V` are changed with F3 or a double-click. Click along a potentiometer to move
+  its slider. Voltmeters go across a part, ammeters into the line. Point at a part to see its voltage,
+  current and power.
+- Analog and digital parts can be in one drawing, but not wired together yet.
 - Press F2 to name the selected component. The right mouse button opens a menu.
 - Gates with 3, 4, 6 and 8 inputs are at the end of the list.
 
@@ -38,11 +44,11 @@ driven) dotted, `X` (unknown or conflict) dashed.
 | Ctrl+S, Ctrl+Shift+S | Save, save as |
 | F1 | List of all keys |
 | F2 | Name the selected component |
-| F3 | Edit the data of a ROM or data sequencer |
+| F3 | Edit the value of an analog part, or the data of a ROM or data sequencer |
 | F5 | Run or pause |
 | F6 | Pause and go to the next change |
 | F7 | Reset |
-| Enter | Use the selected switches, buttons and key pads |
+| Enter | Use the selected switches, buttons, key pads and potentiometers |
 | T, Shift+T | Timing diagram, show the selected wire in it |
 | W | Wire tool: also start a wire on another wire |
 | R, Shift+R | Rotate |

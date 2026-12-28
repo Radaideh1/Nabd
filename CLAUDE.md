@@ -16,7 +16,9 @@ Product priorities: **accurate, fast, easy to use, free for all students.** Runs
 
 Use original icons, symbols artwork and UI. Do not copy assets from CircuitMaker or other products. Standard logic gate symbols are fine.
 
-**Not in scope now:** analog simulation, PCB design, microcontrollers, IoT, cloud features, accounts. Do not build them. Only avoid design choices that would block phases 2 and 3.
+**Analog circuits** were added to the scope on 2026-12-28, in the five steps of section 6.
+
+**Not in scope now:** PCB design, microcontrollers, IoT, cloud features, accounts. Do not build them. Only avoid design choices that would block phases 2 and 3.
 
 ## 2. Tech stack
 
@@ -34,9 +36,10 @@ Check what is installed first. If Qt 6 or a compiler is missing, say exactly wha
 
 ```
 core/    simulation engine. Pure C++ standard library. NO Qt.
-io/      document model, netlist builder, load/save project files. Depends on core. NO Qt.
-app/     Qt user interface. Depends on core and io.
-tests/   unit tests for core and io, and tests that drive the real window.
+analog/  analog engine (voltages and currents). Pure C++ standard library. NO Qt, does not know core.
+io/      document model, netlist builder, load/save project files. Depends on core and analog. NO Qt.
+app/     Qt user interface. Depends on core, analog and io.
+tests/   unit tests for core, analog and io, and tests that drive the real window.
 bench/   engine benchmark, results in docs/performance.md.
 docs/    design notes and decisions.
 ```
@@ -46,6 +49,7 @@ Rules:
 - `core` never knows about positions, colors or widgets. It deals in components, pins, nets and time.
 - The UI edits a **document model** (components, positions, wires). A builder turns it into a simulation netlist.
 - Component types live in a **registry** (id, pins, delay, evaluate function). Adding a component must not require editing the scheduler. UI symbols are registered separately in `app`.
+- Analog parts are described in `analog/src/part_types.cpp` with ideal elements. Adding one must not require editing the solver.
 - Components may hold internal state (needed for flip-flops, memory and later an MCU).
 
 ## 4. Simulation engine
@@ -120,7 +124,7 @@ Feedback loops are legal (latches, ring oscillators). The engine must never hang
 
 Do them in order. Each one ends with a working, tested, committed state.
 
-**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. `docs/library.md` lists what exists and what is missing.
+**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. Analog step A1 is done. `docs/library.md` lists what exists and what is missing.
 
 | # | Goal | Done when |
 |---|------|-----------|
@@ -130,6 +134,18 @@ Do them in order. Each one ends with a working, tested, committed state.
 | M3 | Connect editor to engine | The half adder works live |
 | M4 | Save and load | Round-trip test passes |
 | M5 | Polish: themes, shortcuts, errors, example circuits | A new student can build a circuit without instructions |
+
+**Analog circuits** (after M5). One step at a time; the user tries each one before the next starts.
+
+| # | Adds | Done when |
+|---|------|-----------|
+| A1 | Resistor, potentiometer, battery, voltage and current source, ground, switch, voltmeter, ammeter | A voltage divider works live and matches the calculation by hand |
+| A2 | Capacitor, inductor, sine and square sources, curves of voltage and current over time, slow motion | Charging an RC and the resonance of an RLC match the equations |
+| A3 | Diode, Zener, Schottky, LED, bridge rectifier | A rectifier with a smoothing capacitor works |
+| A4 | NPN, PNP, NMOS, PMOS | Transistor as switch and as amplifier, CMOS inverter |
+| A5 | Both engines in one circuit | A digital gate drives an LED through a resistor and a transistor |
+
+Rules for the analog engine: compare every test circuit with known equations, check Kirchhoff's laws, use general teaching models and not those of manufacturers. If a circuit cannot be solved, show a message and never a wrong number.
 
 **After M5 (backlog, one item at a time, only when asked):** buses, truth table generator, K-map, circuit from boolean expression, user-made subcircuits, Arabic UI.
 

@@ -21,5 +21,22 @@ The benchmark also checks that running the engine allocates no memory. ctest
 runs a short version for that check only, not for the speed. The check is off
 in MSVC Debug builds, where every `std::vector` allocates a debugging helper.
 
+## Analog engine
+
+`analog_bench` measures one complete solution, the best of five:
+
+| Circuit | Time |
+|---|---|
+| Ladder of resistors, 10 nodes | 0.02 ms |
+| Ladder of resistors, 100 nodes | 0.2 ms |
+| Square net, 10 x 10 nodes | 0.2 ms |
+| Square net, 20 x 20 nodes | 2.4 ms |
+
+Measured on 2026-12-28 on the same laptop. A solution is needed only when something is
+changed, so this is far below what can be seen. The matrix is a full one; with
+capacitors there will be many solutions per second, so measure again then.
+
+## Next
+
 No optimization has been done yet. The event queue is a plain binary heap; if a
 real circuit turns out too slow, start by profiling that.
