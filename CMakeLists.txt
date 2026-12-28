@@ -18,6 +18,7 @@ include(CTest)
 
 add_subdirectory(core)
 add_subdirectory(analog)
+add_subdirectory(mcu)
 add_subdirectory(io)
 if(BUILD_APP)
   add_subdirectory(app)

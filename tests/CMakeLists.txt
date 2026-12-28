@@ -26,12 +26,15 @@ add_executable(unit_tests
   gates_test.cpp
   instruments_test.cpp
   logic_test.cpp
+  mcu_board_test.cpp
+  mcu_errors_test.cpp
+  mcu_language_test.cpp
   project_file_test.cpp
   random_test.cpp
   sequential_test.cpp
   timing_test.cpp
   version_test.cpp)
-target_link_libraries(unit_tests PRIVATE analog core io Catch2::Catch2WithMain)
+target_link_libraries(unit_tests PRIVATE analog core io mcu Catch2::Catch2WithMain)
 target_compile_definitions(unit_tests PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}")
 enable_warnings(unit_tests)
 catch_discover_tests(unit_tests)

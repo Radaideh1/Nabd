@@ -1,0 +1,1232 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "mcu/machine.h"
+
+#include "code.h"
+#include "format.h"
+#include "library.h"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstring>
+#include <set>
+#include <span>
+#include <utility>
+
+namespace mcu {
+namespace {
+
+// About what an ESP32 with 240 MHz needs. The time of real programs depends on
+// the compiler, so nothing should rely on it to be exact.
+constexpr Nanoseconds kInstruction = 20;
+constexpr Nanoseconds kLoop = 1000; // between two calls of loop()
+constexpr Nanoseconds kNever = std::numeric_limits<Nanoseconds>::max();
+constexpr Nanoseconds kMicrosecond = 1000, kMillisecond = 1'000'000, kSecond = 1'000'000'000;
+
+constexpr std::size_t kCells = 4096;      // of the stack of values
+constexpr std::uint32_t kFrameExtra = 16; // bytes that each call needs
+constexpr std::size_t kSerialBuffer = 128, kSerialInput = 4096;
+constexpr std::size_t kTextMemory = 200 * 1024;
+constexpr int kAdcBits = 12;
+constexpr double kLedcClock = 80e6;
+
+struct Fault {
+  std::string text;
+};
+
+bool inRange(int c, char from, char to) { return c >= from && c <= to; }
+bool isLetter(int c) { return inRange(c, 'a', 'z') || inRange(c, 'A', 'Z'); }
+bool isDigit(int c) { return inRange(c, '0', '9'); }
+bool isSpace(int c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
+int upper(int c) { return inRange(c, 'a', 'z') ? c - 32 : c; }
+int lower(int c) { return inRange(c, 'A', 'Z') ? c + 32 : c; }
+
+std::int64_t fit(std::int64_t v, Form form) {
+  switch (form) {
+  case Form::Bool: return v != 0;
+  case Form::I8: return static_cast<std::int8_t>(v);
+  case Form::Char:
+  case Form::U8: return static_cast<std::uint8_t>(v);
+  case Form::I16: return static_cast<std::int16_t>(v);
+  case Form::U16: return static_cast<std::uint16_t>(v);
+  case Form::I32: return static_cast<std::int32_t>(v);
+  case Form::U32:
+  case Form::Address:
+  case Form::Text: return static_cast<std::uint32_t>(v);
+  default: return v;
+  }
+}
+
+// Too large numbers become the largest one, as the processor does it.
+std::int64_t toWhole(double v, Form form) {
+  if (std::isnan(v)) return 0;
+  switch (form) {
+  case Form::I64: return v >= 9223372036854775807.0 ? INT64_MAX : v <= -9223372036854775808.0 ? INT64_MIN : static_cast<std::int64_t>(v);
+  case Form::U64: return static_cast<std::int64_t>(v >= 18446744073709551615.0 ? UINT64_MAX : v <= 0 ? 0 : static_cast<std::uint64_t>(v));
+  case Form::U32: return static_cast<std::int64_t>(std::clamp(v, 0.0, 4294967295.0));
+  default: return fit(static_cast<std::int64_t>(std::clamp(v, -2147483648.0, 2147483647.0)), form);
+  }
+}
+
+std::int64_t wrap(std::uint64_t v) { return static_cast<std::int64_t>(v); }
+std::uint64_t bits(std::int64_t v) { return static_cast<std::uint64_t>(v); }
+
+} // namespace
+
+struct Machine::State {
+  State(std::shared_ptr<const Program> p, const Board &b) : program(std::move(p)), board(b) {
+    int most = 0;
+    for (const Gpio &g : board.pins) most = std::max(most, g.number);
+    pins.resize(static_cast<std::size_t>(most) + 1);
+    for (const Gpio &g : board.pins) pins[static_cast<std::size_t>(g.number)].gpio = &g;
+    begin();
+  }
+
+  // What the program waits for.
+  struct Wait {
+    enum class Kind : std::uint8_t { None, Time, Pulse, ReadString, ReadUntil, ReadWhole, ReadReal } kind = Kind::None;
+    Nanoseconds until = 0;
+    int pin = 0, phase = 0; // of a pulse: before it, until it starts, until it ends
+    bool level = false;
+    Nanoseconds start = 0;
+    char end = 0;
+  };
+  struct Frame {
+    std::uint32_t back; // instruction
+    std::uint32_t base; // address
+    bool interrupt;
+  };
+  struct Pin {
+    const Gpio *gpio = nullptr;
+    PinState state;
+    bool latch = false; // what digitalWrite() said last
+    bool level = false; // from outside
+    bool isPulsed = false; // belongs to analogWrite(), ledc or tone()
+    int channel = -1;   // of ledc
+    Nanoseconds toneEnds = kNever;
+    std::uint32_t handler = 0; // of its interrupt
+    int edge = 0;
+  };
+  struct Timer {
+    double frequency = 0;
+    int bits = 0;
+  };
+
+  std::shared_ptr<const Program> program;
+  const Board &board;
+
+  Nanoseconds time = 0, boot = 0;
+  std::vector<std::uint8_t> memory;
+  std::uint32_t stackStart = 0; // address
+  std::vector<Cell> cells = std::vector<Cell>(kCells);
+  std::size_t top = 0;
+  std::vector<Frame> frames;
+  std::uint32_t ip = 0, base = 0, frameEnd = 0;
+  std::uint32_t current = 0; // the instruction that is executed
+
+  std::vector<std::string> texts;
+  std::vector<std::uint32_t> freeTexts;
+  std::size_t textBytes = 0, textLimit = 0;
+
+  std::vector<Pin> pins;
+  bool changed = false; // a pin, not yet told
+  Nanoseconds toneEnds = kNever; // the first one
+  std::array<Timer, 8> timers{};
+  std::array<std::int64_t, 16> duties{};
+  bool byPin = false; // ledcWrite() takes a pin, since version 3 of the ESP32 package
+  int writeBits = 8, readBits = kAdcBits;
+  double writeFrequency = 1000;
+
+  Wait wait, interrupted;
+  bool inInterrupt = false, interruptsOn = true;
+  std::vector<std::uint32_t> pending; // functions of interrupts
+  int asking = -1;
+  bool inMillivolts = false;
+
+  bool serialOn = false;
+  double byteTime = 0;
+  Nanoseconds serialFree = 0, serialTimeout = kSecond;
+  std::string output, input;
+  std::uint64_t randomState = 1;
+
+  std::optional<Message> error;
+  std::vector<Message> notes;
+  std::set<std::string> noted;
+
+  // --- Start ---
+
+  void begin() {
+    boot = time;
+    memory = program->memory;
+    stackStart = kFirstAddress + static_cast<std::uint32_t>(memory.size());
+    memory.resize(memory.size() + kStackBytes);
+    top = 0;
+    frames.clear();
+    ip = program->procedures[0].start;
+    base = stackStart;
+    frameEnd = base + program->procedures[0].frame;
+    texts.clear(), freeTexts.clear();
+    textBytes = 0, textLimit = 32 * 1024;
+    timers = {}, duties = {};
+    byPin = false;
+    writeBits = 8, readBits = kAdcBits, writeFrequency = 1000;
+    wait = {}, inInterrupt = false, interruptsOn = true;
+    pending.clear();
+    asking = -1;
+    serialOn = false, serialFree = time, serialTimeout = kSecond;
+    randomState = 1;
+    pinsOff();
+  }
+
+  void pinsOff() {
+    for (Pin &p : pins) {
+      const bool level = p.level;
+      const Gpio *gpio = p.gpio;
+      if (p.state != PinState{}) changed = true;
+      p = {};
+      p.gpio = gpio, p.level = level;
+    }
+    toneEnds = kNever;
+  }
+
+  int line() const { return program->lines[current]; }
+  void note(std::string text) {
+    if (notes.size() < 20 && noted.insert(text).second) notes.push_back({line(), std::move(text)});
+  }
+
+  // --- Memory ---
+
+  [[noreturn]] static void badAddress(std::uint32_t a) {
+    if (a < kFirstAddress) throw Fault{"This pointer points to nothing."};
+    throw Fault{"This place is outside of the memory. Is an index too large, or was a pointer moved too far?"};
+  }
+  const std::uint8_t *at(std::uint32_t a, std::size_t bytes) const {
+    if (a < kFirstAddress || a - kFirstAddress > memory.size() || memory.size() - (a - kFirstAddress) < bytes) badAddress(a);
+    return memory.data() + (a - kFirstAddress);
+  }
+  std::uint8_t *toWrite(std::uint32_t a, std::size_t bytes) {
+    const std::uint8_t *place = at(a, bytes);
+    if (bytes > 0 && ((a + bytes > program->firstText && a < stackStart) || a < kFirstAddress + 8)) throw Fault{"A text in quotes cannot be changed. Copy it into an array, for example: char text[] = \"abc\";"};
+    return const_cast<std::uint8_t *>(place);
+  }
+
+  template <typename T> static T get(const std::uint8_t *p) {
+    T v;
+    std::memcpy(&v, p, sizeof v);
+    return v;
+  }
+  static Cell read(const std::uint8_t *p, Form form) {
+    Cell c;
+    switch (form) {
+    case Form::Bool:
+    case Form::Char:
+    case Form::U8: c.whole = *p; break;
+    case Form::I8: c.whole = static_cast<std::int8_t>(*p); break;
+    case Form::I16: c.whole = get<std::int16_t>(p); break;
+    case Form::U16: c.whole = get<std::uint16_t>(p); break;
+    case Form::I32: c.whole = get<std::int32_t>(p); break;
+    case Form::Text: c.whole = std::max(get<std::uint32_t>(p), kFirstAddress); break; // 0 is the empty one
+    case Form::U32:
+    case Form::Address: c.whole = get<std::uint32_t>(p); break;
+    case Form::F32: c.real = static_cast<double>(get<float>(p)); break;
+    default: c.whole = get<std::int64_t>(p);
+    }
+    return c;
+  }
+  static void write(std::uint8_t *p, Form form, Cell c) {
+    if (form == Form::F32) {
+      const float f = static_cast<float>(c.real);
+      std::memcpy(p, &f, sizeof f);
+    } else {
+      std::memcpy(p, &c.whole, sizeOf(form)); // the lowest byte is first
+    }
+  }
+
+  static bool isText(std::uint32_t a) { return (a & kTextBit) != 0; }
+  std::string_view content(std::uint32_t a) const {
+    const std::uint32_t number = (a & ~kTextBit) >> kTextShift, offset = a & kMaxText;
+    if (number >= texts.size() || offset > texts[number].size()) badAddress(a);
+    return std::string_view(texts[number]).substr(offset);
+  }
+  Cell load(std::uint32_t a, Form form) const {
+    if (!isText(a)) return read(at(a, sizeOf(form)), form);
+    const std::string_view text = content(a);
+    std::array<std::uint8_t, 8> bytes{};
+    for (std::size_t i = 0; i < sizeOf(form) && i < text.size(); ++i) bytes[i] = static_cast<std::uint8_t>(text[i]);
+    return read(bytes.data(), form);
+  }
+  void store(std::uint32_t a, Form form, Cell c) {
+    if (isText(a)) throw Fault{"The characters of a String cannot be changed through a pointer. Use setCharAt()."};
+    write(toWrite(a, sizeOf(form)), form, c);
+  }
+  static std::uint32_t moved(std::uint32_t a, std::int64_t by) {
+    const std::int64_t to = static_cast<std::int64_t>(a) + by;
+    if (isText(a) ? (to >> kTextShift) != (static_cast<std::int64_t>(a) >> kTextShift) : to < 0 || to >= static_cast<std::int64_t>(kTextBit)) throw Fault{"This place is outside of the memory. Is an index too large, or was a pointer moved too far?"};
+    return static_cast<std::uint32_t>(to);
+  }
+
+  // --- Texts ---
+
+  std::string textAt(std::uint32_t a) const {
+    if (a == 0) return {};
+    if (isText(a)) return std::string(content(a));
+    const std::uint8_t *start = at(a, 1);
+    const std::size_t most = memory.size() - static_cast<std::size_t>(start - memory.data());
+    const void *end = std::memchr(start, 0, most);
+    if (!end) badAddress(kFirstAddress);
+    return {reinterpret_cast<const char *>(start), static_cast<std::size_t>(static_cast<const std::uint8_t *>(end) - start)};
+  }
+
+  std::uint32_t newText(std::string text) {
+    if (text.empty()) return kFirstAddress;
+    if (text.size() > kMaxText) throw Fault{"A String can have at most 4095 characters in the simulator."};
+    if (textBytes > textLimit) collect();
+    std::uint32_t number = 0;
+    if (freeTexts.empty()) {
+      number = static_cast<std::uint32_t>(texts.size());
+      texts.emplace_back();
+    } else {
+      number = freeTexts.back();
+      freeTexts.pop_back();
+    }
+    textBytes += text.size() + 16;
+    texts[number] = std::move(text);
+    return kTextBit | number << kTextShift;
+  }
+
+  // Finds the texts that are still in use: everything that looks like the
+  // address of one counts.
+  void collect() {
+    std::vector<bool> used(texts.size());
+    const auto look = [&](std::uint32_t a) {
+      if (const std::uint32_t number = (a & ~kTextBit) >> kTextShift; isText(a) && number < used.size()) used[number] = true;
+    };
+    const auto scan = [&](std::size_t from, std::size_t to) {
+      for (std::size_t i = from; i + 4 <= to; i += 4) look(get<std::uint32_t>(memory.data() + i));
+    };
+    scan(0, program->firstText - kFirstAddress);
+    scan(stackStart - kFirstAddress, frameEnd - kFirstAddress);
+    for (std::size_t i = 0; i < top; ++i)
+      if (cells[i].whole > 0 && cells[i].whole <= UINT32_MAX) look(static_cast<std::uint32_t>(cells[i].whole));
+    freeTexts.clear();
+    textBytes = 0;
+    for (std::size_t i = texts.size(); i-- > 0;) {
+      if (used[i]) textBytes += texts[i].size() + 16;
+      else texts[i] = std::string(), freeTexts.push_back(static_cast<std::uint32_t>(i));
+    }
+    if (textBytes > kTextMemory) throw Fault{"The memory is full of texts."};
+    textLimit = std::max<std::size_t>(32 * 1024, 2 * textBytes);
+  }
+
+  // --- Stack ---
+
+  void push(std::int64_t v) { cells[top++].whole = v; }
+  void pushReal(double v) { cells[top++].real = v; }
+
+  void enter(std::uint32_t number, bool interrupt) {
+    const Procedure &p = program->procedures[number];
+    const std::size_t count = p.parameters.size();
+    const std::uint32_t start = frameEnd + kFrameExtra;
+    if (top + p.depth + 4 > cells.size() || start + p.frame > stackStart + kStackBytes)
+      throw Fault{"The memory for calls is full. Does a function call itself without an end, or does it have a very large array?"};
+    top -= count;
+    for (std::size_t i = 0; i < count; ++i) {
+      const Procedure::Parameter &parameter = p.parameters[i];
+      std::uint8_t *to = memory.data() + (start + parameter.offset - kFirstAddress);
+      const Cell c = cells[top + i];
+      if (parameter.form == Form::None) std::memmove(to, at(static_cast<std::uint32_t>(c.whole), parameter.bytes), parameter.bytes);
+      else write(to, parameter.form, c);
+    }
+    frames.push_back({ip, base, interrupt});
+    base = start;
+    frameEnd = start + p.frame;
+    ip = p.start;
+  }
+  void leave() { // of a function
+    const Frame frame = frames.back();
+    frames.pop_back();
+    frameEnd = base - kFrameExtra;
+    base = frame.base;
+    ip = frame.back;
+    if (frame.interrupt) wait = std::exchange(interrupted, {}), inInterrupt = false;
+  }
+
+  // --- Pins ---
+
+  void change(Pin &p, const PinState &state) {
+    if (p.state == state) return;
+    p.state = state;
+    changed = true;
+  }
+  static std::string name(std::int64_t number) { return "GPIO " + std::to_string(number); }
+  Pin *find(std::int64_t number) {
+    if (number >= 0 && number < static_cast<std::int64_t>(pins.size()) && pins[static_cast<std::size_t>(number)].gpio) return &pins[static_cast<std::size_t>(number)];
+    if (number >= 6 && number <= 11 && board.name == "ESP32") note(name(number) + " cannot be used: it belongs to the flash memory of the board.");
+    else note("The board has no " + name(number) + ".");
+    return nullptr;
+  }
+  Pin *findOutput(std::int64_t number) {
+    Pin *p = find(number);
+    if (p && !p->gpio->output) return note(name(number) + " can only be an input. Use another pin."), nullptr;
+    return p;
+  }
+  void drive(Pin &p, bool high) { change(p, {PinState::Mode::Output, high ? board.volts : 0.0, 0, 0}); }
+  void endPulses(Pin &p) {
+    p.isPulsed = false;
+    p.channel = -1;
+    if (std::exchange(p.toneEnds, kNever) != kNever) findTone();
+  }
+  void findTone() {
+    toneEnds = kNever;
+    for (const Pin &p : pins) toneEnds = std::min(toneEnds, p.toneEnds);
+  }
+  void pulse(Pin &p, double frequency, double duty) {
+    p.isPulsed = true;
+    if (duty <= 0 || frequency <= 0) drive(p, false);
+    else if (duty >= 1) drive(p, true);
+    else change(p, {PinState::Mode::Pulses, board.volts, frequency, duty});
+  }
+
+  void pinMode(std::int64_t number, std::int64_t mode) {
+    const bool isOutput = mode == 3 || mode == 2;
+    Pin *p = isOutput ? findOutput(number) : find(number);
+    if (!p) return;
+    endPulses(*p);
+    if (isOutput) return drive(*p, p->latch);
+    PinState state{PinState::Mode::Input};
+    if (mode == 5 || mode == 9) {
+      if (p->gpio->pulls) state.mode = mode == 5 ? PinState::Mode::PullUp : PinState::Mode::PullDown;
+      else note(name(number) + " has no resistor inside for " + (mode == 5 ? "INPUT_PULLUP" : "INPUT_PULLDOWN") + ". Use one in the circuit.");
+    } else if (mode != 1) {
+      note("pinMode() knows INPUT, OUTPUT, INPUT_PULLUP and INPUT_PULLDOWN.");
+    }
+    change(*p, state);
+  }
+
+  void digitalWrite(std::int64_t number, bool high) {
+    Pin *p = findOutput(number);
+    if (!p) return;
+    p->latch = high;
+    if (p->isPulsed) note(name(number) + " is used by analogWrite(), ledc or tone(). Call pinMode(" + std::to_string(number) + ", OUTPUT) before digitalWrite().");
+    else if (p->state.mode != PinState::Mode::Output) note("pinMode(" + std::to_string(number) + ", OUTPUT) is missing, so digitalWrite() does nothing at this pin.");
+    else drive(*p, high);
+  }
+
+  bool digitalRead(std::int64_t number) {
+    Pin *p = find(number);
+    if (!p) return false;
+    if (p->state.mode == PinState::Mode::Off) {
+      note("pinMode(" + std::to_string(number) + ", INPUT) is missing for digitalRead().");
+      change(*p, {PinState::Mode::Input});
+    }
+    if (p->state.mode == PinState::Mode::Output) return p->state.volts > board.volts / 2;
+    return p->level;
+  }
+
+  Timer &timerOf(int channel) { return timers[static_cast<std::size_t>(channel / 8 * 4 + channel / 2 % 4)]; }
+  double dutyOf(int channel) {
+    const Timer &t = timerOf(channel);
+    if (t.bits <= 0) return 0;
+    const double full = std::pow(2.0, t.bits), v = static_cast<double>(duties[static_cast<std::size_t>(channel)]);
+    return v >= full - 1 && t.bits > 1 ? 1 : std::min(1.0, v / full);
+  }
+  void showChannels() {
+    for (Pin &p : pins)
+      if (p.channel >= 0) pulse(p, timerOf(p.channel).frequency, dutyOf(p.channel));
+  }
+  bool setTimer(int channel, double frequency, std::int64_t resolution) {
+    if (resolution < 1 || resolution > 20 || frequency <= 0 || frequency * std::pow(2.0, static_cast<double>(resolution)) > kLedcClock) {
+      note("This frequency is not possible with this resolution. The frequency times 2 to the power of the bits must stay below 80 MHz.");
+      return false;
+    }
+    timerOf(channel) = {frequency, static_cast<int>(resolution)};
+    return true;
+  }
+  bool isChannel(std::int64_t channel) {
+    if (channel >= 0 && channel < 16) return true;
+    note("ledc has the channels 0 to 15.");
+    return false;
+  }
+  // The channel that belongs to the first value of ledcWrite().
+  int channelOf(std::int64_t number) {
+    if (!byPin) return isChannel(number) ? static_cast<int>(number) : -1;
+    const Pin *p = find(number);
+    if (p && p->channel < 0) note("ledcAttach() is missing for " + name(number) + ".");
+    return p ? p->channel : -1;
+  }
+  int freeChannel(std::int64_t number) {
+    std::array<bool, 16> used{};
+    for (const Pin &p : pins)
+      if (p.channel >= 0) used[static_cast<std::size_t>(p.channel)] = true;
+    // One with a timer of its own first.
+    for (std::size_t i = 0; i < 16; i += 2)
+      if (!used[i] && !used[i + 1]) return static_cast<int>(i);
+    note("There are no more channels for " + name(number) + ".");
+    return -1;
+  }
+
+  void analogWrite(std::int64_t number, std::int64_t value) {
+    Pin *p = findOutput(number);
+    if (!p) return;
+    const double full = std::pow(2.0, writeBits);
+    if (value < 0 || static_cast<double>(value) >= full) note("analogWrite() takes values from 0 to " + std::to_string(static_cast<int>(full) - 1) + ".");
+    endPulses(*p);
+    const double v = static_cast<double>(value);
+    pulse(*p, writeFrequency, v >= full - 1 ? 1 : std::max(0.0, v / full));
+  }
+
+  // --- Serial ---
+
+  void send(const std::string &text) {
+    if (!serialOn) return note("Serial.begin(115200) is missing in setup(), so nothing is sent.");
+    output += text;
+    serialFree = std::max(serialFree, time) + static_cast<Nanoseconds>(byteTime * static_cast<double>(text.size()));
+    if (const Nanoseconds full = static_cast<Nanoseconds>(byteTime * static_cast<double>(kSerialBuffer)); serialFree > time + full) sleep(serialFree - full - time);
+  }
+
+  // Finishes a Serial.read...() if everything is there, or if the time is over.
+  bool finishRead(bool late) {
+    using Kind = Wait::Kind;
+    std::size_t start = 0, end = 0;
+    if (wait.kind == Kind::ReadString) {
+      if (!late) return false;
+      const std::string text = std::exchange(input, {});
+      wait = {};
+      push(newText(text.substr(0, text.find('\0'))));
+      return true;
+    }
+    if (wait.kind == Kind::ReadUntil) {
+      end = input.find(wait.end);
+      if (end == std::string::npos && !late) return false;
+      const std::string text = input.substr(0, end);
+      input.erase(0, end == std::string::npos ? end : end + 1);
+      wait = {};
+      push(newText(text));
+      return true;
+    }
+    const bool real = wait.kind == Kind::ReadReal;
+    while (start < input.size() && !isDigit(input[start]) && !(input[start] == '-' && start + 1 < input.size() && isDigit(input[start + 1]))) ++start;
+    end = start + (start < input.size() && input[start] == '-' ? 1 : 0);
+    bool point = false;
+    while (end < input.size() && (isDigit(input[end]) || (real && !point && input[end] == '.'))) point = point || input[end] == '.', ++end;
+    if ((start == input.size() || end == input.size()) && !late) return false;
+    const std::string number = input.substr(start, end - start);
+    input.erase(0, end);
+    wait = {};
+    real ? pushReal(realIn(number)) : push(wholeIn(number));
+    return true;
+  }
+
+  // --- Time ---
+
+  void sleep(Nanoseconds duration) {
+    wait = {};
+    wait.kind = Wait::Kind::Time;
+    wait.until = time + duration;
+  }
+
+  void pulseChanged(bool high) {
+    if (wait.phase == 0 && high != wait.level) wait.phase = 1;
+    else if (wait.phase == 1 && high == wait.level) wait.phase = 2, wait.start = time;
+    else if (wait.phase == 2 && high != wait.level) endPulse((time - wait.start) / kMicrosecond);
+  }
+  void endPulse(Nanoseconds microseconds) {
+    wait = {};
+    push(microseconds);
+  }
+
+  // --- The program ---
+
+  std::uint64_t randomNumber() {
+    randomState += 0x9E3779B97F4A7C15u; // splitmix64
+    std::uint64_t z = randomState;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9u;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBu;
+    return z ^ (z >> 31);
+  }
+
+  bool interruptWaits() const { return !pending.empty() && interruptsOn && !inInterrupt; }
+  // Not between the end of a function and the copy of the struct that it returned.
+  static bool mayInterrupt(Op op) { return op == Op::Jump || op == Op::JumpIfZero || op == Op::JumpIfNot || op == Op::Call || op == Op::Library || op == Op::Repeat; }
+
+  // Until one of: the time, no instructions left, the program waits, a pin
+  // changed, or a question.
+  void execute(Nanoseconds until, std::uint64_t &budget);
+  void library(const Instruction &i);
+  void textFunction(Lib id, Cell *a, int given);
+
+  Stop run(Nanoseconds until, std::uint64_t budget) {
+    try {
+      for (;;) {
+        if (std::exchange(changed, false)) return Stop::Pin;
+        if (error) return Stop::Ended;
+        if (asking >= 0) return Stop::Voltage;
+        if (time >= toneEnds) {
+          for (Pin &p : pins)
+            if (time >= p.toneEnds) endPulses(p), drive(p, false);
+          continue;
+        }
+        if (interruptWaits() && (wait.kind != Wait::Kind::None || mayInterrupt(program->code[ip].op))) {
+          const std::uint32_t handler = pending.front();
+          pending.erase(pending.begin());
+          interrupted = std::exchange(wait, {});
+          inInterrupt = true;
+          enter(handler, true);
+          continue;
+        }
+        if (wait.kind != Wait::Kind::None) {
+          if (time >= wait.until) {
+            if (wait.kind == Wait::Kind::Time) wait = {};
+            else if (wait.kind == Wait::Kind::Pulse) endPulse(0);
+            else finishRead(true);
+            continue;
+          }
+          const Nanoseconds next = std::min(wait.until, toneEnds);
+          if (next >= until) return time = std::max(time, until), Stop::Time;
+          time = next;
+          continue;
+        }
+        if (time >= until) return Stop::Time;
+        if (budget == 0) return Stop::Budget;
+        if (interruptWaits()) {
+          std::uint64_t one = 1;
+          execute(kNever, one);
+          --budget;
+        } else {
+          execute(std::min(until, toneEnds), budget);
+        }
+      }
+    } catch (const Fault &fault) {
+      error = Message{line(), fault.text};
+      pinsOff();
+      changed = false;
+      return Stop::Ended;
+    }
+  }
+};
+
+void Machine::State::execute(Nanoseconds until, std::uint64_t &budget) {
+  const Instruction *const code = program->code.data();
+  std::uint8_t *const frame = memory.data() - kFirstAddress;
+  Cell *s = cells.data() + top; // the next free place
+  std::uint32_t at_ = ip;
+  std::uint64_t left = budget;
+  Nanoseconds now = time;
+  // Everything else sees these through the members.
+  const auto save = [&] { top = static_cast<std::size_t>(s - cells.data()), ip = at_, time = now, budget = left; };
+  const auto address = [&](const Cell &c) { return static_cast<std::uint32_t>(c.whole); };
+  const auto mistake = [&](std::string text) {
+    save();
+    current = at_ - 1;
+    throw Fault{std::move(text)};
+  };
+  try {
+    while (now < until && left > 0) {
+      const Instruction &i = code[at_++];
+      now += kInstruction;
+      --left;
+      switch (i.op) {
+      case Op::Whole: (s++)->whole = i.value; break;
+      case Op::Constant: *s++ = program->constants[static_cast<std::size_t>(i.value)]; break;
+      case Op::Local: (s++)->whole = base + static_cast<std::uint32_t>(i.value); break;
+      case Op::Load: s[-1] = load(address(s[-1]), i.form); break;
+      case Op::LoadLocal: *s++ = read(frame + base + i.value, i.form); break;
+      case Op::LoadStatic: *s++ = read(frame + i.value, i.form); break;
+      case Op::Store: s -= 2, store(address(s[0]), i.form, s[1]); break;
+      case Op::StoreKeep: --s, store(address(s[-1]), i.form, s[0]), s[-1] = s[0]; break;
+      case Op::StoreLocal: write(frame + base + i.value, i.form, *--s); break;
+      case Op::StoreStatic: write(frame + i.value, i.form, *--s); break;
+      case Op::Copy: {
+        s -= 2;
+        const auto bytes = static_cast<std::size_t>(i.value);
+        std::memmove(toWrite(address(s[0]), bytes), at(address(s[1]), bytes), bytes);
+        break;
+      }
+      case Op::Clear: --s, std::memset(toWrite(address(s[0]), static_cast<std::size_t>(i.value)), 0, static_cast<std::size_t>(i.value)); break;
+      case Op::Duplicate: s[0] = s[-1], ++s; break;
+      case Op::Drop: --s; break;
+      case Op::Swap: std::swap(s[-1], s[-2]); break;
+      case Op::Offset: s[-1].whole = wrap(bits(s[-1].whole) + bits(i.value)); break;
+      case Op::Element: {
+        --s;
+        const std::int64_t index = s[0].whole;
+        if (index > INT32_MAX || index < INT32_MIN) mistake("The index " + std::to_string(index) + " is far too large.");
+        s[-1].whole = moved(address(s[-1]), index * i.value);
+        break;
+      }
+      case Op::Bound:
+        if (bits(s[-1].whole) >= bits(i.value))
+          mistake("The index " + std::to_string(s[-1].whole) + " is outside of the array. It has " + std::to_string(i.value) + (i.value == 1 ? " place: 0." : " places: 0 to " + std::to_string(i.value - 1) + "."));
+        break;
+      case Op::Add: --s, s[-1].whole = wrap(bits(s[-1].whole) + bits(s[0].whole)); break;
+      case Op::Subtract: --s, s[-1].whole = wrap(bits(s[-1].whole) - bits(s[0].whole)); break;
+      case Op::Multiply: --s, s[-1].whole = wrap(bits(s[-1].whole) * bits(s[0].whole)); break;
+      case Op::Divide:
+      case Op::Modulo:
+        --s;
+        if (s[0].whole == 0) mistake("This divides by zero.");
+        if (s[0].whole == -1) s[-1].whole = i.op == Op::Divide ? wrap(0 - bits(s[-1].whole)) : 0;
+        else s[-1].whole = i.op == Op::Divide ? s[-1].whole / s[0].whole : s[-1].whole % s[0].whole;
+        break;
+      case Op::DivideU:
+      case Op::ModuloU:
+        --s;
+        if (s[0].whole == 0) mistake("This divides by zero.");
+        s[-1].whole = wrap(i.op == Op::DivideU ? bits(s[-1].whole) / bits(s[0].whole) : bits(s[-1].whole) % bits(s[0].whole));
+        break;
+      case Op::And: --s, s[-1].whole &= s[0].whole; break;
+      case Op::Or: --s, s[-1].whole |= s[0].whole; break;
+      case Op::Xor: --s, s[-1].whole ^= s[0].whole; break;
+      case Op::Left: --s, s[-1].whole = bits(s[0].whole) > 63 ? 0 : wrap(bits(s[-1].whole) << s[0].whole); break;
+      case Op::Right: --s, s[-1].whole >>= std::min<std::uint64_t>(bits(s[0].whole), 63); break;
+      case Op::RightU: --s, s[-1].whole = bits(s[0].whole) > 63 ? 0 : wrap(bits(s[-1].whole) >> s[0].whole); break;
+      case Op::Negate: s[-1].whole = wrap(0 - bits(s[-1].whole)); break;
+      case Op::Invert: s[-1].whole = ~s[-1].whole; break;
+      case Op::Fit: s[-1].whole = fit(s[-1].whole, i.form); break;
+      case Op::Equal: --s, s[-1].whole = s[-1].whole == s[0].whole; break;
+      case Op::NotEqual: --s, s[-1].whole = s[-1].whole != s[0].whole; break;
+      case Op::Less: --s, s[-1].whole = s[-1].whole < s[0].whole; break;
+      case Op::LessEqual: --s, s[-1].whole = s[-1].whole <= s[0].whole; break;
+      case Op::LessU: --s, s[-1].whole = bits(s[-1].whole) < bits(s[0].whole); break;
+      case Op::LessEqualU: --s, s[-1].whole = bits(s[-1].whole) <= bits(s[0].whole); break;
+      case Op::Not: s[-1].whole = s[-1].whole == 0; break;
+      case Op::AddD: --s, s[-1].real += s[0].real; break;
+      case Op::SubtractD: --s, s[-1].real -= s[0].real; break;
+      case Op::MultiplyD: --s, s[-1].real *= s[0].real; break;
+      case Op::DivideD: --s, s[-1].real /= s[0].real; break;
+      case Op::NegateD: s[-1].real = -s[-1].real; break;
+      case Op::EqualD: --s, s[-1].whole = s[-1].real == s[0].real; break;
+      case Op::NotEqualD: --s, s[-1].whole = s[-1].real != s[0].real; break;
+      case Op::LessD: --s, s[-1].whole = s[-1].real < s[0].real; break;
+      case Op::LessEqualD: --s, s[-1].whole = s[-1].real <= s[0].real; break;
+      case Op::Single: s[-1].real = static_cast<double>(static_cast<float>(s[-1].real)); break;
+      case Op::ToReal: s[-1].real = static_cast<double>(s[-1].whole); break;
+      case Op::ToRealU: s[-1].real = static_cast<double>(bits(s[-1].whole)); break;
+      case Op::ToWhole: s[-1].whole = toWhole(s[-1].real, i.form); break;
+      case Op::IsTrueD: s[-1].whole = s[-1].real != 0; break;
+      case Op::Jump: at_ = static_cast<std::uint32_t>(i.value); break;
+      case Op::JumpIfZero:
+        if ((--s)->whole == 0) at_ = static_cast<std::uint32_t>(i.value);
+        break;
+      case Op::JumpIfNot:
+        if ((--s)->whole != 0) at_ = static_cast<std::uint32_t>(i.value);
+        break;
+      case Op::Call:
+        save();
+        enter(static_cast<std::uint32_t>(i.value), false);
+        s = cells.data() + top, at_ = ip;
+        break;
+      case Op::Return: {
+        const bool wasInterrupt = inInterrupt;
+        save();
+        leave();
+        at_ = ip;
+        if (wasInterrupt && !inInterrupt) return;
+        break;
+      }
+      case Op::Library: {
+        save();
+        current = at_ - 1;
+        library(i);
+        if (changed || asking >= 0 || wait.kind != Wait::Kind::None || !pending.empty()) return;
+        s = cells.data() + top, at_ = ip, now = time;
+        break;
+      }
+      case Op::Repeat: now += kLoop; break;
+      }
+    }
+  } catch (const Fault &) {
+    current = at_ > 0 ? at_ - 1 : 0;
+    throw;
+  }
+  save();
+}
+
+void Machine::State::library(const Instruction &i) {
+  using Kind = Wait::Kind;
+  const auto id = static_cast<Lib>(i.value);
+  const int given = static_cast<int>(i.form);
+  const Nanoseconds cost = timeOf(id);
+  if (cost < kMicrosecond) time += cost;
+  top -= i.count;
+  Cell *a = cells.data() + top;
+  const auto whole = [&a](int n) { return a[n].whole; };
+  const auto real = [&a](int n) { return a[n].real; };
+  const auto character = [&a](int n) { return static_cast<int>(a[n].whole); };
+
+  switch (id) {
+  case Lib::PinMode: pinMode(whole(0), whole(1)); break;
+  case Lib::DigitalWrite: digitalWrite(whole(0), whole(1) != 0); break;
+  case Lib::DigitalRead: push(digitalRead(whole(0))); break;
+  case Lib::AnalogRead:
+  case Lib::AnalogReadMilliVolts: {
+    const std::int64_t number = whole(0);
+    Pin *p = find(number);
+    if (p && !p->gpio->analog) note(name(number) + " cannot measure voltages. analogRead() works at GPIO 32 to 39 and some others."), p = nullptr;
+    if (!p) {
+      push(0);
+      break;
+    }
+    endPulses(*p);
+    if (p->state.mode != PinState::Mode::Input) change(*p, {PinState::Mode::Input});
+    asking = static_cast<int>(number);
+    inMillivolts = id == Lib::AnalogReadMilliVolts;
+    return;
+  }
+  case Lib::AnalogWrite: analogWrite(whole(0), whole(1)); break;
+  case Lib::AnalogWriteResolution: writeBits = static_cast<int>(std::clamp<std::int64_t>(whole(given > 1 ? 1 : 0), 1, 16)); break;
+  case Lib::AnalogWriteFrequency: writeFrequency = std::clamp(static_cast<double>(whole(given > 1 ? 1 : 0)), 1.0, 40e6); break;
+  case Lib::AnalogReadResolution:
+    if (whole(0) < 1 || whole(0) > 16) note("analogReadResolution() takes 1 to 16 bits.");
+    readBits = static_cast<int>(std::clamp<std::int64_t>(whole(0), 1, 16));
+    break;
+  case Lib::DacWrite: {
+    const std::int64_t number = whole(0);
+    Pin *p = find(number);
+    if (p && !p->gpio->dac) note("dacWrite() works only at GPIO 25 and 26."), p = nullptr;
+    if (!p) break;
+    if (whole(1) < 0 || whole(1) > 255) note("dacWrite() takes values from 0 to 255.");
+    endPulses(*p);
+    p->isPulsed = true;
+    change(*p, {PinState::Mode::Output, board.volts * static_cast<double>(std::clamp<std::int64_t>(whole(1), 0, 255)) / 255});
+    break;
+  }
+  case Lib::LedcSetup: {
+    const bool ok = isChannel(whole(0)) && setTimer(static_cast<int>(whole(0)), static_cast<double>(whole(1)), whole(2));
+    const double frequency = ok ? static_cast<double>(whole(1)) : 0;
+    if (ok) showChannels();
+    pushReal(frequency);
+    break;
+  }
+  case Lib::LedcAttachPin: {
+    Pin *p = findOutput(whole(0));
+    if (!p || !isChannel(whole(1))) break;
+    endPulses(*p);
+    p->channel = static_cast<int>(whole(1));
+    if (timerOf(p->channel).bits == 0) note("ledcSetup() is missing for channel " + std::to_string(p->channel) + ".");
+    showChannels();
+    break;
+  }
+  case Lib::LedcAttach: {
+    const std::int64_t number = whole(0), frequency = whole(1), resolution = whole(2);
+    Pin *p = findOutput(number);
+    byPin = true;
+    if (p) endPulses(*p);
+    const int channel = p ? freeChannel(number) : -1;
+    const bool ok = channel >= 0 && setTimer(channel, static_cast<double>(frequency), resolution);
+    if (ok) {
+      p->channel = channel;
+      duties[static_cast<std::size_t>(channel)] = 0;
+      showChannels();
+    }
+    push(ok);
+    break;
+  }
+  case Lib::LedcWrite:
+    if (const int channel = channelOf(whole(0)); channel >= 0) {
+      const Timer &t = timerOf(channel);
+      if (t.bits > 0 && whole(1) > (INT64_C(1) << t.bits)) note("ledcWrite() takes values from 0 to " + std::to_string((INT64_C(1) << t.bits) - 1) + " with " + std::to_string(t.bits) + " bits.");
+      duties[static_cast<std::size_t>(channel)] = whole(1);
+      showChannels();
+    }
+    break;
+  case Lib::LedcDetach:
+    if (Pin *p = find(whole(0)); p && p->channel >= 0) endPulses(*p), change(*p, {});
+    break;
+  case Lib::LedcWriteTone: {
+    const std::int64_t frequency = whole(1);
+    if (const int channel = channelOf(whole(0)); channel >= 0) {
+      if (frequency > 0 && setTimer(channel, static_cast<double>(frequency), 10)) duties[static_cast<std::size_t>(channel)] = 512;
+      if (frequency == 0) duties[static_cast<std::size_t>(channel)] = 0;
+      showChannels();
+    }
+    pushReal(static_cast<double>(frequency));
+    break;
+  }
+  case Lib::Tone:
+    if (Pin *p = findOutput(whole(0))) {
+      endPulses(*p);
+      pulse(*p, static_cast<double>(whole(1)), whole(1) > 0 ? 0.5 : 0);
+      if (whole(2) > 0 && whole(1) > 0) p->toneEnds = time + whole(2) * kMillisecond, findTone();
+    }
+    break;
+  case Lib::NoTone:
+    if (Pin *p = findOutput(whole(0)); p && p->isPulsed) endPulses(*p), drive(*p, false);
+    break;
+
+  case Lib::Delay:
+    if (inInterrupt) note("delay() must not be used in the function of an interrupt.");
+    return sleep(whole(0) * kMillisecond);
+  case Lib::DelayMicroseconds: return sleep(whole(0) * kMicrosecond);
+  case Lib::Yield: break;
+  case Lib::Millis: push(static_cast<std::uint32_t>((time - boot) / kMillisecond)); break;
+  case Lib::Micros: push(static_cast<std::uint32_t>((time - boot) / kMicrosecond)); break;
+  case Lib::PulseIn: {
+    const std::int64_t number = whole(0);
+    const bool level = whole(1) != 0;
+    const std::int64_t timeout = given > 2 ? whole(2) : 1'000'000;
+    if (!find(number)) {
+      push(0);
+      break;
+    }
+    const bool high = digitalRead(number);
+    wait = {Kind::Pulse, time + timeout * kMicrosecond, static_cast<int>(number), high == level ? 0 : 1, level};
+    return;
+  }
+  case Lib::AttachInterrupt:
+    if (Pin *p = find(whole(0))) {
+      if (whole(2) == 4 || whole(2) == 5) note("ONLOW and ONHIGH act like FALLING and RISING in the simulator.");
+      p->handler = static_cast<std::uint32_t>(whole(1));
+      p->edge = whole(2) == 4 ? 2 : whole(2) == 5 ? 1 : static_cast<int>(whole(2) & 3);
+      if (p->state.mode == PinState::Mode::Off) change(*p, {PinState::Mode::Input});
+    }
+    break;
+  case Lib::DetachInterrupt:
+    if (Pin *p = find(whole(0))) p->handler = 0, p->edge = 0;
+    break;
+  case Lib::NoInterrupts: interruptsOn = false; break;
+  case Lib::Interrupts: interruptsOn = true; break;
+
+  case Lib::Random: {
+    const std::int64_t from = whole(0), to = whole(1);
+    push(from >= to ? from : from + static_cast<std::int64_t>(randomNumber() % static_cast<std::uint64_t>(to - from)));
+    break;
+  }
+  case Lib::RandomSeed: randomState = bits(whole(0)); break;
+  case Lib::Map: {
+    const std::int64_t run = whole(2) - whole(1);
+    if (run == 0) note("map() needs two different numbers for the range of the value."), push(-1);
+    else push(fit((whole(0) - whole(1)) * (whole(4) - whole(3)) / run + whole(3), Form::I32));
+    break;
+  }
+  case Lib::Bit: push(bits(whole(0)) > 31 ? 0 : static_cast<std::int64_t>(UINT64_C(1) << whole(0))); break;
+  case Lib::BitRead: push(bits(whole(1)) > 31 ? 0 : whole(0) >> whole(1) & 1); break;
+  case Lib::BitSet: {
+    const std::uint64_t mask = bits(whole(1)) > 63 ? 0 : UINT64_C(1) << whole(1), v = bits(whole(0));
+    push(wrap(whole(2) == 0 ? v & ~mask : whole(2) == 1 ? v | mask : v ^ mask));
+    break;
+  }
+  case Lib::LowByte: push(whole(0) & 0xFF); break;
+  case Lib::HighByte: push(whole(0) >> 8 & 0xFF); break;
+
+  case Lib::Power: pushReal(std::pow(real(0), real(1))); break;
+  case Lib::Root: pushReal(std::sqrt(real(0))); break;
+  case Lib::Sine: pushReal(std::sin(real(0))); break;
+  case Lib::Cosine: pushReal(std::cos(real(0))); break;
+  case Lib::Tangent: pushReal(std::tan(real(0))); break;
+  case Lib::ArcSine: pushReal(std::asin(real(0))); break;
+  case Lib::ArcCosine: pushReal(std::acos(real(0))); break;
+  case Lib::ArcTangent: pushReal(std::atan(real(0))); break;
+  case Lib::ArcTangent2: pushReal(std::atan2(real(0), real(1))); break;
+  case Lib::Exponential: pushReal(std::exp(real(0))); break;
+  case Lib::Logarithm: pushReal(std::log(real(0))); break;
+  case Lib::Logarithm10: pushReal(std::log10(real(0))); break;
+  case Lib::Floor: pushReal(std::floor(real(0))); break;
+  case Lib::Ceiling: pushReal(std::ceil(real(0))); break;
+  case Lib::Round: pushReal(std::round(real(0))); break;
+  case Lib::Truncate: pushReal(std::trunc(real(0))); break;
+  case Lib::Remainder: pushReal(std::fmod(real(0), real(1))); break;
+  case Lib::Hypotenuse: pushReal(std::hypot(real(0), real(1))); break;
+  case Lib::IsNan: push(std::isnan(real(0))); break;
+  case Lib::IsInfinite: push(std::isinf(real(0))); break;
+  case Lib::AbsWhole: push(whole(0) < 0 ? wrap(0 - bits(whole(0))) : whole(0)); break;
+  case Lib::AbsReal: pushReal(std::fabs(real(0))); break;
+  case Lib::MinWhole: push(std::min(whole(0), whole(1))); break;
+  case Lib::MaxWhole: push(std::max(whole(0), whole(1))); break;
+  case Lib::MinReal: pushReal(std::fmin(real(0), real(1))); break;
+  case Lib::MaxReal: pushReal(std::fmax(real(0), real(1))); break;
+
+  case Lib::IsDigit: push(isDigit(character(0))); break;
+  case Lib::IsLetter: push(isLetter(character(0))); break;
+  case Lib::IsLetterOrDigit: push(isLetter(character(0)) || isDigit(character(0))); break;
+  case Lib::IsSpace: push(isSpace(character(0))); break;
+  case Lib::IsUpper: push(inRange(character(0), 'A', 'Z')); break;
+  case Lib::IsLower: push(inRange(character(0), 'a', 'z')); break;
+  case Lib::IsPunctuation: push(character(0) > 32 && character(0) < 127 && !isLetter(character(0)) && !isDigit(character(0))); break;
+  case Lib::IsHexDigit: push(isDigit(character(0)) || inRange(lower(character(0)), 'a', 'f')); break;
+  case Lib::ToUpper: push(upper(character(0))); break;
+  case Lib::ToLower: push(lower(character(0))); break;
+
+  case Lib::SerialBegin:
+    if (whole(0) <= 0) {
+      note("Serial.begin() needs a speed, for example 115200.");
+      break;
+    }
+    serialOn = true;
+    byteTime = 10e9 / static_cast<double>(whole(0));
+    break;
+  case Lib::SerialEnd: serialOn = false; break;
+  case Lib::SerialReady: push(1); break;
+  case Lib::SerialAvailable: push(static_cast<std::int64_t>(serialOn ? input.size() : 0)); break;
+  case Lib::SerialPeek:
+  case Lib::SerialRead:
+    push(input.empty() || !serialOn ? -1 : static_cast<std::int64_t>(static_cast<std::uint8_t>(input[0])));
+    if (id == Lib::SerialRead && serialOn && !input.empty()) input.erase(0, 1);
+    break;
+  case Lib::SerialWrite:
+    send(std::string(1, static_cast<char>(whole(0))));
+    push(1);
+    return;
+  case Lib::SerialFlush:
+    if (serialFree > time) return sleep(serialFree - time);
+    break;
+  case Lib::SerialTimeout: serialTimeout = whole(0) * kMillisecond; break;
+  case Lib::SerialReadString:
+  case Lib::SerialReadUntil:
+  case Lib::SerialParseInt:
+  case Lib::SerialParseFloat:
+    wait = {id == Lib::SerialReadString ? Kind::ReadString : id == Lib::SerialReadUntil ? Kind::ReadUntil : id == Lib::SerialParseInt ? Kind::ReadWhole : Kind::ReadReal, time + serialTimeout};
+    if (id == Lib::SerialReadUntil) wait.end = static_cast<char>(whole(0));
+    finishRead(false);
+    return;
+  case Lib::PrintWhole: return send(printed(whole(0), i.form, static_cast<int>(std::clamp<std::int64_t>(whole(1), 0, 99))));
+  case Lib::PrintReal: return send(printed(real(0), static_cast<int>(std::clamp<std::int64_t>(whole(1), 0, 99))));
+  case Lib::PrintText: return send(textAt(static_cast<std::uint32_t>(whole(0))));
+  case Lib::PrintCharacter: return send(std::string(1, static_cast<char>(whole(0))));
+  case Lib::PrintLine: return send("\r\n");
+  case Lib::PrintFormat:
+  case Lib::FormatTo:
+  case Lib::FormatToN: {
+    const int first = id == Lib::PrintFormat ? 0 : id == Lib::FormatTo ? 1 : 2, last = i.count - 1;
+    const std::string result = formatted(textAt(static_cast<std::uint32_t>(whole(first))), program->kinds[static_cast<std::size_t>(whole(last))],
+                                         std::span<const Cell>(a + first + 1, a + last), [this](std::uint32_t at_) { return textAt(at_); }, [this](std::string text) { note(std::move(text)); });
+    const auto to = static_cast<std::uint32_t>(whole(0));
+    const std::int64_t size = id == Lib::FormatToN ? whole(1) : static_cast<std::int64_t>(result.size()) + 1;
+    if (id != Lib::PrintFormat && size > 0) {
+      if (isText(to)) throw Fault{"The characters of a String cannot be changed through a pointer."};
+      const std::size_t count = std::min(result.size(), static_cast<std::size_t>(size) - 1);
+      std::uint8_t *place = toWrite(to, count + 1);
+      std::memcpy(place, result.data(), count);
+      place[count] = 0;
+    }
+    push(static_cast<std::int64_t>(result.size()));
+    if (id == Lib::PrintFormat) send(result);
+    return;
+  }
+  case Lib::Restart:
+    begin();
+    return;
+  case Lib::FreeHeap: push(static_cast<std::int64_t>(280'000 - std::min<std::size_t>(textBytes, kTextMemory))); break;
+  default: textFunction(id, a, given);
+  }
+  if (cost >= kMicrosecond && wait.kind == Kind::None) sleep(cost);
+}
+
+void Machine::State::textFunction(Lib id, Cell *a, int given) {
+  const auto whole = [&a](int n) { return a[n].whole; };
+  const auto text = [&](int n) { return textAt(static_cast<std::uint32_t>(a[n].whole)); };
+  const auto place = [&](int n) {
+    const auto to = static_cast<std::uint32_t>(a[n].whole);
+    if (isText(to)) throw Fault{"The characters of a String cannot be changed through a pointer."};
+    return to;
+  };
+  const auto put = [&](std::uint32_t to, const std::string &s, std::size_t most) { // with the 0 at the end
+    const std::size_t count = std::min(s.size(), most);
+    std::uint8_t *at_ = toWrite(to, count + 1);
+    std::memcpy(at_, s.data(), count);
+    at_[count] = 0;
+  };
+  const auto order = [](std::string_view x, std::string_view y) {
+    const int c = x.compare(y);
+    return c < 0 ? -1 : c > 0 ? 1 : 0;
+  };
+  const auto lowered = [](std::string s) {
+    for (char &c : s) c = static_cast<char>(lower(c));
+    return s;
+  };
+  // Of those that change a String.
+  const auto variable = [&] { return static_cast<std::uint32_t>(a[0].whole); };
+  const auto old = [&] { return textAt(static_cast<std::uint32_t>(load(variable(), Form::Text).whole)); };
+  const auto change = [&](std::string s) {
+    const std::uint32_t to = variable();
+    Cell c;
+    c.whole = newText(std::move(s));
+    store(to, Form::Text, c);
+  };
+  const auto found = [](std::size_t at_) { return at_ == std::string::npos ? std::int64_t{-1} : static_cast<std::int64_t>(at_); };
+
+  switch (id) {
+  case Lib::TextLength:
+  case Lib::Length: push(static_cast<std::int64_t>(text(0).size())); break;
+  case Lib::TextCompare: push(order(text(0), text(1))); break;
+  case Lib::TextCompareN: push(order(text(0).substr(0, static_cast<std::size_t>(whole(2))), text(1).substr(0, static_cast<std::size_t>(whole(2))))); break;
+  case Lib::TextCopy: put(place(0), text(1), std::string::npos), push(whole(0)); break;
+  case Lib::TextCopyN: {
+    std::string s = text(1);
+    if (whole(2) > static_cast<std::int64_t>(memory.size())) badAddress(kFirstAddress);
+    s.resize(static_cast<std::size_t>(whole(2)));
+    std::memcpy(toWrite(place(0), s.size()), s.data(), s.size());
+    push(whole(0));
+    break;
+  }
+  case Lib::TextAppend: put(place(0) + static_cast<std::uint32_t>(text(0).size()), text(1), std::string::npos), push(whole(0)); break;
+  case Lib::TextToInt:
+  case Lib::ToInt: push(wholeIn(text(0))); break;
+  case Lib::TextToFloat:
+  case Lib::ToFloat: pushReal(realIn(text(0))); break;
+  case Lib::MemorySet: std::memset(toWrite(place(0), static_cast<std::size_t>(whole(2))), static_cast<int>(whole(1) & 0xFF), static_cast<std::size_t>(whole(2))), push(whole(0)); break;
+  case Lib::MemoryCopy: {
+    const auto count = static_cast<std::size_t>(whole(2));
+    const auto from = static_cast<std::uint32_t>(whole(1));
+    if (isText(from)) {
+      std::string s = text(1);
+      if (count > s.size() + 1) badAddress(kFirstAddress);
+      s.push_back('\0');
+      std::memcpy(toWrite(place(0), count), s.data(), count);
+    } else {
+      std::memmove(toWrite(place(0), count), at(from, count), count);
+    }
+    push(whole(0));
+    break;
+  }
+
+  // The values stay where the search for unused texts sees them until the new one is made.
+  case Lib::Join: push(newText(text(0) + text(1))); break;
+  case Lib::SameText:
+  case Lib::Equals: push(text(0) == text(1)); break;
+  case Lib::OrderText: push(order(text(0), text(1))); break;
+  case Lib::EqualsIgnoreCase: push(lowered(text(0)) == lowered(text(1))); break;
+  case Lib::FromWhole: push(newText(lowered(printed(whole(0), static_cast<Form>(given), static_cast<int>(std::clamp<std::int64_t>(whole(1), 0, 99)))))); break;
+  case Lib::FromReal: push(newText(printed(a[0].real, static_cast<int>(std::clamp<std::int64_t>(whole(1), 0, 99))))); break;
+  case Lib::FromCharacter: push(whole(0) == 0 ? kFirstAddress : newText(std::string(1, static_cast<char>(whole(0))))); break;
+  case Lib::FromText: {
+    // One that nobody can change does not have to be copied.
+    const auto from = static_cast<std::uint32_t>(whole(0));
+    const bool fixed = isText(from) || (from >= program->firstText && from < stackStart) || from == kFirstAddress;
+    push(fixed ? from : newText(textAt(from)));
+    break;
+  }
+  case Lib::CharacterAt: {
+    const std::string s = text(0);
+    push(whole(1) >= 0 && whole(1) < static_cast<std::int64_t>(s.size()) ? static_cast<std::uint8_t>(s[static_cast<std::size_t>(whole(1))]) : 0);
+    break;
+  }
+  case Lib::Part: {
+    const std::string s = text(0);
+    const auto size = static_cast<std::int64_t>(s.size());
+    std::int64_t from = whole(1), to = given > 1 ? whole(2) : size;
+    if (from > to) std::swap(from, to);
+    from = std::min(from, size), to = std::min(to, size);
+    push(newText(s.substr(static_cast<std::size_t>(from), static_cast<std::size_t>(to - from))));
+    break;
+  }
+  case Lib::IndexOf: push(whole(2) < 0 ? -1 : found(text(0).find(text(1), static_cast<std::size_t>(whole(2))))); break;
+  case Lib::LastIndexOf: push(whole(2) < 0 ? -1 : found(text(0).rfind(text(1), static_cast<std::size_t>(whole(2))))); break;
+  case Lib::StartsWith: {
+    const std::string s = text(0);
+    push(whole(2) >= 0 && whole(2) <= static_cast<std::int64_t>(s.size()) && std::string_view(s).substr(static_cast<std::size_t>(whole(2))).starts_with(text(1)));
+    break;
+  }
+  case Lib::EndsWith: push(text(0).ends_with(text(1))); break;
+  case Lib::ToCharArray:
+    if (whole(2) > 0) put(place(1), text(0), static_cast<std::size_t>(whole(2)) - 1);
+    break;
+
+  case Lib::SetCharacter:
+    if (std::string s = old(); whole(1) >= 0 && whole(1) < static_cast<std::int64_t>(s.size())) {
+      s[static_cast<std::size_t>(whole(1))] = static_cast<char>(whole(2));
+      change(std::move(s));
+    }
+    break;
+  case Lib::MakeUpper:
+  case Lib::MakeLower: {
+    std::string s = old();
+    for (char &c : s) c = static_cast<char>(id == Lib::MakeUpper ? upper(c) : lower(c));
+    change(std::move(s));
+    break;
+  }
+  case Lib::Trim: {
+    std::string s = old();
+    while (!s.empty() && isSpace(s.back())) s.pop_back();
+    std::size_t start = 0;
+    while (start < s.size() && isSpace(s[start])) ++start;
+    change(s.substr(start));
+    break;
+  }
+  case Lib::Replace: {
+    const std::string s = old(), what = text(1), with = text(2);
+    if (what.empty()) break;
+    std::string result;
+    std::size_t from = 0;
+    for (std::size_t at_ = s.find(what); at_ != std::string::npos; at_ = s.find(what, from)) {
+      result.append(s, from, at_ - from) += with;
+      from = at_ + what.size();
+      if (result.size() > kMaxText) break;
+    }
+    change(result.append(s, from));
+    break;
+  }
+  case Lib::Remove: {
+    std::string s = old();
+    if (whole(1) < static_cast<std::int64_t>(s.size())) s.erase(static_cast<std::size_t>(whole(1)), given > 1 ? static_cast<std::size_t>(whole(2)) : std::string::npos);
+    change(std::move(s));
+    break;
+  }
+  case Lib::Reserve: push(1); break;
+  default: throw Fault{"This function is not available in the simulator yet."};
+  }
+}
+
+Machine::Machine(std::shared_ptr<const Program> program, const Board &board) : state_(std::make_unique<State>(std::move(program), board)) {}
+Machine::~Machine() = default;
+Machine::Machine(Machine &&) noexcept = default;
+Machine &Machine::operator=(Machine &&) noexcept = default;
+
+Machine::Stop Machine::run(Nanoseconds until, std::uint64_t instructions) { return state_->run(until, instructions); }
+Nanoseconds Machine::time() const { return state_->time; }
+Nanoseconds Machine::sleepsUntil() const {
+  const State &s = *state_;
+  if (s.error) return kNever;
+  if (s.wait.kind == State::Wait::Kind::None || s.interruptWaits() || s.asking >= 0) return s.time;
+  return std::max(s.time, std::min(s.wait.until, s.toneEnds));
+}
+
+const Board &Machine::board() const { return state_->board; }
+const PinState &Machine::pin(int number) const {
+  static const PinState kNone;
+  return number >= 0 && static_cast<std::size_t>(number) < state_->pins.size() ? state_->pins[static_cast<std::size_t>(number)].state : kNone;
+}
+
+void Machine::setLevel(int number, bool high) {
+  State &s = *state_;
+  if (number < 0 || static_cast<std::size_t>(number) >= s.pins.size()) return;
+  State::Pin &p = s.pins[static_cast<std::size_t>(number)];
+  if (p.level == high || s.error) return;
+  p.level = high;
+  if (p.handler != 0 && (p.edge & (high ? 1 : 2)) != 0 && std::find(s.pending.begin(), s.pending.end(), p.handler) == s.pending.end()) s.pending.push_back(p.handler);
+  if (s.wait.kind == State::Wait::Kind::Pulse && s.wait.pin == number) s.pulseChanged(high);
+  else if (s.inInterrupt && s.interrupted.kind == State::Wait::Kind::Pulse && s.interrupted.pin == number) {
+    // The answer comes when the interrupt is over, so only its phase can go on.
+    State::Wait &w = s.interrupted;
+    if (w.phase == 0 && high != w.level) w.phase = 1;
+    else if (w.phase == 1 && high == w.level) w.phase = 2, w.start = s.time;
+  }
+}
+
+int Machine::voltagePin() const { return state_->asking; }
+void Machine::answer(double volts) {
+  State &s = *state_;
+  if (s.asking < 0) return;
+  s.asking = -1;
+  const double most = (1 << kAdcBits) - 1;
+  const auto raw = static_cast<std::int64_t>(std::clamp(std::round(volts / s.board.volts * most), 0.0, most));
+  if (s.inMillivolts) s.push(static_cast<std::int64_t>(std::clamp(std::round(volts * 1000), 0.0, s.board.volts * 1000)));
+  else s.push(s.readBits <= kAdcBits ? raw >> (kAdcBits - s.readBits) : raw << (s.readBits - kAdcBits));
+  s.sleep(timeOf(Lib::AnalogRead));
+}
+
+std::string Machine::takeOutput() { return std::exchange(state_->output, {}); }
+void Machine::receive(const std::string &text) {
+  State &s = *state_;
+  if (s.error) return;
+  s.input += text;
+  if (s.input.size() > kSerialInput) s.input.resize(kSerialInput);
+  using Kind = State::Wait::Kind;
+  if (s.wait.kind != Kind::None && s.wait.kind != Kind::Time && s.wait.kind != Kind::Pulse) s.wait.until = s.time + s.serialTimeout, s.finishRead(false);
+}
+
+const std::optional<Message> &Machine::error() const { return state_->error; }
+const std::vector<Message> &Machine::notes() const { return state_->notes; }
+
+} // namespace mcu

@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "mcu/program.h"
+
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace mcu {
+
+using Nanoseconds = std::int64_t;
+
+// What the program does with a pin.
+struct PinState {
+  enum class Mode : std::uint8_t {
+    Off, // after a start
+    Input,
+    PullUp,
+    PullDown,
+    Output, // `volts`
+    Pulses, // `volts` for the share `duty` of each period, else 0
+  };
+  Mode mode = Mode::Off;
+  double volts = 0;
+  double frequency = 0; // hertz
+  double duty = 0;      // 0 to 1
+  bool drives() const { return mode == Mode::Output || mode == Mode::Pulses; }
+  bool operator==(const PinState &) const = default;
+};
+
+// A processor with a program. It has a time of its own and knows nothing of the
+// circuit: whoever runs it tells the levels at its pins and looks at what it does.
+// The same program with the same levels always does the same.
+class Machine {
+public:
+  Machine(std::shared_ptr<const Program> program, const Board &board);
+  ~Machine();
+  Machine(Machine &&) noexcept;
+  Machine &operator=(Machine &&) noexcept;
+
+  enum class Stop : std::uint8_t {
+    Time,    // `until` is reached
+    Pin,     // the program just changed one of pins()
+    Voltage, // it waits for the voltage at voltagePin(), see answer()
+    Budget,  // it did enough for now; call run() again
+    Ended,   // it made a mistake, see error(); nothing happens any more
+  };
+  // Runs while the time is before `until`. The levels must be right for all of
+  // that time.
+  Stop run(Nanoseconds until, std::uint64_t instructions = std::numeric_limits<std::uint64_t>::max());
+  Nanoseconds time() const;
+  // Until then nothing happens unless a level changes.
+  Nanoseconds sleepsUntil() const;
+
+  const Board &board() const;
+  const PinState &pin(int number) const; // of board().pins
+  void setLevel(int number, bool high);  // as the circuit has it now
+  int voltagePin() const;
+  void answer(double volts);
+
+  std::string takeOutput();             // sent with Serial since the last call
+  void receive(const std::string &text); // for Serial.read()
+
+  const std::optional<Message> &error() const;
+  // Mistakes that do not stop the program, such as a pin that cannot be an output.
+  const std::vector<Message> &notes() const;
+
+private:
+  struct State;
+  std::unique_ptr<State> state_;
+};
+
+} // namespace mcu

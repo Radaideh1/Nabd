@@ -1,0 +1,667 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "parser.h"
+
+#include <algorithm>
+#include <map>
+#include <set>
+#include <utility>
+
+namespace mcu {
+namespace {
+
+using EKind = Expression::Kind;
+using SKind = Statement::Kind;
+using TKind = Token::Kind;
+
+constexpr int kMaxNesting = 100; // so that no text can use up the memory for calls
+
+const std::map<std::string, std::string, std::less<>> kSimpleTypes{
+    {"void", "void"}, {"bool", "bool"}, {"boolean", "bool"}, {"float", "float"}, {"double", "double"}, {"String", "String"}, {"byte", "unsigned char"},
+    {"word", "unsigned short"}, {"int8_t", "signed char"}, {"uint8_t", "unsigned char"}, {"int16_t", "short"}, {"uint16_t", "unsigned short"}, {"int32_t", "int"},
+    {"uint32_t", "unsigned int"}, {"int64_t", "long long"}, {"uint64_t", "unsigned long long"}, {"size_t", "unsigned int"}, {"auto", "auto"}, {"gpio_num_t", "int"}};
+const std::set<std::string, std::less<>> kTypeWords{"int", "char", "short", "long", "unsigned", "signed"};
+const std::set<std::string, std::less<>> kIgnored{"IRAM_ATTR", "ICACHE_RAM_ATTR", "ARDUINO_ISR_ATTR", "RTC_DATA_ATTR", "PROGMEM", "inline", "register", "extern", "volatile", "DRAM_ATTR"};
+const std::set<std::string, std::less<>> kKeywords{"if", "else", "while", "do", "for", "switch", "case", "default", "break", "continue", "return", "goto", "struct", "class", "enum", "union", "typedef", "using",
+                                                  "namespace", "template", "new", "delete", "operator", "const", "constexpr", "static", "sizeof", "true", "false", "this", "public", "private", "try", "catch", "throw", "virtual", "asm"};
+
+class Parser {
+public:
+  explicit Parser(std::vector<Token> tokens) : t_(std::move(tokens)) {}
+
+  Tree run() {
+    while (now().kind != TKind::End) {
+      if (accept(";")) continue;
+      topLevel();
+    }
+    return std::move(tree_);
+  }
+
+private:
+  struct Deeper { // counts how far things are inside of each other
+    explicit Deeper(Parser &p) : depth(p.depth_) {
+      if (++depth > kMaxNesting) fail(p.now().line, "Too many things inside of each other here.");
+    }
+    ~Deeper() { --depth; }
+    Deeper(const Deeper &) = delete;
+    Deeper &operator=(const Deeper &) = delete;
+    int &depth;
+  };
+
+  const Token &now(std::size_t ahead = 0) const { return t_[std::min(at_ + ahead, t_.size() - 1)]; }
+  bool accept(std::string_view sign) {
+    if (!now().is(sign)) return false;
+    ++at_;
+    return true;
+  }
+  bool acceptName(std::string_view name) {
+    if (!now().isName(name)) return false;
+    ++at_;
+    return true;
+  }
+  static std::string shown(const Token &t) {
+    switch (t.kind) {
+    case TKind::End: return "the end of the program";
+    case TKind::Text: return "\"" + t.text.substr(0, 30) + "\"";
+    case TKind::Whole:
+    case TKind::Real: return "this number";
+    case TKind::Character: return "this character";
+    default: return t.text;
+    }
+  }
+  // The line before, if a sign is missing at its end.
+  int lineBefore() const { return at_ > 0 ? t_[at_ - 1].line : now().line; }
+  void expect(std::string_view sign, const std::string &where) {
+    if (accept(sign)) return;
+    if (sign == ";") fail(lineBefore(), "A semicolon ; is missing at the end of " + where + ".");
+    if (sign == "}" && now().kind == TKind::End) fail(now().line, "A closing } is missing: the program ends inside of " + where + ".");
+    fail(sign == ")" || sign == "]" ? lineBefore() : now().line, "A " + std::string(sign) + " is missing in " + where + ", before " + shown(now()) + ".");
+  }
+  std::string newName(const std::string &what) {
+    const Token &t = now();
+    if (t.kind != TKind::Name) fail(t.line, "The name of " + what + " is missing, before " + shown(t) + ".");
+    if (kKeywords.contains(t.text) || kSimpleTypes.contains(t.text) || kTypeWords.contains(t.text)) fail(t.line, t.text + " has a meaning in the language and cannot be the name of " + what + ".");
+    ++at_;
+    return t.text;
+  }
+
+  // --- Types ---
+
+  void skipIgnored() {
+    while (now().kind == TKind::Name && kIgnored.contains(now().text)) ++at_;
+  }
+  bool startsType(std::size_t ahead = 0) const {
+    while (now(ahead).kind == TKind::Name && (kIgnored.contains(now(ahead).text) || now(ahead).text == "const" || now(ahead).text == "constexpr" || now(ahead).text == "static")) ++ahead;
+    if (now(ahead).kind != TKind::Name) return false;
+    const std::string &name = now(ahead).text;
+    if (name == "struct" || name == "enum") return true;
+    return (kSimpleTypes.contains(name) || kTypeWords.contains(name) || types_.contains(name)) && !now(ahead + 1).is("::");
+  }
+
+  // Without * and &, which belong to each variable.
+  TypeName type(bool *isStatic = nullptr) {
+    TypeName result;
+    std::string word, sign;
+    int longs = 0;
+    for (;; ++at_) {
+      if (now().kind != TKind::Name) break;
+      const std::string &name = now().text;
+      if (name == "const" || name == "constexpr") {
+        result.isConst = true;
+      } else if (name == "static") {
+        if (isStatic) *isStatic = true;
+      } else if (kIgnored.contains(name) || ((name == "struct" || name == "enum") && word.empty())) {
+        continue;
+      } else if (name == "unsigned" || name == "signed") {
+        sign = name;
+      } else if (name == "long") {
+        ++longs;
+      } else if (name == "int" || name == "char" || name == "short") {
+        if (word.empty() || word == "int") word = name;
+        else if (name != "int") fail(now().line, "This type is not possible.");
+      } else if (word.empty() && sign.empty() && longs == 0 && (kSimpleTypes.contains(name) || types_.contains(name))) {
+        const auto it = kSimpleTypes.find(name);
+        word = it != kSimpleTypes.end() ? it->second : name;
+        ++at_;
+        while (acceptName("const")) result.isConst = true;
+        result.name = word;
+        return result;
+      } else {
+        break;
+      }
+    }
+    if (word.empty() && sign.empty() && longs == 0) fail(now().line, "A type is missing before " + shown(now()) + ".");
+    if (word == "char") result.name = sign.empty() ? "char" : sign + " char";
+    else if (word == "short") result.name = sign == "unsigned" ? "unsigned short" : "short";
+    else if (longs >= 2) result.name = sign == "unsigned" ? "unsigned long long" : "long long";
+    else if (longs == 1 && now().isName("double")) ++at_, result.name = "double";
+    else result.name = sign == "unsigned" ? "unsigned int" : "int"; // long has 32 bits, too
+    return result;
+  }
+  void pointers(TypeName &type) {
+    while (now().is("*") || now().isName("const")) type.pointers += accept("*") ? 1 : (++at_, 0);
+    if (accept("&")) type.isReference = true;
+    skipIgnored();
+  }
+
+  // --- Declarations ---
+
+  void add(Tree::Item::Kind kind, std::size_t index) { tree_.items.push_back({kind, index}); }
+
+  void topLevel() {
+    const Token &t = now();
+    if (t.isName("typedef") || t.isName("using") || t.isName("template") || t.isName("namespace") || t.isName("union")) fail(t.line, t.text + " is not supported in the simulator yet.");
+    if (t.is("}")) fail(t.line, "There is one } too many, or a { is missing before.");
+    if (t.isName("class")) return structure();
+    if (t.isName("struct") && (now(1).is("{") || now(2).is("{") || now(2).is(":"))) return structure();
+    if (t.isName("enum")) {
+      std::size_t ahead = 1;
+      while (now(ahead).kind == TKind::Name || now(ahead).is(":")) ++ahead;
+      if (now(ahead).is("{")) return enumeration();
+    }
+    if (!startsType()) {
+      if (t.kind == TKind::Name && !kKeywords.contains(t.text) && now(1).kind == TKind::Name) fail(t.line, "The type " + t.text + " is unknown.");
+      if (t.kind == TKind::Name) fail(t.line, t.text + " cannot stand here. Instructions belong inside of a function such as setup() or loop().");
+      fail(t.line, shown(t) + " cannot stand here, outside of a function.");
+    }
+    bool isStatic = false;
+    const TypeName base = type(&isStatic);
+    if (accept(";")) return;
+    TypeName first = base;
+    pointers(first);
+    const int line = now().line;
+    const std::string name = newName("a variable or function");
+    // int x(5); is a variable, int f(int a) and int f() are functions.
+    if (now().is("(") && (now(1).is(")") || startsType(1))) return function(line, std::move(first), name);
+    variables(tree_.variables, base, std::move(first), name, line, isStatic);
+    expect(";", "this variable");
+  }
+
+  void function(int line, TypeName result, const std::string &name) {
+    Function f{line, std::move(result), name, {}, nullptr};
+    expect("(", "this function");
+    if (now().isName("void") && now(1).is(")")) ++at_;
+    while (!now().is(")")) {
+      if (!startsType()) fail(now().line, "A type is missing before " + shown(now()) + ".");
+      Variable p;
+      p.type = type();
+      pointers(p.type);
+      p.line = now().line;
+      if (now().is("(")) fail(p.line, "Functions as parameters are not supported in the simulator yet.");
+      if (now().kind == TKind::Name) p.name = newName("a parameter");
+      if (now().is("[")) { // the same as a pointer
+        sizes(p);
+        if (p.sizes.size() > 1) fail(p.line, "Only one [] is supported for a parameter.");
+        p.sizes.clear();
+        ++p.type.pointers;
+      }
+      if (accept("=")) p.start = assignment();
+      f.parameters.push_back(std::move(p));
+      if (!accept(",")) break;
+    }
+    expect(")", "this function");
+    skipIgnored();
+    if (!accept(";")) {
+      if (!now().is("{")) fail(lineBefore(), "A { is missing after the head of the function " + name + ".");
+      f.body = block("the function " + name);
+    }
+    add(Tree::Item::Kind::Function, tree_.functions.size());
+    tree_.functions.push_back(std::move(f));
+  }
+
+  void sizes(Variable &v) {
+    while (accept("[")) {
+      v.sizes.push_back(now().is("]") ? nullptr : expression());
+      expect("]", "the size of an array");
+    }
+  }
+
+  // The rest after type and name of the first one.
+  void variables(std::vector<Variable> &list, const TypeName &base, TypeName first, std::string name, int line, bool isStatic) {
+    for (TypeName type = std::move(first);;) {
+      Variable v{line, type, std::move(name), {}, nullptr, isStatic};
+      sizes(v);
+      if (accept("=")) v.start = now().is("{") ? list_() : assignment();
+      else if (now().is("{")) v.start = list_();
+      else if (accept("(")) {
+        v.start = make(EKind::Cast, line);
+        v.start->type = v.type;
+        arguments(*v.start);
+        if (v.type.name != "String" && v.start->parts.size() == 1 && v.sizes.empty()) v.start = std::move(v.start->parts[0]);
+      }
+      if (&list == &tree_.variables) add(Tree::Item::Kind::Variable, list.size());
+      list.push_back(std::move(v));
+      if (!accept(",")) return;
+      type = base;
+      pointers(type);
+      line = now().line;
+      name = newName("a variable");
+    }
+  }
+
+  void structure() {
+    const int line = now().line;
+    ++at_;
+    Structure s{line, now().is("{") ? "" : newName("a struct"), {}};
+    if (s.name.empty()) fail(line, "A struct needs a name.");
+    if (now().is(":")) fail(line, "A struct that is made from another one is not supported in the simulator yet.");
+    if (types_.contains(s.name)) fail(line, s.name + " is defined twice.");
+    types_.insert(s.name);
+    expect("{", "this struct");
+    while (!accept("}")) {
+      if (now().kind == TKind::End) expect("}", "the struct " + s.name);
+      if ((now().isName("public") || now().isName("private")) && now(1).is(":")) {
+        at_ += 2;
+        continue;
+      }
+      const std::string later = "Functions inside of a struct or class are not supported in the simulator yet.";
+      if ((now().isName(s.name) && now(1).is("(")) || now().is("~")) fail(now().line, later);
+      if (!startsType()) fail(now().line, "A type is missing before " + shown(now()) + ".");
+      const TypeName base = type();
+      TypeName first = base;
+      pointers(first);
+      const int fieldLine = now().line;
+      const std::string name = newName("a field");
+      if (now().is("(")) fail(fieldLine, later);
+      variables(s.fields, base, std::move(first), name, fieldLine, false);
+      expect(";", "this field");
+    }
+    const std::string name = s.name;
+    add(Tree::Item::Kind::Structure, tree_.structures.size());
+    tree_.structures.push_back(std::move(s));
+    if (now().is(";")) return void(++at_);
+    TypeName base;
+    base.name = name;
+    TypeName first = base;
+    pointers(first);
+    const int variableLine = now().line;
+    if (now().kind != TKind::Name) fail(lineBefore(), "A semicolon ; is missing after the } of the struct " + name + ".");
+    const std::string variable = newName("a variable");
+    variables(tree_.variables, base, std::move(first), variable, variableLine, false);
+    expect(";", "this variable");
+  }
+
+  void enumeration() {
+    Enumeration e{now().line, "", false, {}};
+    ++at_;
+    if (acceptName("class") || acceptName("struct")) e.isClass = true;
+    if (now().kind == TKind::Name) e.name = newName("an enum");
+    if (accept(":")) type();
+    if (!e.name.empty()) types_.insert(e.name);
+    expect("{", "this enum");
+    while (!now().is("}")) {
+      std::string name = newName("a value");
+      ExpressionPtr value = accept("=") ? assignment() : nullptr;
+      e.values.emplace_back(std::move(name), std::move(value));
+      if (!accept(",")) break;
+    }
+    expect("}", "this enum");
+    const std::string name = e.name;
+    add(Tree::Item::Kind::Enumeration, tree_.enumerations.size());
+    tree_.enumerations.push_back(std::move(e));
+    if (accept(";")) return;
+    TypeName base;
+    base.name = name.empty() ? "int" : name;
+    const int line = now().line;
+    if (now().kind != TKind::Name) fail(lineBefore(), "A semicolon ; is missing after the } of the enum.");
+    const std::string variable = newName("a variable");
+    variables(tree_.variables, base, base, variable, line, false);
+    expect(";", "this variable");
+  }
+
+  // --- Statements ---
+
+  static StatementPtr makeStatement(SKind kind, int line) { return std::make_unique<Statement>(Statement{kind, line, nullptr, nullptr, {}, {}}); }
+
+  StatementPtr block(const std::string &where) {
+    const Deeper deeper(*this);
+    auto s = makeStatement(SKind::Block, now().line);
+    expect("{", where);
+    while (!accept("}")) {
+      if (now().kind == TKind::End) expect("}", where);
+      s->inner.push_back(statement());
+    }
+    return s;
+  }
+
+  ExpressionPtr condition(const std::string &name) {
+    expect("(", name);
+    ExpressionPtr value = expression();
+    if (value->kind == EKind::Assign && value->text.empty() && (value->parts[1]->kind == EKind::Whole || value->parts[1]->kind == EKind::Name) && name != "for")
+      fail(value->line, "One = stores a value. To compare, write ==");
+    expect(")", name);
+    return value;
+  }
+  // An empty body is nearly always a mistake.
+  StatementPtr body(const std::string &name) {
+    if (now().is(";") && now().line == lineBefore() && now(1).is("{")) fail(now().line, "The semicolon after " + name + "(...) ends it here. Remove it.");
+    return statement();
+  }
+
+  StatementPtr declaration() {
+    auto s = makeStatement(SKind::Declaration, now().line);
+    bool isStatic = false;
+    const TypeName base = type(&isStatic);
+    TypeName first = base;
+    pointers(first);
+    const int line = now().line;
+    const std::string name = newName("a variable");
+    if (now().is("(") && now(1).is(")") && now(2).is("{")) fail(line, "The function " + name + " is inside of another one. A } is missing before it.");
+    if (now().is("(") && startsType(1)) fail(line, "The function " + name + " is inside of another one. A } is missing before it.");
+    if (now().is("(") && now(1).is(")")) fail(line, "A variable has no () after its name.");
+    variables(s->variables, base, std::move(first), name, line, isStatic);
+    return s;
+  }
+
+  StatementPtr statement() {
+    const Deeper deeper(*this);
+    const Token &t = now();
+    const int line = t.line;
+    if (t.is("{")) return block("a block");
+    if (accept(";")) return makeStatement(SKind::Empty, line);
+    if (t.kind == TKind::Name) {
+      if (acceptName("if")) {
+        auto s = makeStatement(SKind::If, line);
+        s->value = condition("if");
+        s->inner.push_back(body("if"));
+        if (acceptName("else")) s->inner.push_back(statement());
+        return s;
+      }
+      if (t.isName("else")) fail(line, "This else has no if. Is there a semicolon or a } too many before it?");
+      if (acceptName("while")) {
+        auto s = makeStatement(SKind::While, line);
+        s->value = condition("while");
+        s->inner.push_back(body("while"));
+        return s;
+      }
+      if (acceptName("do")) {
+        auto s = makeStatement(SKind::DoWhile, line);
+        s->inner.push_back(statement());
+        if (!acceptName("while")) fail(now().line, "A do needs a while at its end.");
+        s->value = condition("while");
+        expect(";", "this do while");
+        return s;
+      }
+      if (acceptName("for")) return forLoop(line);
+      if (acceptName("switch")) {
+        auto s = makeStatement(SKind::Switch, line);
+        s->value = condition("switch");
+        s->inner.push_back(block("this switch"));
+        return s;
+      }
+      if (acceptName("case") || acceptName("default")) {
+        auto s = makeStatement(t_[at_ - 1].isName("case") ? SKind::Case : SKind::Default, line);
+        if (s->kind == SKind::Case) s->value = choice();
+        expect(":", "this case");
+        return s;
+      }
+      if (acceptName("break") || acceptName("continue")) {
+        auto s = makeStatement(t_[at_ - 1].isName("break") ? SKind::Break : SKind::Continue, line);
+        expect(";", s->kind == SKind::Break ? "break" : "continue");
+        return s;
+      }
+      if (acceptName("return")) {
+        auto s = makeStatement(SKind::Return, line);
+        if (!now().is(";")) s->value = now().is("{") ? list_() : expression();
+        expect(";", "return");
+        return s;
+      }
+      if (t.isName("struct") && now(2).is("{")) fail(line, "A struct inside of a function is not supported in the simulator yet. Put it before setup().");
+      for (const char *word : {"goto", "delete", "try", "throw", "typedef", "using", "class", "asm"})
+        if (t.isName(word)) fail(line, t.text + " is not supported in the simulator yet.");
+      if (startsType() && !(now(1).is("(") || now(1).is("."))) {
+        StatementPtr s = declaration();
+        expect(";", "this variable");
+        return s;
+      }
+      if (now(1).kind == TKind::Name && !kKeywords.contains(t.text)) fail(line, "The type " + t.text + " is unknown, or a sign is missing between " + t.text + " and " + now(1).text + ".");
+    }
+    auto s = makeStatement(SKind::Value, line);
+    s->value = expression();
+    if (s->value->kind == EKind::Binary && s->value->text == "==") fail(line, "Two == compare. To store a value, write one =");
+    expect(";", "this line");
+    return s;
+  }
+
+  StatementPtr forLoop(int line) {
+    auto s = makeStatement(SKind::For, line);
+    expect("(", "for");
+    if (startsType()) {
+      StatementPtr start = declaration();
+      if (accept(":")) {
+        s->kind = SKind::ForEach;
+        s->variables = std::move(start->variables);
+        s->value = expression();
+        expect(")", "for");
+        s->inner.push_back(body("for"));
+        return s;
+      }
+      s->inner.push_back(std::move(start));
+    } else {
+      auto start = makeStatement(now().is(";") ? SKind::Empty : SKind::Value, now().line);
+      if (start->kind == SKind::Value) start->value = expression();
+      s->inner.push_back(std::move(start));
+    }
+    if (now().is(",")) fail(now().line, "The three parts of a for are separated by ; and not by a comma.");
+    expect(";", "the first part of for");
+    if (!now().is(";")) s->value = expression();
+    expect(";", "the second part of for");
+    if (!now().is(")")) s->after = expression();
+    expect(")", "for");
+    s->inner.push_back(body("for"));
+    return s;
+  }
+
+  // --- Expressions ---
+
+  static ExpressionPtr make(EKind kind, int line, std::string text = {}) {
+    auto e = std::make_unique<Expression>();
+    e->kind = kind;
+    e->line = line;
+    e->text = std::move(text);
+    return e;
+  }
+  template <typename... Parts> static ExpressionPtr make(EKind kind, int line, std::string text, Parts... parts) {
+    ExpressionPtr e = make(kind, line, std::move(text));
+    (e->parts.push_back(std::move(parts)), ...);
+    return e;
+  }
+
+  ExpressionPtr expression() {
+    ExpressionPtr e = assignment();
+    while (now().is(",")) {
+      const int line = now().line;
+      ++at_;
+      e = make(EKind::Comma, line, "", std::move(e), assignment());
+    }
+    return e;
+  }
+
+  ExpressionPtr assignment() {
+    const Deeper deeper(*this);
+    ExpressionPtr left = choice();
+    if (now().kind != TKind::Sign) return left;
+    static const std::set<std::string, std::less<>> kSigns{"=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="};
+    if (!kSigns.contains(now().text)) return left;
+    const std::string sign = now().text.substr(0, now().text.size() - 1);
+    const int line = now().line;
+    ++at_;
+    return make(EKind::Assign, line, sign, std::move(left), now().is("{") ? list_() : assignment());
+  }
+
+  ExpressionPtr choice() {
+    ExpressionPtr test = binary(0);
+    if (!now().is("?")) return test;
+    const Deeper deeper(*this);
+    const int line = now().line;
+    ++at_;
+    ExpressionPtr yes = expression();
+    expect(":", "this ? :");
+    return make(EKind::Choice, line, "", std::move(test), std::move(yes), assignment());
+  }
+
+  ExpressionPtr binary(std::size_t level) {
+    static const std::vector<std::set<std::string, std::less<>>> kLevels{{"||"}, {"&&"}, {"|"}, {"^"}, {"&"}, {"==", "!="}, {"<", ">", "<=", ">="}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"}};
+    if (level == kLevels.size()) return unary();
+    ExpressionPtr left = binary(level + 1);
+    int count = 0;
+    while (now().kind == TKind::Sign && kLevels[level].contains(now().text)) {
+      if (++count > kMaxNesting) fail(now().line, "This line is too long.");
+      const std::string sign = now().text;
+      const int line = now().line;
+      ++at_;
+      left = make(EKind::Binary, line, sign, std::move(left), binary(level + 1));
+    }
+    return left;
+  }
+
+  ExpressionPtr unary() {
+    const Deeper deeper(*this);
+    const int line = now().line;
+    for (const char *sign : {"-", "+", "!", "~", "*", "&"})
+      if (accept(sign)) return make(EKind::Unary, line, sign, unary());
+    for (const char *sign : {"++", "--"})
+      if (accept(sign)) return make(EKind::Before, line, sign, unary());
+    if (now().is("(") && startsType(1) && !(now(2).is("(") || now(2).is("."))) {
+      ++at_;
+      ExpressionPtr e = make(EKind::Cast, line);
+      e->type = type();
+      pointers(e->type);
+      expect(")", "this conversion");
+      e->parts.push_back(unary());
+      return e;
+    }
+    if (acceptName("sizeof")) {
+      if (now().is("(") && startsType(1)) {
+        ++at_;
+        ExpressionPtr e = make(EKind::SizeOfType, line);
+        e->type = type();
+        pointers(e->type);
+        expect(")", "sizeof");
+        return e;
+      }
+      return make(EKind::SizeOfValue, line, "", unary());
+    }
+    if (now().isName("new")) fail(line, "new is not supported in the simulator yet. Use an array of a fixed size.");
+    return postfix(primary());
+  }
+
+  void arguments(Expression &e) { // after the (
+    while (!now().is(")")) {
+      e.parts.push_back(assignment());
+      if (!accept(",")) break;
+    }
+    expect(")", "this call");
+    if (e.parts.size() > 40) fail(e.line, "Too many values in one call.");
+  }
+
+  ExpressionPtr postfix(ExpressionPtr e) {
+    for (int count = 0;; ++count) {
+      if (count > kMaxNesting) fail(now().line, "This line is too long.");
+      const int line = now().line;
+      if (accept("(")) {
+        e = make(EKind::Call, line, "", std::move(e));
+        arguments(*e);
+      } else if (accept("[")) {
+        e = make(EKind::Index, line, "", std::move(e), expression());
+        expect("]", "this index");
+      } else if (now().is(".") || now().is("->")) {
+        const bool arrow = now().is("->");
+        ++at_;
+        if (now().kind != TKind::Name) fail(line, "A name is missing after the point.");
+        e = make(EKind::Member, line, now().text, std::move(e));
+        e->arrow = arrow;
+        ++at_;
+      } else if (now().is("++") || now().is("--")) {
+        e = make(EKind::After, line, now().text, std::move(e));
+        ++at_;
+      } else {
+        return e;
+      }
+    }
+  }
+
+  ExpressionPtr primary() {
+    const Token &t = now();
+    const int line = t.line;
+    switch (t.kind) {
+    case TKind::Whole:
+    case TKind::Real: {
+      ++at_;
+      ExpressionPtr e = make(t.kind == TKind::Whole ? EKind::Whole : EKind::Real, line);
+      e->whole = t.whole;
+      e->real = t.real;
+      e->isUnsigned = t.isUnsigned;
+      e->isLong = t.isLong;
+      e->isFloat = t.isFloat;
+      return e;
+    }
+    case TKind::Character: {
+      ++at_;
+      ExpressionPtr e = make(EKind::Character, line);
+      e->whole = t.whole;
+      return e;
+    }
+    case TKind::Text: {
+      ExpressionPtr e = make(EKind::Text, line);
+      while (now().kind == TKind::Text) e->text += t_[at_++].text;
+      return e;
+    }
+    case TKind::Name:
+      if (startsType() && (now(1).is("(") || now(1).is("{") || kTypeWords.contains(t.text))) { // int(x)
+        ExpressionPtr e = make(EKind::Cast, line);
+        e->type = type();
+        if (types_.contains(e->type.name) && now().is("{")) {
+          e->parts.push_back(list_());
+          return e;
+        }
+        expect("(", "this conversion");
+        arguments(*e);
+        return e;
+      }
+      if (kKeywords.contains(t.text) && t.text != "true" && t.text != "false") fail(line, t.text + " cannot stand here.");
+      ++at_;
+      if (now().is("::")) {
+        ++at_;
+        if (now().kind != TKind::Name) fail(line, "A name is missing after ::");
+        return make(EKind::Name, line, t.text + "::" + t_[at_++].text);
+      }
+      return make(EKind::Name, line, t.text);
+    case TKind::Sign:
+      if (accept("(")) {
+        ExpressionPtr e = expression();
+        expect(")", "this calculation");
+        return e;
+      }
+      if (t.text == "[") fail(line, "Functions without a name, with [], are not supported in the simulator yet.");
+      break;
+    case TKind::End: break;
+    }
+    if (t.is(")") || t.is(";") || t.is("}") || t.kind == TKind::End) fail(lineBefore(), "Something is missing before " + shown(t) + ".");
+    fail(line, shown(t) + " cannot stand here.");
+  }
+
+  ExpressionPtr list_() {
+    const Deeper deeper(*this);
+    ExpressionPtr e = make(EKind::List, now().line);
+    expect("{", "this list");
+    while (!now().is("}")) {
+      if (now().is(".")) fail(now().line, "Names inside of a list are not supported in the simulator yet. Write only the values.");
+      e->parts.push_back(now().is("{") ? list_() : assignment());
+      if (!accept(",")) break;
+    }
+    expect("}", "this list");
+    return e;
+  }
+
+  std::vector<Token> t_;
+  std::size_t at_ = 0;
+  int depth_ = 0;
+  std::set<std::string, std::less<>> types_; // structs and enums so far
+  Tree tree_;
+};
+
+} // namespace
+
+Tree parse(std::vector<Token> tokens) { return Parser(std::move(tokens)).run(); }
+
+} // namespace mcu
