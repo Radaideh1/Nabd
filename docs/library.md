@@ -26,6 +26,12 @@ Other names for parts we have: Logic Switch is our switch, +V is the constant 1
 or a voltage source, Ground is the constant 0 or our analog ground, Lamp is the LED, "Buffer 3S Quad" is the 74125, the flip-flops
 with set and reset (SR, SRN, RN) are ours with S and R, or the 7474, 7476 and 74107.
 
+Digital and analog parts can be wired together (docs/decisions.md, entry 53).
+
+## IoT
+
+The parts for sensors, boards, displays and networks and their order are in [iot.md](iot.md).
+
 ## Digital parts still missing
 
 | Part | Why |

@@ -60,6 +60,15 @@ Transistors, with 1 kHz at the input:
 | 10 amplifiers side by side | 74 us | 130 |
 | 10 CMOS inverters in a row, square wave | 44 us | 150 |
 
+Both engines in one circuit (`mixed_bench`): digital outputs that drive an LED each and all
+change at the same moment. Every change sets up the analog circuit anew.
+
+| Outputs | One change of all |
+|---|---|
+| 1 | 13 us |
+| 10 | 91 us |
+| 30 | 290 us |
+
 With automatic speed the window needs a few hundred steps per second, so there is much
 room. A circuit that is too large for the chosen speed runs slower and does not block.
 The matrix is a full one. If large circuits are too slow, a sparse one is the first thing

@@ -1,0 +1,74 @@
+# IoT: what is planned, in which order
+
+Decided on 2026-12-28. The source for the list of parts is the reference that the project owner
+collected (platforms, sensors, actuators, power, displays, communication, labs). This file says
+in which step each group comes. A part is only marked as done when it works in the window
+and has a test.
+
+## Steps
+
+| # | Adds | Done when |
+|---|------|-----------|
+| I1 | Digital and analog parts in one circuit | **Done.** A gate drives an LED through a resistor and a transistor |
+| I2 | Sensors and outputs that need no program | A light sensor with a comparator switches a lamp through a relay |
+| I3 | The first board with a program: pins, analog inputs, PWM, time, serial monitor | "Blink", "button" and "read a potentiometer" run on an Arduino UNO |
+| I4 | More boards, and circuits with 3.3 V | The same program runs on an ESP32; 5 V at one of its pins gives a warning |
+| I5 | Buses (UART, I²C, SPI, 1-Wire) and the sensors on them | A weather station prints temperature, humidity and pressure |
+| I6 | Displays, clocks and memory | The weather station shows its values on an OLED and stores them |
+| I7 | Movement: motors, drivers, distance and motion sensors | A program steers a servo by the distance that is measured |
+| I8 | Network inside the simulator: Wi-Fi, HTTP, MQTT, dashboard | Two boards exchange values through an MQTT broker, and a dashboard shows them |
+| I9 | LoRa, BLE, RFID, GNSS, RS-485 with Modbus, CAN | A sensor node reaches a gateway through LoRa |
+| I10 | Power: batteries, chargers, sleep, power budget | The simulator tells how long a node runs on its battery |
+
+Each step ends like the milestones: tested, described, committed, tried by the user.
+
+## Parts of each step
+
+**I2, without a program.** Photo resistor, photo diode, photo transistor; NTC and PTC
+thermistor, LM35, TMP36; soil moisture, rain and water level; gas sensors of the MQ family;
+force and flex sensor; microphone and sound level; reed switch, Hall sensor, tilt and vibration
+switch, touch sensor, PIR motion sensor; push button, changeover switch. Lamp, buzzer (active
+and passive), DC motor, fan, pump, solenoid, relay, fuse, RGB LED. Op-amp (LM358), comparator (LM393),
+opto isolator (PC817), Darlington driver (ULN2003); regulators 7805, 7812, LM317, AMS1117.
+
+**I3 and I4, boards.** Arduino UNO, NANO, MEGA 2560; ESP32 DevKit, ESP32-S3, ESP32-C3, ESP8266;
+Raspberry Pi Pico and Pico W; STM32 Nucleo, Blue Pill, Black Pill. Level shifters (BSS138, TXS0108E).
+
+**I5, buses and sensors.** DHT11, DHT22, DS18B20, SHT31, AHT20, BME280, BMP280, BME680; BH1750, VEML7700,
+TSL2561, TCS34725, APDS-9960; SGP30, CCS811, SCD41, MH-Z19, PMS5003; ADS1115, MCP3008, MCP4725; PCF8574, MCP23017, TCA9548A;
+INA219, INA226, ACS712; MPR121; thermocouple with MAX6675. A view that decodes what is on a bus.
+
+**I6, displays, clocks and memory.** LCD 16×2 and 20×4 (parallel and I²C), SSD1306 and SH1106, small colour TFT,
+TM1637, MAX7219 with a matrix, WS2812B; DS1307, DS3231; AT24C32, W25Q flash, SD card.
+
+**I7, movement.** Servo (SG90, MG996R), 28BYJ-48 and NEMA 17 stepper, brushless motor with controller; L293D, L298N,
+TB6612, DRV8833, A4988, DRV8825, PCA9685; HC-SR04, VL53L0X, Sharp infrared; MPU-6050, ADXL345, BNO055, HMC5883L;
+load cell with HX711, encoder, flow sensor, anemometer, rain gauge.
+
+**I8 and I9, network.** Wi-Fi with access points and failures, HTTP, MQTT with topics, retained messages and
+quality of service, dashboard; LoRa (SX1276, SX1262), BLE, RFID (MFRC522), GNSS (NEO-6M) with a position
+to choose, RS-485 with Modbus, CAN (MCP2515), Ethernet (W5500).
+
+**I10, power.** Li-ion and other batteries that run empty, TP4056, buck and boost converters, solar cell,
+TVS diode and protection, supervisor, sleep of the boards.
+
+## What stays out
+
+- Real networks, cloud services and accounts. The network of step I8 is inside the program,
+  so that it works in every classroom and without the internet.
+- Radio waves as physics. A range and losses can be chosen.
+- Exact copies of chips. As with the transistors, the parts are teaching models: right in
+  what a program and a meter can see, not in every register.
+- PCB design.
+
+## Open question
+
+How programs run on the boards must be decided before I3:
+
+- **Built-in interpreter for Arduino programs.** Works offline and without installing anything, is the same for all
+  boards, can show each line and variable. It supports a part of C++ and the usual functions
+  and libraries, not every library.
+- **Emulation of the processor.** Runs real firmware exactly, but needs one emulator for each family (AVR, Xtensa, RISC-V, ARM) and
+  a compiler that the student must install.
+
+The first one is recommended. Nothing prevents the emulation of an ATmega328P later.

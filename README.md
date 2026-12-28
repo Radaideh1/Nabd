@@ -2,7 +2,7 @@
 
 A free desktop circuit simulator for students, for Windows and Linux.
 Digital logic came first, and analog circuits are being added step by step;
-microcontrollers and IoT are planned later.
+IoT with microcontrollers comes next (docs/iot.md).
 
 **Status:** early development. Circuits can be drawn, work live, and can be
 saved and opened again.
@@ -38,7 +38,9 @@ To start with a finished circuit, open one under File > Examples.
 - Transistors: point at one to see its voltages and currents (VBE, VCE, IB, IC or VGS, VDS, ID). NPN and
   N-channel have the emitter or source at the bottom, PNP and P-channel on top.
 - "Analog time per second" is the slow motion for fast circuits. Automatic fits the slowest wave.
-- Analog and digital parts can be in one drawing, but not wired together yet.
+- Analog and digital parts can be wired together. A digital output gives 0 V or 5 V behind 50 Ω and
+  stands 40 mA. An input reads 1 above 3 V and 0 below 2 V, and in between it keeps its level.
+  Point at such a wire to see both. Try File > Examples > Digital with analog.
 - Press F2 to name the selected component. The right mouse button opens a menu.
 - Gates with 3, 4, 6 and 8 inputs are at the end of the list.
 

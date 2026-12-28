@@ -528,3 +528,29 @@ rise more than once, so all bits become X and not only the lowest.
   They give the message, never a wrong number.
 - The period of a blinker was compared with a separate calculation outside of the program (0.6 %
   less with the steps of the window, 0.05 % with fine steps).
+
+## 53. Digital and analog parts in one circuit
+
+- Both engines stay as they are and do not know each other. `io::Bridge` lets them take turns. Nets
+  without parts of the other sort stay with their own engine, so a purely digital circuit is as
+  fast as before.
+- A digital output on a shared net is a source of 0 V or 5 V behind 50 ohms, which is
+  between the 74HC series and the pin of a small microcontroller. An output with Z or X does
+  not drive. More than 40 mA are too much, and the part is marked. A digital pull resistor
+  has 10 kohm. An input takes no current.
+- An input reads 1 above 3 V and 0 below 2 V. In between it keeps its level, or is X if it never had
+  one. With a single limit, a slow voltage could give many changes at once. A net that
+  nothing determines is Z.
+- The analog engine goes first, up to the next digital event. If a net passes a level on the
+  way, the step is shortened until it ends right after that moment (at most 1/4096 of the longest
+  step). At first the level was only read at the end of a step: an oscillator was 4.5 % too slow.
+- All of this happens at fixed moments, so the result does not depend on the size of the slices.
+- The analog time per second and the clock speed are still set separately. The digital engine then
+  has more or fewer ticks in a second of the analog one.
+
+## 54. IoT comes next, in ten steps
+
+- The project owner asked for it before the other analog parts. Boards and sensors need both
+  engines in one circuit, so that was the first step. The list of parts is in `docs/iot.md`.
+- The network of the later steps is simulated inside the program. It works without the
+  internet, needs no accounts and always gives the same result.

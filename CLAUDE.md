@@ -18,7 +18,9 @@ Use original icons, symbols artwork and UI. Do not copy assets from CircuitMaker
 
 **Analog circuits** were added to the scope on 2026-12-28, in the five steps of section 6.
 
-**Not in scope now:** PCB design, microcontrollers, IoT, cloud features, accounts. Do not build them. Only avoid design choices that would block phases 2 and 3.
+**IoT and microcontrollers** were added to the scope on 2026-12-28, in the ten steps of section 6 (I1 to I10). Phases 2 and 3 are therefore built together.
+
+**Not in scope:** PCB design, cloud services, accounts, connections to real networks. Do not build them.
 
 ## 2. Tech stack
 
@@ -124,7 +126,7 @@ Feedback loops are legal (latches, ring oscillators). The engine must never hang
 
 Do them in order. Each one ends with a working, tested, committed state.
 
-**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. Analog steps A1 to A4 are done. `docs/library.md` lists what exists and what is missing.
+**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. Analog steps A1 to A5 are done. IoT step I1 is done. `docs/library.md` lists what exists and what is missing.
 
 | # | Goal | Done when |
 |---|------|-----------|
@@ -146,6 +148,25 @@ Do them in order. Each one ends with a working, tested, committed state.
 | A5 | Both engines in one circuit | A digital gate drives an LED through a resistor and a transistor |
 
 Rules for the analog engine: the steps in time must not depend on the size of the slices, compare every test circuit with known equations, check Kirchhoff's laws, use general teaching models and not those of manufacturers. If a circuit cannot be solved, show a message and never a wrong number.
+
+Where both engines meet (`io/bridge.h`): a digital output is 0 V or 5 V behind 50 Ω, a digital input reads 1 above 3 V and 0 below 2 V and keeps its level in between. `core` and `analog` do not know each other.
+
+**IoT** (from 2026-12-28). One step at a time; the user tries each one before the next starts. `docs/iot.md` lists the parts of each step.
+
+| # | Adds | Done when |
+|---|------|-----------|
+| I1 | Both engines in one circuit (the same as A5) | A digital gate drives an LED through a resistor and a transistor |
+| I2 | Sensors and outputs that need no program | A light sensor with a comparator switches a lamp through a relay |
+| I3 | The first board with a program | "Blink", "button" and "read a potentiometer" run on an Arduino UNO |
+| I4 | More boards, circuits with 3.3 V | The same program runs on an ESP32; 5 V at its pins gives a warning |
+| I5 | UART, I²C, SPI, 1-Wire and the sensors on them | A weather station prints its values |
+| I6 | Displays, clocks and memory | The weather station shows and stores its values |
+| I7 | Motors, drivers, distance and motion sensors | A servo follows the measured distance |
+| I8 | Network inside the simulator: Wi-Fi, HTTP, MQTT, dashboard | Two boards exchange values through a broker |
+| I9 | LoRa, BLE, RFID, GNSS, Modbus, CAN | A sensor node reaches a gateway through LoRa |
+| I10 | Batteries, chargers, sleep, power budget | The simulator tells how long a node runs on its battery |
+
+How programs run on the boards must be decided with the user before I3, see `docs/iot.md`.
 
 **After M5 (backlog, one item at a time, only when asked):** buses, truth table generator, K-map, circuit from boolean expression, user-made subcircuits, Arabic UI.
 
