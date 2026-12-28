@@ -16,5 +16,7 @@ std::optional<double> parseValue(std::string_view text, std::string_view unit);
 std::string formatValue(double value, std::string_view unit);
 // "4.500 V": always four digits, for meters.
 std::string formatReading(double value, std::string_view unit);
+// "3160 lx": three digits that count, and never a prefix.
+std::string formatPlain(double value, std::string_view unit);
 
 } // namespace analog

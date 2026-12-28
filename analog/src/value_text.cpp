@@ -94,6 +94,19 @@ std::optional<double> parseValue(std::string_view text, std::string_view unit) {
 }
 
 std::string formatValue(double value, std::string_view unit) { return format(value, unit, 6, true, 0); }
+std::string formatPlain(double value, std::string_view unit) {
+  if (std::abs(value) < 5e-4) value = 0;
+  const int power = value == 0 ? 0 : static_cast<int>(std::floor(std::log10(std::abs(value) * (1 + 1e-12))));
+  const double step = std::pow(10, power - 2);
+  std::array<char, 64> buffer{};
+  const auto end = std::to_chars(buffer.data(), buffer.data() + buffer.size(), std::round(value / step) * step, std::chars_format::fixed, std::max(0, 2 - power)).ptr;
+  std::string text(buffer.data(), end);
+  if (text.find('.') != std::string::npos) {
+    text.erase(text.find_last_not_of('0') + 1);
+    if (text.back() == '.') text.pop_back();
+  }
+  return unit == "°" ? text.append(unit) : text.append(" ").append(unit);
+}
 // Below a tenth of a nanovolt there is only the rounding of the computer.
 std::string formatReading(double value, std::string_view unit) { return format(value, unit, 4, false, 1e-10); }
 

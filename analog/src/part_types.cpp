@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "analog/part_type.h"
+#include "blocks.h"
 
 #include <algorithm>
 #include <cmath>
@@ -58,12 +58,6 @@ void buildSquare(const Part &p, Builder &b) {
 // Like a battery, it drives the current out of pin 0.
 void buildCurrent(const Part &p, Builder &b) { b.current(1, 0, p.values[0]); }
 
-// Typical values for teaching, not those of a certain product. In the other
-// direction every diode breaks through at 1000 V.
-void addDiode(Builder &b, std::uint32_t anode, std::uint32_t cathode, double volts, double emission, double ohms) {
-  b.diode(anode, cathode, {volts, 0.01, emission, ohms});
-  b.diode(cathode, anode, {1000, 1e-3, 2, ohms});
-}
 void buildDiode(const Part &p, Builder &b) { addDiode(b, 0, 1, p.values[0], 1, 0.5); }
 void buildSchottky(const Part &p, Builder &b) { addDiode(b, 0, 1, p.values[0], 1, 0.2); }
 void buildLight(const Part &p, Builder &b) { addDiode(b, 0, 1, p.values[0], 2, 5); }
@@ -80,18 +74,8 @@ void buildBridge(const Part &p, Builder &b) {
 }
 
 
-// Bipolar transistor of Ebers and Moll. Pin 0 is the base, 1 the collector, 2
-// the emitter.
-template <bool Pnp> void buildBipolar(const Part &p, Builder &b) {
-  constexpr double kVolts = 0.7, kAmperes = 0.01, kOhms = 0.2, kBackwardShare = 0.5;
-  const double share = p.values[0] / (p.values[0] + 1);
-  b.junction(0, 2, 1, {kVolts, kAmperes, 1, kOhms}, share, Pnp);
-  // Collector and emitter with changed places. Both halves have the same
-  // current between collector and emitter for the same voltage.
-  const double backward = kAmperes * share / kBackwardShare;
-  b.junction(0, 1, 2, {kVolts + (backward - kAmperes) * kOhms, backward, 1, kOhms}, kBackwardShare, Pnp);
-  for (const std::uint32_t pin : {1u, 2u}) b.diode(Pnp ? 0 : pin, Pnp ? pin : 0, {1000, 1e-3, 2, kOhms}); // breaks through
-}
+// Pin 0 is the base, 1 the collector, 2 the emitter.
+template <bool Pnp> void buildBipolar(const Part &p, Builder &b) { addBipolar(b, 0, 1, 2, p.values[0], Pnp); }
 // Pin 0 is the gate, 1 the drain, 2 the source. The body is at the source, and
 // makes a diode to the drain.
 void buildField(const Part &p, Builder &b) {
@@ -107,8 +91,8 @@ void buildGround(const Part &, Builder &b) { b.ground(0); }
 void buildVoltmeter(const Part &, Builder &) {} // ideal: takes no current
 void buildAmmeter(const Part &, Builder &b) { b.voltage(0, 1, 0); }
 
-std::optional<double> voltage(const PartResult &r) { return r.voltage(); }
-std::optional<double> current(const PartResult &r) { return r.currents.empty() ? std::nullopt : std::optional(r.currents[0]); }
+std::optional<double> voltage(const Part &, const PartResult &r) { return r.voltage(); }
+std::optional<double> current(const Part &, const PartResult &r) { return r.currents.empty() ? std::nullopt : std::optional(r.currents[0]); }
 
 double lightLoad(const Part &p, const PartResult &r) { return r.currents.empty() ? 0 : std::max(0.0, r.currents[0]) / p.values[1]; }
 double zenerLoad(const Part &p, const PartResult &r) { return std::max(0.0, r.power().value_or(0)) / p.values[1]; }
@@ -177,11 +161,24 @@ std::optional<double> PartResult::power() const {
 const PartType &logicOutput() { return kLogicOutput; }
 const PartType &logicPull() { return kLogicPull; }
 
-std::span<const PartType> partTypes() { return kTypes; }
+double chosen(const Part &part) {
+  const Quantity &q = part.type->quantity;
+  return q.powers ? q.low * std::pow(q.high / q.low, part.setting) : q.low + (q.high - q.low) * part.setting;
+}
+
+std::span<const PartType> partTypes() {
+  static const std::vector<PartType> all = [] {
+    std::vector<PartType> types(std::begin(kTypes), std::end(kTypes));
+    for (const auto more : {outputTypes(), sensorTypes(), analogChipTypes()}) types.insert(types.end(), more.begin(), more.end());
+    return types;
+  }();
+  return all;
+}
 
 const PartType *findPartType(std::string_view id) {
-  const auto it = std::find_if(std::begin(kTypes), std::end(kTypes), [id](const PartType &t) { return t.id == id; });
-  return it == std::end(kTypes) ? nullptr : it;
+  const auto types = partTypes();
+  const auto it = std::find_if(types.begin(), types.end(), [id](const PartType &t) { return t.id == id; });
+  return it == types.end() ? nullptr : &*it;
 }
 
 } // namespace analog

@@ -14,7 +14,11 @@ void drawText(QPainter &g, const char *text, QPointF center, int rotation, int s
 
 // One symbol for each of core::chips(), in palette order.
 void addChipSymbols(std::vector<Symbol> &all);
-// One for each of analog::partTypes().
+// One for each of analog::partTypes(), with those below.
 void addAnalogSymbols(std::vector<Symbol> &all);
+void addSwitchSymbols(std::vector<Symbol> &all, const char *category);
+void addAnalogChipSymbols(std::vector<Symbol> &all);
+void addSensorSymbols(std::vector<Symbol> &all);
+void addOutputSymbols(std::vector<Symbol> &all);
 
 } // namespace app

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 
 namespace app {
 namespace {
@@ -280,17 +281,24 @@ template <char Letter> void meterIcon(QPainter &g, const SymbolColors &colors) {
 
 void addAnalogSymbols(std::vector<Symbol> &all) {
   static const char *const parts = QT_TRANSLATE_NOOP("Symbols", "Analog parts");
+  static const char *const switches = QT_TRANSLATE_NOOP("Symbols", "Analog switches");
   static const char *const diodes = QT_TRANSLATE_NOOP("Symbols", "Analog diodes");
   static const char *const transistors = QT_TRANSLATE_NOOP("Symbols", "Analog transistors");
   static const char *const sources = QT_TRANSLATE_NOOP("Symbols", "Analog sources");
   static const char *const meters = QT_TRANSLATE_NOOP("Symbols", "Analog meters");
-  const Symbol list[] = {
+  const auto add = [&all](std::initializer_list<Symbol> list) { all.insert(all.end(), list); };
+  add({
       {"ground", QT_TRANSLATE_NOOP("Symbols", "Ground"), parts, "analog reference zero volts earth gnd", false, groundPins, groundBody, drawGround},
       {"resistor", QT_TRANSLATE_NOOP("Symbols", "Resistor"), parts, "analog ohm resistance r", false, acrossPins, resistorBody, drawResistor},
       {"potentiometer", QT_TRANSLATE_NOOP("Symbols", "Potentiometer"), parts, "analog variable resistor slider pot", false, potentiometerPins, potentiometerBody, drawPotentiometer, nullptr, sliderAt},
       {"capacitor", QT_TRANSLATE_NOOP("Symbols", "Capacitor"), parts, "analog farad condenser c", false, acrossPins, capacitorBody, drawCapacitor},
       {"inductor", QT_TRANSLATE_NOOP("Symbols", "Inductor"), parts, "analog coil henry l", false, acrossPins, inductorBody, drawInductor},
-      {"contact", QT_TRANSLATE_NOOP("Symbols", "Switch in a line"), parts, "analog contact spst open close", false, acrossPins, contactBody, drawContact},
+  });
+  add({
+      {"contact", QT_TRANSLATE_NOOP("Symbols", "Switch in a line"), switches, "analog contact spst open close", false, acrossPins, contactBody, drawContact},
+  });
+  addSwitchSymbols(all, switches);
+  add({
       {"diode", QT_TRANSLATE_NOOP("Symbols", "Diode"), diodes, "analog silicon rectifier d", false, acrossPins, diodeBody, drawDiode},
       {"schottky", QT_TRANSLATE_NOOP("Symbols", "Schottky diode"), diodes, "analog fast rectifier", false, acrossPins, diodeBody, drawSchottky},
       {"zener", QT_TRANSLATE_NOOP("Symbols", "Zener diode"), diodes, "analog voltage regulator reference", false, acrossPins, diodeBody, drawZener},
@@ -300,6 +308,9 @@ void addAnalogSymbols(std::vector<Symbol> &all) {
       {"pnp", QT_TRANSLATE_NOOP("Symbols", "PNP transistor"), transistors, "analog bipolar bjt switch amplifier 2n2907 2n3906 bc557", false, transistorPins<true>, transistorBody, drawBipolar<true>},
       {"nmos", QT_TRANSLATE_NOOP("Symbols", "N-channel MOSFET"), transistors, "analog nmos field effect fet switch 2n7000", false, transistorPins<false>, transistorBody, drawField<false>},
       {"pmos", QT_TRANSLATE_NOOP("Symbols", "P-channel MOSFET"), transistors, "analog pmos field effect fet switch", false, transistorPins<true>, transistorBody, drawField<true>},
+  });
+  addAnalogChipSymbols(all);
+  add({
       {"battery", QT_TRANSLATE_NOOP("Symbols", "Battery"), sources, "analog voltage source cell dc", false, uprightPins, batteryBody, drawBattery},
       {"vsource", QT_TRANSLATE_NOOP("Symbols", "Voltage source"), sources, "analog dc volt supply", false, uprightPins, sourceCircle, drawVoltageSource},
       {"isource", QT_TRANSLATE_NOOP("Symbols", "Current source"), sources, "analog dc ampere supply", false, uprightPins, sourceCircle, drawCurrentSource},
@@ -307,8 +318,9 @@ void addAnalogSymbols(std::vector<Symbol> &all) {
       {"square", QT_TRANSLATE_NOOP("Symbols", "Square wave source"), sources, "analog pulse voltage signal generator", false, uprightPins, sourceCircle, drawSquare},
       {"voltmeter", QT_TRANSLATE_NOOP("Symbols", "Voltmeter"), meters, "analog measure volt multimeter", false, meterPins, meterBody, drawMeter<'V'>, meterIcon<'V'>},
       {"ammeter", QT_TRANSLATE_NOOP("Symbols", "Ammeter"), meters, "analog measure current ampere multimeter", false, meterPins, meterBody, drawMeter<'A'>, meterIcon<'A'>},
-  };
-  all.insert(all.end(), std::begin(list), std::end(list));
+  });
+  addSensorSymbols(all);
+  addOutputSymbols(all);
 }
 
 } // namespace app

@@ -65,6 +65,8 @@ public:
   // How much an LED or another part that can break has to stand; 1 is the most.
   // The average since the last frame, so that fast changes do not flicker.
   double load(io::ItemId component) const;
+  // More about how it looks, see SymbolState.
+  void describe(io::ItemId component, std::string &chosen, bool &moved, double &turn, std::vector<double> &currents) const;
 
   // Why analog parts have no solution or would break, or none if all is well.
   enum class Problem { None, MissingGround, ShortCircuit, NoCurrentPath, Unsolvable, Overload };
@@ -125,6 +127,8 @@ private:
   void restartLoads();
   void takeLoads(double seconds);
   void showLoads();
+  void turnMotors(double seconds); // on the wall
+  void raiseButtons(bool analog);  // those that were let go
   void takeProbeValues();
   void advanceDigital(double seconds);
   void advanceAnalog(double seconds);
@@ -137,7 +141,7 @@ private:
   void checkStability();
   void setUnstable(std::set<std::uint32_t> nets);
   bool hasType(io::ItemId component, const char *type) const;
-  bool isButton(io::ItemId component) const { return hasType(component, "button") || hasType(component, "pulser"); }
+  bool isButton(io::ItemId component) const { return hasType(component, "button") || hasType(component, "pulser") || hasSetting(component, analog::Setting::Button); }
 
   core::Registry registry_;
   io::Circuit circuit_;
@@ -154,6 +158,8 @@ private:
   std::set<io::ItemId> causes_;
   std::vector<double> loads_, loadSums_; // of each analog part
   double loadTime_ = 0;                  // in the sums
+  std::vector<std::vector<double>> currents_, currentSums_; // the same for the pins, of parts with several lights
+  std::map<io::ItemId, double> turns_;   // degrees, of motors
   std::set<io::ItemId> overloaded_;      // since the last change
   std::map<io::ItemId, core::Logic> positions_; // of switches and buttons, also analog switches
   std::map<io::ItemId, unsigned> numbers_;      // of key pads and sliders

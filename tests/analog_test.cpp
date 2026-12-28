@@ -45,7 +45,7 @@ struct Bench {
     return currents.empty() ? std::numeric_limits<double>::quiet_NaN() : currents.at(pin);
   }
   double reading(std::size_t part) const {
-    return parts.at(part).type->reading(result.parts.at(part)).value_or(std::numeric_limits<double>::quiet_NaN());
+    return parts.at(part).type->reading(parts.at(part), result.parts.at(part)).value_or(std::numeric_limits<double>::quiet_NaN());
   }
   bool onlyFault(Kind kind, std::vector<std::size_t> causes) const { return result.faults == std::vector<Fault>{{kind, std::move(causes)}}; }
 };
@@ -391,6 +391,11 @@ TEST_CASE("part types are complete") {
       CHECK(p.low <= p.standard);
       CHECK(p.standard <= p.high);
     }
+    const Quantity &q = type.quantity;
+    CHECK(q.low < q.high);
+    CHECK((!q.powers || q.low > 0));
+    CHECK(q.start <= 100);
+    CHECK((type.setting == Setting::Slider || q.unit[0] == 0));
   }
   CHECK(findPartType("and") == nullptr);
 }

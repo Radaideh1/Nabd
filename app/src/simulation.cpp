@@ -4,6 +4,8 @@
 #include "analog/value_text.h"
 #include "core/components.h"
 
+#include <QCoreApplication>
+
 #include <algorithm>
 #include <cmath>
 #include <exception>
@@ -38,7 +40,7 @@ Simulation::Problem problemOf(analog::Fault::Kind kind) {
 
 bool isPosition(const std::string &type) {
   const analog::PartType *part = analog::findPartType(type);
-  return type == "switch" || type == "button" || type == "pulser" || (part && part->setting == analog::Setting::Switch);
+  return type == "switch" || type == "button" || type == "pulser" || (part && (part->setting == analog::Setting::Switch || part->setting == analog::Setting::Button));
 }
 bool isNumber(const std::string &type) {
   const analog::PartType *part = analog::findPartType(type);
@@ -211,6 +213,10 @@ void Simulation::restartLoads() {
   overloaded_.clear();
   loads_.assign(analog_.parts().size(), 0);
   loadSums_ = loads_;
+  currents_.assign(loads_.size(), {});
+  for (std::size_t i = 0; i < loads_.size(); ++i)
+    if (analog_.parts()[i].type->manyLights) currents_[i].assign(analog_.parts()[i].type->pins, 0);
+  currentSums_ = currents_;
   loadTime_ = 0;
   takeLoads(1);
   showLoads();
@@ -221,6 +227,31 @@ void Simulation::takeLoads(double seconds) {
   loadTime_ += seconds;
   for (std::size_t i = 0; i < loads_.size(); ++i)
     if (const analog::Part &part = analog_.parts()[i]; part.type->load) loadSums_[i] += seconds * part.type->load(part, analog_.solution().parts[i]);
+  for (std::size_t i = 0; i < loads_.size(); ++i)
+    if (const std::vector<double> &now = analog_.solution().parts[i].currents; !now.empty())
+      for (std::size_t pin = 0; pin < currentSums_[i].size(); ++pin) currentSums_[i][pin] += seconds * now[pin];
+}
+
+void Simulation::turnMotors(double seconds) {
+  constexpr double kFastest = 3; // turns in a second that the eye can follow
+  for (std::size_t i = 0; i < circuit_.analogParts.size(); ++i) {
+    const analog::Part &part = analog_.parts()[i];
+    if (std::string_view(part.type->readingUnit) != "rpm" && std::string_view(part.type->readingUnit) != "L/min") continue;
+    const double speed = part.type->reading(part, analog_.solution().parts[i]).value_or(0);
+    const double full = part.values[1]; // the speed at the rated voltage
+    double &turn = turns_[circuit_.analogItems[i]];
+    turn = std::fmod(turn + 360 * seconds * kFastest * std::clamp(speed / full, -1.0, 1.0), 360);
+  }
+}
+
+void Simulation::describe(io::ItemId component, std::string &chosen, bool &moved, double &turn, std::vector<double> &currents) const {
+  const analog::Part *part = analogPart(component);
+  if (!part) return;
+  const std::size_t index = *circuit_.analogPartOf(component);
+  if (part->type->quantity.unit[0] != 0) chosen = analog::formatPlain(analog::chosen(*part), part->type->quantity.unit);
+  moved = analog_.solution().parts[index].moved;
+  if (const auto it = turns_.find(component); it != turns_.end()) turn = it->second;
+  if (index < currents_.size()) currents = currents_[index];
 }
 
 void Simulation::showLoads() {
@@ -229,6 +260,7 @@ void Simulation::showLoads() {
     loads_[i] = std::exchange(loadSums_[i], 0.0) / loadTime_;
     // Stays marked until something is changed, so that it can be read.
     if (loads_[i] > 1) overloaded_.insert(analogItems_[i]);
+    for (std::size_t pin = 0; pin < currents_[i].size(); ++pin) currents_[i][pin] = std::exchange(currentSums_[i][pin], 0.0) / loadTime_;
   }
   loadTime_ = 0;
 }
@@ -247,6 +279,7 @@ void Simulation::clear() {
   bridge_ = {};
   positions_.clear();
   numbers_.clear();
+  turns_.clear();
   released_.clear();
   fraction_ = 0;
   setUnstable({});
@@ -294,8 +327,9 @@ std::optional<double> Simulation::wireVoltage(io::ItemId wire) const {
 std::string Simulation::reading(io::ItemId component) const {
   const analog::Part *part = analogPart(component);
   if (!part || !part->type->reading) return {};
-  const auto value = part->type->reading(analog_.solution().parts.at(*circuit_.analogPartOf(component)));
-  return value ? analog::formatReading(*value, part->type->readingUnit) : std::string();
+  const auto value = part->type->reading(*part, analog_.solution().parts.at(*circuit_.analogPartOf(component)));
+  const std::string_view unit = part->type->readingUnit;
+  return !value ? std::string() : unit == "V" || unit == "A" ? analog::formatReading(*value, unit) : analog::formatPlain(*value, unit);
 }
 
 QString Simulation::details(io::ItemId component) const {
@@ -314,7 +348,11 @@ QString Simulation::details(io::ItemId component) const {
   if (const auto voltage = result.voltage(); voltage && part->type->measures.empty()) add(*voltage, "V");
   if (part->type->pins == 2 && !result.currents.empty()) add(result.currents[0], "A");
   if (const auto power = result.power()) add(*power, "W");
-  if (part->type->setting == analog::Setting::Slider) list << QString("%1 %").arg(std::lround(part->setting * 100));
+  if (part->type->setting == analog::Setting::Slider) {
+    const analog::Quantity &q = part->type->quantity;
+    list << (q.unit[0] == 0 ? QString("%1 %").arg(std::lround(part->setting * 100))
+                            : QString("%1 = %2").arg(QCoreApplication::translate("Values", q.name), QString::fromStdString(analog::formatPlain(analog::chosen(*part), q.unit))));
+  }
   return list.join(", ");
 }
 
@@ -344,6 +382,7 @@ bool Simulation::hasType(io::ItemId component, const char *type) const {
 
 std::optional<Logic> Simulation::inputPosition(io::ItemId component) const {
   const auto it = positions_.find(component);
+  if (hasSetting(component, analog::Setting::Button)) return it != positions_.end() ? it->second : Logic::Zero;
   if (hasSetting(component, analog::Setting::Switch))
     return it != positions_.end() ? it->second : core::fromBool(circuit_.analogParts[*circuit_.analogPartOf(component)].setting != 0);
   if (!hasType(component, "switch") && !isButton(component)) return std::nullopt;
@@ -442,6 +481,8 @@ void Simulation::step() {
   setRunning(false);
   if (!bridge_.nets().empty()) {
     advanceTogether(kStepSeconds);
+    turnMotors(kStepSeconds);
+    raiseButtons(true);
     emit valuesChanged();
     return;
   }
@@ -450,6 +491,8 @@ void Simulation::step() {
     afterRun();
   }
   advanceAnalog(kStepSeconds);
+  turnMotors(kStepSeconds);
+  raiseButtons(true);
   emit valuesChanged();
 }
 
@@ -462,6 +505,8 @@ void Simulation::advance(double seconds) {
   } else {
     advanceTogether(seconds);
   }
+  turnMotors(seconds);
+  raiseButtons(true);
   emit valuesChanged();
 }
 
@@ -519,9 +564,14 @@ void Simulation::advanceDigital(double seconds) {
   afterRun();
 }
 
+void Simulation::raiseButtons(bool analog) {
+  for (const io::ItemId id : std::set<io::ItemId>(released_))
+    if (circuit_.analogPartOf(id).has_value() == analog) released_.erase(id), setInput(id, Logic::Zero);
+}
+
 void Simulation::afterRun() {
   log_.add(simulator_->takeChanges());
-  for (const io::ItemId id : std::exchange(released_, {})) setInput(id, Logic::Zero);
+  raiseButtons(false);
   checkStability();
 }
 

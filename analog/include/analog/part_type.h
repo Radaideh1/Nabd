@@ -47,6 +47,16 @@ public:
   // rest over the base. The base is the anode (NPN) or the cathode (PNP).
   virtual void junction(std::uint32_t base, std::uint32_t emitter, std::uint32_t collector, const Diode &diode, double share, bool pnp) = 0;
   virtual void channel(std::uint32_t gate, std::uint32_t drain, std::uint32_t source, const Channel &channel) = 0; // no current in the gate
+  // A current from one end to the other that follows the voltage between two more
+  // ends, which take no current: `siemens` amperes for each volt. Its ends must
+  // also be joined by something else, or they are not determined.
+  virtual void transfer(std::uint32_t plus, std::uint32_t minus, std::uint32_t from, std::uint32_t to, double siemens) = 0;
+  // A contact that moves when the voltage between two other ends, in any direction,
+  // reaches `on`, and goes back when it falls to `off`. Below 0 it never goes
+  // back. That voltage must not jump: a capacitor or an inductor has to decide it.
+  virtual void contact(std::uint32_t plus, std::uint32_t minus, double on, double off, std::uint32_t a, std::uint32_t b, double ohms, bool closedAtRest) = 0;
+  // The voltage between these two becomes PartResult::shown.
+  virtual void show(std::uint32_t plus, std::uint32_t minus) = 0;
   virtual void current(std::uint32_t from, std::uint32_t to, double amperes) = 0; // direction inside the part
   virtual void join(std::uint32_t a, std::uint32_t b) = 0;
   virtual void ground(std::uint32_t a) = 0;
@@ -78,6 +88,8 @@ struct PartResult {
   std::vector<std::optional<double>> voltages;
   // Into the part, for each pin. Empty if not known, as for a closed switch.
   std::vector<double> currents;
+  std::optional<double> shown; // see Builder::show()
+  bool moved = false;          // the contacts of the part are not at rest
 
   std::optional<double> voltage() const; // from pin 1 to pin 0
   std::optional<double> power() const;   // positive if the part takes energy
@@ -88,6 +100,16 @@ enum class Setting : std::uint8_t {
   None,
   Switch,  // 1 is closed
   Slider,  // from 0 to 1
+  Button,  // 1 as long as it is held
+};
+
+// What a slider stands for, for example the light on a sensor.
+struct Quantity {
+  const char *name = "";
+  const char *unit = "";
+  double low = 0, high = 100;
+  bool powers = false; // equal steps multiply the value
+  unsigned start = 50; // percent
 };
 
 // Something to tell about a part with more than two pins.
@@ -103,13 +125,21 @@ struct PartType {
   std::span<const Parameter> parameters;
   void (*build)(const Part &, Builder &) = nullptr;
   Setting setting = Setting::None;
-  // For meters: what they show, and its unit.
-  std::optional<double> (*reading)(const PartResult &) = nullptr;
+  // For meters and motors: what they show, and its unit.
+  std::optional<double> (*reading)(const Part &, const PartResult &) = nullptr;
   const char *readingUnit = "";
   // For parts that too much current destroys: 1 is the most they stand.
   double (*load)(const Part &, const PartResult &) = nullptr;
   std::span<const Measure> measures = {};
+  Quantity quantity = {}; // for a slider
+  // Its sources are only inside, to describe how it behaves. Without others it does
+  // nothing, so a missing ground is not worth a message.
+  bool needsSupply = false;
+  bool manyLights = false; // the current of each pin is worth showing
 };
+
+// The value of the quantity where the slider stands.
+double chosen(const Part &part);
 
 std::span<const PartType> partTypes();
 // Not in partTypes(), because nobody draws them: a digital output and a digital

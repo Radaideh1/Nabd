@@ -15,7 +15,7 @@ namespace app {
 
 // Looks of the component types. A type of core::Registry becomes usable in the
 // editor by adding one entry in symbols.cpp, or in chip_symbols.cpp for a chip.
-// Those of analog::partTypes() are in analog_symbols.cpp.
+// Those of analog::partTypes() are in analog_symbols.cpp and device_symbols.cpp.
 
 struct SymbolColors {
   QColor line;
@@ -29,9 +29,13 @@ struct SymbolState {
   QColor lit; // fill of an LED or button that is on
   std::span<const core::Logic> pins; // values, or empty while not simulated
   std::optional<unsigned> number;    // chosen on a key pad or slider
-  std::string reading;               // of a meter, UTF-8
+  std::string reading;               // of a meter or motor, UTF-8
   double load = 0;                   // of an LED: 1 is the most it stands
   std::span<const double> values;    // of the parameters of an analog part
+  std::string chosen = {};           // what the slider of a sensor stands for, UTF-8
+  bool moved = false;                // the contacts of a relay, or a fuse that melted
+  double turn = 0;                   // degrees, of a motor
+  std::span<const double> currents = {}; // into each pin, the average since the last frame
 };
 
 struct PinShape {

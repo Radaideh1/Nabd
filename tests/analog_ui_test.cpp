@@ -278,7 +278,7 @@ TEST_CASE("analog parts have their own groups in the palette", "[analog-ui]") {
   int count = 0;
   for (int i = 0; i < tree->topLevelItemCount(); ++i)
     for (int row = 0; row < tree->topLevelItem(i)->childCount(); ++row) count += !tree->topLevelItem(i)->child(row)->isHidden();
-  CHECK(count == 22);
+  CHECK(count == 61);
   w.trigger("Dark");
   w.open("Wheatstone bridge");
   w.window.scene().select({w.typed("battery")});

@@ -156,7 +156,7 @@ void ComponentItem::paint(QPainter *g, const QStyleOptionGraphicsItem *option, Q
   g->setPen(linePen(colors.line, kLineWidth));
   g->save();
   const std::vector<core::Logic> &levels = values_.pins;
-  SymbolState state{component_.rotation, values_.position, litColor(), levels, values_.number, values_.reading, values_.load, component_.values};
+  SymbolState state{component_.rotation, values_.position, litColor(), levels, values_.number, values_.reading, values_.load, component_.values, values_.chosen, values_.moved, values_.turn, values_.currents};
   if (!state.value && !levels.empty()) state.value = levels[0];
   symbol->draw(*g, component_.params, colors, state);
   g->restore();

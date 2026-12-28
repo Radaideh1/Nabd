@@ -33,6 +33,10 @@ struct ComponentValues {
   std::string reading = {};            // of a meter
   double load = 0;                     // of an LED
   QString details = {};                // for the tool tip
+  std::string chosen = {};             // the rest: see SymbolState
+  bool moved = false;
+  double turn = 0;
+  std::vector<double> currents = {};
   bool faulty = false;                 // it causes the fault that is reported
   bool operator==(const ComponentValues &) const = default;
 };

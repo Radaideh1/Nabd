@@ -40,7 +40,7 @@ private:
 };
 
 struct Element {
-  enum class Kind : std::uint8_t { Resistor, Voltage, Wave, Capacitor, Inductor, Diode, Channel, Current };
+  enum class Kind : std::uint8_t { Resistor, Voltage, Wave, Capacitor, Inductor, Diode, Channel, Transfer, Current };
   static constexpr int kInner = -1;
   static constexpr Node kNoNode = 0xFFFFFFFFu;
   Kind kind;
@@ -56,20 +56,24 @@ struct Element {
   double shareA = 1, shareB = -1, shareC = 0;
   Node c = kNoNode;
   int pinC = kInner;
+  Node d = kNoNode; // of transfers: c and d are the voltage that decides
   std::size_t curve = 0;
   double offset = 0;               // of channels: added to the voltage of the gate
   double point = 0, gatePoint = 0; // the voltages at which the curve was last looked at
   std::size_t column = 0; // of the current in the equations
   bool known = false;     // the current is determined
+  bool inside = false;    // see PartType::needsSupply
   double current = 0;
   double flow = 0; // of curved elements: the current without the leak
 
   bool isSource() const { // that does something
+    if (inside) return false;
     return kind == Kind::Wave ? wave.amplitude != 0 || wave.offset != 0 : (kind == Kind::Voltage || kind == Kind::Current) && value != 0;
   }
   bool fixesVoltage() const { return kind == Kind::Voltage || kind == Kind::Wave; }
   bool stores() const { return kind == Kind::Capacitor || kind == Kind::Inductor; }
-  bool hasColumn() const { return kind != Kind::Resistor && !isCurved() && kind != Kind::Current; }
+  bool hasColumn() const { return kind != Kind::Resistor && !isCurved() && !isFree(); }
+  bool isFree() const { return kind == Kind::Current || kind == Kind::Transfer; } // its current does not depend on its own voltage
   bool isCurved() const { return kind == Kind::Diode || kind == Kind::Channel; }
   bool changes() const { return kind == Kind::Wave || stores(); }
 
@@ -83,11 +87,21 @@ struct Element {
 
 constexpr Node kGround = 0;
 
+struct Contact {
+  Node plus, minus;
+  double on, off;
+  std::size_t part;
+
+  // Where it is with this voltage, if it was at `moved` before.
+  bool movedAt(double volts, bool moved) const { return moved ? std::abs(volts) > off : std::abs(volts) >= on; }
+};
+
 // Turns the parts into elements between nodes. Node 0 is ground, then come the
 // nets, then open pins and inner nodes.
 class Elements : public Builder {
 public:
-  Elements(std::span<const Part> parts, std::uint32_t netCount) : firstExtra(netCount + 1), nodeCount(firstExtra) {
+  // `moved` tells the contacts that are not at rest; all others are.
+  Elements(std::span<const Part> parts, std::uint32_t netCount, const std::vector<std::uint8_t> &moved = {}) : moved_(moved), firstExtra(netCount + 1), nodeCount(firstExtra) {
     for (const Part &part : parts) {
       if (!part.type || part.values.size() != part.type->parameters.size() || part.nets.size() != part.type->pins)
         throw std::invalid_argument("an analog part does not fit its type");
@@ -100,6 +114,8 @@ public:
       }
       current_ = nodes;
       joined.push_back(false);
+      shown.emplace_back();
+      inside_ = part.type->needsSupply;
       part.type->build(part, *this);
     }
   }
@@ -140,6 +156,17 @@ public:
     list.back().curve = channels.size();
     channels.emplace_back(channel);
   }
+  void transfer(std::uint32_t plus, std::uint32_t minus, std::uint32_t from, std::uint32_t to, double siemens) override {
+    add(Element::Kind::Transfer, from, to, siemens);
+    list.back().c = current_[plus];
+    list.back().d = current_[minus];
+  }
+  void contact(std::uint32_t plus, std::uint32_t minus, double on, double off, std::uint32_t a, std::uint32_t b, double ohms, bool closedAtRest) override {
+    const bool moved = contacts.size() < moved_.size() && moved_[contacts.size()];
+    contacts.push_back({current_[plus], current_[minus], on, off, pins.size() - 1});
+    if (moved != closedAtRest) resistor(a, b, ohms);
+  }
+  void show(std::uint32_t plus, std::uint32_t minus) override { shown.back() = {current_[plus], current_[minus]}; }
   void current(std::uint32_t from, std::uint32_t to, double amperes) override {
     // With an open pin the source is not in use yet, which is no fault.
     if (isOpenPin(from) || isOpenPin(to)) return;
@@ -159,6 +186,8 @@ public:
   std::vector<std::pair<Node, Node>> joins;
   std::vector<DiodeCurve> curves;
   std::vector<ChannelCurve> channels;
+  std::vector<Contact> contacts;
+  std::vector<std::optional<std::pair<Node, Node>>> shown; // for each part
   std::size_t stores = 0;
 
 private:
@@ -171,8 +200,11 @@ private:
   void add(Element::Kind kind, std::uint32_t a, std::uint32_t b, double value) {
     const auto pin = [this](std::uint32_t end) { return isPin(end) ? static_cast<int>(end) : Element::kInner; };
     list.push_back({kind, current_[a], current_[b], value, pins.size() - 1, pin(a), pin(b)});
+    list.back().inside = inside_;
   }
   std::vector<Node> current_; // of the part being built
+  bool inside_ = false;
+  const std::vector<std::uint8_t> &moved_;
 };
 
 // The parts of the voltage elements that already lead from one node to the other.
@@ -260,6 +292,7 @@ struct Simulator::State {
   double origin = 0;    // time at 0 units
   std::int64_t units = 0;
   int level = 0;        // of the next step
+  std::vector<std::uint8_t> moved; // for each contact
   bool changes = false;
 
   double time() const { return origin + static_cast<double>(units) * shortest; }
@@ -277,12 +310,16 @@ struct Simulator::State {
   double tryStep(double length, std::size_t system);
   void takeStores(const Area &area, double length);
   std::optional<std::int64_t> nextEdge();
-  bool leaves(const Limit &limit); // in the step just tried
+  std::optional<double> tried(Node n); // the voltage in the step just tried
+  bool leaves(const Limit &limit);     // in that step
+  bool movesContact();                 // likewise
+  bool moveContacts(); // to where they belong now; false if they are there
+  void rebuild();
   void publish();
 };
 
 void Simulator::State::analyse() {
-  Elements &all = elements.emplace(parts, netCount);
+  Elements &all = elements.emplace(parts, netCount, moved);
   const std::size_t nodeCount = all.nodeCount;
   solution = {};
   areas.clear();
@@ -303,9 +340,11 @@ void Simulator::State::analyse() {
     if (e.a == e.b) continue;
     used[e.a] = used[e.b] = true;
     if (e.a != ground && e.b != ground) areaOf.join(e.a, e.b);
-    if (e.c == Element::kNoNode || (e.c = joined.find(e.c)) == ground) continue;
-    used[e.c] = true;
-    areaOf.join(e.c, e.a != ground ? e.a : e.b);
+    for (Node *third : {&e.c, &e.d}) {
+      if (*third == Element::kNoNode || (*third = joined.find(*third)) == ground) continue;
+      used[*third] = true;
+      areaOf.join(*third, e.a != ground ? e.a : e.b);
+    }
   }
 
   std::vector<std::size_t> areaIndex(nodeCount, 0);
@@ -336,7 +375,7 @@ void Simulator::State::analyse() {
     }
     Area &area = areas[areaIndex[areaOf.find(e.a != ground ? e.a : e.b)]];
     area.elements.push_back(&e);
-    area.grounded = area.grounded || e.a == ground || e.b == ground || e.c == ground;
+    area.grounded = area.grounded || e.a == ground || e.b == ground || e.c == ground || e.d == ground;
   }
 
   column.assign(nodeCount, 0);
@@ -350,10 +389,10 @@ void Simulator::State::analyse() {
     std::vector<std::size_t> sources;
     bool capacitorLoop = false;
     for (const Element *e : area.elements) {
-      if (e->kind != Element::Kind::Current) determined.join(e->a, e->b);
+      if (!e->isFree()) determined.join(e->a, e->b);
       if (e->isCurved()) area.curved = true;
       if (e->kind == Element::Kind::Channel) ++area.channels;
-      if (e->kind != Element::Kind::Current && e->kind != Element::Kind::Inductor && !e->isCurved()) solid.join(e->a, e->b);
+      if (!e->isFree() && e->kind != Element::Kind::Inductor && !e->isCurved()) solid.join(e->a, e->b);
       if (e->isSource()) sources.push_back(e->part);
       if ((e->fixesVoltage() || e->kind == Element::Kind::Capacitor) && !withStores.join(e->a, e->b)) capacitorLoop = true;
       if (!e->fixesVoltage()) continue;
@@ -445,6 +484,11 @@ std::vector<double> Simulator::State::matrixOf(const Area &area, double length) 
   };
   for (const Element *e : area.elements) {
     if (e->kind == Element::Kind::Current || e->isCurved()) continue;
+    if (e->kind == Element::Kind::Transfer) {
+      for (const auto &[row, sign] : {std::pair(e->a, 1.0), std::pair(e->b, -1.0)})
+        if (row != ground) add(column[row], e->c, sign * e->value), add(column[row], e->d, -sign * e->value);
+      continue;
+    }
     if (e->kind == Element::Kind::Resistor) {
       for (const auto &[n, other] : {std::pair(e->a, e->b), std::pair(e->b, e->a)})
         if (n != ground) add(column[n], n, 1 / e->value), add(column[n], other, -1 / e->value);
@@ -581,6 +625,10 @@ bool Simulator::State::isStable(Area &area, const std::vector<double> &matrix) {
     const std::size_t size = area.size;
     area.matrix = matrix;
     for (const Element *e : area.elements) {
+      if (e->kind == Element::Kind::Transfer)
+        for (const auto &[row, sign] : {std::pair(e->a, 1.0), std::pair(e->b, -1.0)})
+          for (const auto &[n, side] : {std::pair(e->c, sign), std::pair(e->d, -sign)})
+            if (row != ground && n != ground) area.matrix[column[row] * size + column[n]] -= side * e->value;
       if (!e->isCurved()) continue;
       for (const auto &[n, other] : {std::pair(e->a, e->b), std::pair(e->b, e->a)}) {
         if (n == ground) continue;
@@ -604,6 +652,7 @@ bool Simulator::State::solveArea(Area &area, std::size_t system, double length, 
   for (const Element *e : area.elements) {
     switch (e->kind) {
     case Element::Kind::Resistor:
+    case Element::Kind::Transfer:
     case Element::Kind::Diode:
     case Element::Kind::Channel: break;
     case Element::Kind::Voltage:
@@ -711,12 +760,53 @@ double Simulator::State::tryStep(double length, std::size_t system) {
   return worst;
 }
 
+std::optional<double> Simulator::State::tried(Node n) {
+  n = wires->find(n);
+  for (const Area &area : areas)
+    if (area.solved && area.changes && std::find(area.nodes.begin(), area.nodes.end(), n) != area.nodes.end()) return area.x[column[n]];
+  return voltage[n];
+}
+
 bool Simulator::State::leaves(const Limit &limit) {
-  const Node node = wires->find(limit.net + 1);
-  const auto outside = [&limit](double volts) { return volts < limit.lowest || volts > limit.highest; };
-  if (!voltage[node] || outside(*voltage[node])) return false;
-  const auto area = std::find_if(areas.begin(), areas.end(), [node](const Area &a) { return a.solved && a.changes && std::find(a.nodes.begin(), a.nodes.end(), node) != a.nodes.end(); });
-  return area != areas.end() && outside(area->x[column[node]]);
+  const auto outside = [&limit](std::optional<double> volts) { return volts && (*volts < limit.lowest || *volts > limit.highest); };
+  return voltage[wires->find(limit.net + 1)] && !outside(voltage[wires->find(limit.net + 1)]) && outside(tried(limit.net + 1));
+}
+
+bool Simulator::State::movesContact() {
+  for (std::size_t i = 0; i < elements->contacts.size(); ++i) {
+    const Contact &c = elements->contacts[i];
+    const auto plus = tried(c.plus), minus = tried(c.minus);
+    if (plus && minus && c.movedAt(*plus - *minus, moved[i] != 0) != (moved[i] != 0)) return true;
+  }
+  return false;
+}
+
+bool Simulator::State::moveContacts() {
+  std::vector<std::uint8_t> next = moved;
+  for (std::size_t i = 0; i < next.size(); ++i) {
+    const Contact &c = elements->contacts[i];
+    const auto plus = voltage[wires->find(c.plus)], minus = voltage[wires->find(c.minus)];
+    next[i] = c.movedAt(plus && minus ? *plus - *minus : 0, moved[i] != 0);
+  }
+  if (next == moved) return false;
+  moved = std::move(next);
+  rebuild();
+  return true;
+}
+
+// The same circuit with other values or contacts.
+void Simulator::State::rebuild() {
+  std::vector<std::pair<double, double>> points;
+  if (elements)
+    for (const Element &e : elements->list)
+      if (e.isCurved()) points.emplace_back(e.point, e.gatePoint);
+  analyse();
+  // A circuit of transistors can have two states, and stays in the one it has.
+  auto point = points.begin();
+  for (Element &e : elements->list)
+    if (e.isCurved() && point != points.end()) std::tie(e.point, e.gatePoint) = *point++;
+  chooseUnit();
+  showNow();
 }
 
 void Simulator::State::publish() {
@@ -727,6 +817,7 @@ void Simulator::State::publish() {
     for (Element *e : area.elements) {
       if (e->hasColumn()) e->current = area.x[e->column];
       else if (e->kind == Element::Kind::Resistor) e->current = (*voltage[e->a] - *voltage[e->b]) / e->value;
+      else if (e->kind == Element::Kind::Transfer) e->current = (*voltage[e->c] - *voltage[e->d]) * e->value;
     }
   }
   solution.voltages.resize(netCount);
@@ -738,7 +829,13 @@ void Simulator::State::publish() {
     result.voltages.resize(pins.size());
     for (std::size_t i = 0; i < pins.size(); ++i) result.voltages[i] = known(pins[i]);
     result.currents.assign(elements->joined[p] ? 0 : pins.size(), 0.0);
+    result.shown.reset();
+    result.moved = false;
+    if (const auto &shown = elements->shown[p])
+      if (const auto plus = known(shown->first), minus = known(shown->second); plus && minus) result.shown = *plus - *minus;
   }
+  for (std::size_t i = 0; i < moved.size(); ++i)
+    if (moved[i]) solution.parts[elements->contacts[i].part].moved = true;
   for (const Element &e : elements->list) {
     std::vector<double> &currents = solution.parts[e.part].currents;
     if (!e.known) currents.clear(), elements->joined[e.part] = true;
@@ -762,28 +859,23 @@ bool Simulator::setCircuit(std::vector<Part> parts, std::uint32_t netCount) {
   State &s = *state_;
   const bool same = s.elements && netCount == s.netCount &&
                     std::equal(parts.begin(), parts.end(), s.parts.begin(), s.parts.end(), [](const Part &a, const Part &b) { return a.type == b.type && a.nets == b.nets; });
-  const std::size_t stores = Elements(parts, netCount).stores; // throws before anything is changed
+  const Elements next(parts, netCount); // throws before anything is changed
+  const std::size_t stores = next.stores;
   s.parts = std::move(parts);
   s.netCount = netCount;
   if (!same) {
     s.origin = 0;
     s.units = 0;
     s.stores.assign(stores, 0);
+    s.moved.assign(next.contacts.size(), 0);
   }
   s.newStores.assign(stores, 0);
   s.slope.assign(stores, 0);
   s.firstSlope.assign(stores, 0);
-  std::vector<std::pair<double, double>> points;
-  if (same)
-    for (const Element &e : s.elements->list) points.emplace_back(e.point, e.gatePoint);
-  s.analyse();
-  // A circuit of transistors can have two states, and stays in the one it has.
-  if (points.size() == s.elements->list.size())
-    for (std::size_t i = 0; i < points.size(); ++i) std::tie(s.elements->list[i].point, s.elements->list[i].gatePoint) = points[i];
   s.peak.clear();
   for (const double value : s.stores) s.peak.push_back(std::abs(value));
-  s.chooseUnit();
-  s.showNow();
+  if (!same) s.elements.reset();
+  s.rebuild();
   return !same;
 }
 
@@ -795,6 +887,7 @@ void Simulator::restart() {
   s.units = 0;
   std::fill(s.stores.begin(), s.stores.end(), 0.0);
   std::fill(s.peak.begin(), s.peak.end(), 0.0);
+  std::fill(s.moved.begin(), s.moved.end(), std::uint8_t{0});
   s.analyse(); // also gives an area that failed another chance
   s.chooseUnit();
   s.showNow();
@@ -815,6 +908,7 @@ bool Simulator::stepExactly(double until) { return step(until, true, {}); }
 
 bool Simulator::step(double until, bool exactly, std::span<const Limit> limits) {
   State &s = *state_;
+  if (s.moveContacts()) return true; // the values before it were the last step
   if (!s.changes) {
     if (!(until > s.time())) return false;
     s.origin = until;
@@ -846,7 +940,7 @@ bool Simulator::step(double until, bool exactly, std::span<const Limit> limits) 
       s.level = std::max(0, s.level - (error > 16 ? 3 : error > 4 ? 2 : 1));
       continue;
     }
-    if (s.level > 0 && std::any_of(limits.begin(), limits.end(), [&s](const Limit &limit) { return s.leaves(limit); })) {
+    if (s.level > 0 && (s.movesContact() || std::any_of(limits.begin(), limits.end(), [&s](const Limit &limit) { return s.leaves(limit); }))) {
       --s.level;
       continue;
     }
