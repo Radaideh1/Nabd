@@ -16,6 +16,13 @@ struct Wave {
   double offset = 0, amplitude = 0, frequency = 1;
 };
 
+// Lets a current through in one direction. It carries `amperes` at `volts`.
+struct Diode {
+  double volts, amperes;
+  double emission; // 1 to 2: how slowly the current rises with the voltage
+  double ohms;     // resistance in line, above 0 and with less than `volts` at `amperes`
+};
+
 // Ideal elements that parts are made of. The solver knows only these, so a new
 // part does not change it. An end is a pin of the part or an inner node.
 class Builder {
@@ -27,6 +34,7 @@ public:
   virtual void voltage(std::uint32_t plus, std::uint32_t minus, const Wave &wave) = 0;
   virtual void capacitor(std::uint32_t a, std::uint32_t b, double farads) = 0; // empty at the start
   virtual void inductor(std::uint32_t a, std::uint32_t b, double henries) = 0; // without current at the start
+  virtual void diode(std::uint32_t anode, std::uint32_t cathode, const Diode &diode) = 0;
   virtual void current(std::uint32_t from, std::uint32_t to, double amperes) = 0; // direction inside the part
   virtual void join(std::uint32_t a, std::uint32_t b) = 0;
   virtual void ground(std::uint32_t a) = 0;
@@ -38,6 +46,7 @@ struct Parameter {
   const char *unit;
   double standard, low, high;
   bool important = false; // worth showing on the drawing even with the standard value
+  const char *note = "";  // for the user who chooses the value
 };
 
 // Instance of a part in a circuit.
@@ -78,6 +87,8 @@ struct PartType {
   // For meters: what they show, and its unit.
   std::optional<double> (*reading)(const PartResult &) = nullptr;
   const char *readingUnit = "";
+  // For parts that too much current destroys: 1 is the most they stand.
+  double (*load)(const Part &, const PartResult &) = nullptr;
 };
 
 std::span<const PartType> partTypes();

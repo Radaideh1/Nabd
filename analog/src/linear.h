@@ -12,7 +12,7 @@ class LinearSystem {
 public:
   // `matrix` has size * size numbers, row by row. False if there is no single
   // solution.
-  bool factor(std::vector<double> matrix, std::size_t size);
+  bool factor(const std::vector<double> &matrix, std::size_t size);
   // False if the result does not satisfy the equations.
   bool solve(const std::vector<double> &b, std::vector<double> &x);
 

@@ -7,10 +7,10 @@
 
 namespace analog {
 
-bool LinearSystem::factor(std::vector<double> matrix, std::size_t size) {
+bool LinearSystem::factor(const std::vector<double> &matrix, std::size_t size) {
   size_ = size;
-  matrix_ = std::move(matrix);
-  factors_ = matrix_;
+  matrix_ = matrix;
+  factors_ = matrix;
   scale_.assign(size, 0);
   row_.resize(size);
   std::iota(row_.begin(), row_.end(), std::size_t{0});

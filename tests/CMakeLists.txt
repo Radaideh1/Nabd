@@ -8,6 +8,7 @@ list(APPEND CMAKE_MODULE_PATH "${Catch2_SOURCE_DIR}/extras")
 include(Catch)
 
 add_executable(unit_tests
+  analog_diode_test.cpp
   analog_test.cpp
   analog_time_test.cpp
   api_test.cpp

@@ -43,6 +43,17 @@ std::vector<Part> filters(std::uint32_t stages) {
   return parts;
 }
 
+// Bridge rectifiers side by side at one source, so that they are one area.
+std::vector<Part> rectifiers(std::uint32_t count) {
+  std::vector<Part> parts{{findPartType("ground"), {}, 0, {0}}, {findPartType("sine"), {10, 1000, 0}, 0, {1, 2}}};
+  for (std::uint32_t n = 3; n < 3 + count; ++n) {
+    parts.push_back({findPartType("bridge"), {0.7}, 0, {1, 2, n, 0}});
+    parts.push_back({findPartType("capacitor"), {1e-5}, 0, {n, 0}});
+    parts.push_back({findPartType("resistor"), {1000}, 0, {n, 0}});
+  }
+  return parts;
+}
+
 } // namespace
 
 int main() {
@@ -78,5 +89,7 @@ int main() {
   follow("1 low-pass filter", filters(1), 3);
   follow("10 low-pass filters", filters(10), 12);
   follow("50 low-pass filters", filters(50), 52);
+  follow("1 bridge rectifier", rectifiers(1), 4);
+  follow("10 bridge rectifiers", rectifiers(10), 13);
   return solved ? EXIT_SUCCESS : EXIT_FAILURE;
 }
