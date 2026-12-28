@@ -16,7 +16,7 @@ Simulator::Simulator(Netlist netlist)
       netMarked_(netlist_.netCount_), componentMarked_(netlist_.components_.size()),
       requested_(netlist_.maxOutputs_), watched_(netlist_.netCount_) {
   external_.reserve(netlist_.params_.size());
-  for (const Params &p : netlist_.params_) external_.push_back(p.initial);
+  for (const Params &p : netlist_.params_) external_.push_back(p.data.empty() ? static_cast<std::uint32_t>(p.initial) : p.data[0]);
   markedNets_.reserve(netlist_.netCount_);
   markedComponents_.reserve(netlist_.components_.size());
   reset();
@@ -39,7 +39,9 @@ void Simulator::reset() {
   for (std::uint32_t c = 0; c < netlist_.components_.size(); ++c) markComponent(c);
 }
 
-void Simulator::setInput(ComponentId component, Logic value) {
+void Simulator::setInput(ComponentId component, Logic value) { setNumber(component, static_cast<std::uint32_t>(value)); }
+
+void Simulator::setNumber(ComponentId component, std::uint32_t value) {
   const auto c = static_cast<std::uint32_t>(component);
   if (c >= netlist_.components_.size() || !netlist_.components_[c].acceptsInput)
     throw std::invalid_argument("setInput: the component has no external input");
@@ -145,6 +147,7 @@ std::uint64_t Simulator::step() noexcept {
     Logic value = Logic::Z;
     for (std::uint32_t i = netlist_.driverStart_[net]; i < netlist_.driverStart_[net + 1]; ++i)
       value = resolve(value, outputs_[netlist_.drivers_[i]]);
+    if (value == Logic::Z) value = netlist_.pulls_[net];
     if (value == nets_[net]) continue;
     nets_[net] = value;
     netChangedAt_[net] = totalEvents_;

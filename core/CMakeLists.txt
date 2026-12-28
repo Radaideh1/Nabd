@@ -3,7 +3,13 @@ add_library(core STATIC
   src/basic_components.cpp
   src/block_components.cpp
   src/chips.cpp
+  src/chips/arithmetic.cpp
+  src/chips/counters.cpp
+  src/chips/gates.cpp
+  src/chips/registers.cpp
+  src/chips/selectors.cpp
   src/event_queue.cpp
+  src/instrument_components.cpp
   src/netlist.cpp
   src/registry.cpp
   src/sequential_components.cpp

@@ -41,7 +41,7 @@ Circuit findCircuit(const Document &doc, const core::Registry &registry);
 core::Netlist buildNetlist(const Circuit &circuit, const core::Registry &registry);
 
 // True when an output that always drives shares a net with another output. The
-// net then gets X as soon as they differ. Only tri-state outputs may share.
+// net then gets X as soon as they differ. Only outputs that can be Z may share.
 bool hasJoinedOutputs(const Circuit &circuit, const core::Registry &registry);
 
 } // namespace io

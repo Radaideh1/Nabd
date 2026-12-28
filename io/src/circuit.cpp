@@ -41,8 +41,7 @@ std::optional<std::uint32_t> Circuit::partOf(ItemId item) const {
 Circuit findCircuit(const Document &doc, const core::Registry &registry) {
   std::map<ItemId, std::uint32_t> pinCounts;
   for (const auto &[id, component] : doc.components) {
-    const core::PinLayout layout = registry.get(component.type).pins(component.params);
-    pinCounts[id] = layout.inputs + layout.outputs;
+    pinCounts[id] = registry.get(component.type).pins(component.params).pins();
   }
 
   Groups groups;
@@ -93,9 +92,13 @@ bool hasJoinedOutputs(const Circuit &circuit, const core::Registry &registry) {
   enum class Driver : std::uint8_t { None, Tristate, Always };
   std::vector<Driver> driverOf(circuit.netCount, Driver::None);
   for (const Circuit::Part &part : circuit.parts) {
-    const Driver driver = part.type == "tristate" ? Driver::Tristate : Driver::Always;
-    const std::size_t inputs = registry.get(part.type).pins(part.params).inputs;
+    // Pins for both directions are left out: they can always be Z.
+    const core::ComponentType &type = registry.get(part.type);
+    if (type.pull != core::Logic::Z) continue; // a resistor gives way to every output
+    const std::size_t inputs = type.pins(part.params).inputs;
     for (std::size_t pin = inputs; pin < part.nets.size(); ++pin) {
+      const bool shares = type.sharesNet && type.sharesNet(static_cast<std::uint32_t>(pin - inputs));
+      const Driver driver = shares ? Driver::Tristate : Driver::Always;
       if (part.nets[pin] == Circuit::kOpen) continue;
       Driver &other = driverOf.at(part.nets[pin]);
       if (other != Driver::None && (other == Driver::Always || driver == Driver::Always)) return true;

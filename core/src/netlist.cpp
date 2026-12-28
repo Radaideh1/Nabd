@@ -7,7 +7,10 @@
 
 namespace core {
 
-NetId NetlistBuilder::addNet() { return NetId{list_.netCount_++}; }
+NetId NetlistBuilder::addNet() {
+  list_.pulls_.push_back(Logic::Z);
+  return NetId{list_.netCount_++};
+}
 
 ComponentId NetlistBuilder::addComponent(const ComponentType &type, const Params &params,
                                          std::span<const NetId> pins) {
@@ -22,7 +25,7 @@ ComponentId NetlistBuilder::addComponent(const ComponentType &type, const Params
     if (const std::string_view error = type.check(p); !error.empty()) fail(error);
 
   const PinLayout layout = type.pins(p);
-  if (pins.size() != std::size_t{layout.inputs} + layout.outputs) fail("wrong number of pins");
+  if (pins.size() != layout.pins()) fail("wrong number of pins");
   for (const NetId net : pins)
     if (net != kNoNet && static_cast<std::uint32_t>(net) >= list_.netCount_) fail("unknown net");
 
@@ -45,6 +48,12 @@ ComponentId NetlistBuilder::addComponent(const ComponentType &type, const Params
     const auto net = static_cast<std::uint32_t>(pins[i] == kNoNet ? addNet() : pins[i]);
     list_.pinNets_.push_back(net);
     if (i >= layout.inputs) list_.outputNets_.push_back(net);
+    if (i >= layout.inputs && type.pull != Logic::Z) list_.pulls_[net] = resolve(list_.pulls_[net], type.pull);
+  }
+  for (std::uint32_t i = 0; i < layout.both; ++i) {
+    const std::uint32_t net = list_.pinNets_[list_.components_.back().firstPin + i];
+    list_.pinNets_.push_back(net);
+    list_.outputNets_.push_back(net);
   }
   return ComponentId{id};
 }

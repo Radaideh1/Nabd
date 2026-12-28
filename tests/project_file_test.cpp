@@ -22,6 +22,7 @@ Document example() {
   doc.wires[8] = {WireEnd::ofPin(2, 0), WireEnd::ofJunction(7), {{1, 1}, {-3, 1}}};
   doc.wires[10] = {WireEnd::ofJunction(7), WireEnd::ofPin(3, 6), {}};
   doc.wires[11] = {WireEnd::ofPin(5, 0), WireEnd::ofJunction(7), {}};
+  doc.components[12] = {.type = "rom", .position = {30, 0}, .rotation = 0, .params = {.data = {0, 255, 18}}};
   doc.components[2].label = "مدخل \"A\" \\ é";
   doc.nextId = 40;
   return doc;
@@ -102,6 +103,9 @@ TEST_CASE("invalid files are refused with a reason") {
   CHECK_THAT(after("\"rotation\": 0", "\"label\": 5, \"rotation\": 0"), ContainsSubstring("not a text"));
   CHECK_THAT(after("\"rotation\": 0", "\"label\": \"a\\nb\", \"rotation\": 0"), ContainsSubstring("unusable characters"));
   CHECK_THAT(after("\"rotation\": 0", "\"label\": \"" + std::string(401, 'x') + "\", \"rotation\": 0"), ContainsSubstring("too long"));
+  CHECK_THAT(after("18\n", "256\n"), ContainsSubstring("out of range"));
+  CHECK_THAT(after("\"data\": [", "\"data\": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,"), ContainsSubstring("32 bytes"));
+  CHECK_THAT(after("\"rotation\": 0", "\"data\": 5, \"rotation\": 0"), ContainsSubstring("not a list"));
   // The message says which entry is wrong.
   CHECK_THAT(after("\"type\": \"nand\"", "\"type\": \"magic\""), ContainsSubstring("Component 2"));
 }

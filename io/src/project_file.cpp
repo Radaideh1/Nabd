@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "io/project_file.h"
 
+#include "core/instrument_components.h"
 #include "io/circuit.h"
 
 #include <nlohmann/json.hpp>
@@ -94,6 +95,11 @@ Component componentFrom(const Json &value, const core::Registry &registry, const
   const auto name = std::find(std::begin(kValueNames), std::end(kValueNames), initial);
   if (name == std::end(kValueNames)) fail(where, "unknown value \"" + initial + "\"");
   c.params.initial = static_cast<core::Logic>(name - std::begin(kValueNames));
+  if (value.contains("data")) {
+    const Json &data = arrayField(value, "data", where);
+    if (data.size() > core::kMaxData) fail(where, "\"data\" is too long");
+    for (const Json &byte : data) c.params.data.push_back(static_cast<std::uint8_t>(integer(byte, 0, 255, where + ", \"data\"")));
+  }
   if (value.contains("label")) {
     c.label = textField(value, "label", where);
     const bool control = std::any_of(c.label.begin(), c.label.end(), [](char ch) { return static_cast<unsigned char>(ch) < 0x20; });
@@ -161,6 +167,7 @@ std::string toJson(const Document &doc) {
                           {"delay", c.params.delay},
                           {"halfPeriod", c.params.halfPeriod},
                           {"initial", kValueNames[static_cast<int>(c.params.initial)]}});
+    if (!c.params.data.empty()) components.back()["data"] = c.params.data;
     if (!c.label.empty()) components.back()["label"] = c.label;
   }
   Json &junctions = root["junctions"] = Json::array();

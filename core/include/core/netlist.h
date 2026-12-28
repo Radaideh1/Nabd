@@ -49,13 +49,14 @@ private:
   // For net n: entries [start[n], start[n + 1]) of the matching list.
   std::vector<std::uint32_t> driverStart_, drivers_; // outputs driving the net
   std::vector<std::uint32_t> readerStart_, readers_; // components reading it
+  std::vector<Logic> pulls_; // value of each net while nothing drives it
 };
 
 class NetlistBuilder {
 public:
   NetId addNet();
 
-  // `pins` holds one net per pin, inputs first. Throws std::invalid_argument
+  // `pins` holds one net per pin, see PinLayout. Throws std::invalid_argument
   // for unusable params, a wrong number of pins or an unknown net.
   ComponentId addComponent(const ComponentType &type, const Params &params,
                            std::span<const NetId> pins);

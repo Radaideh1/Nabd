@@ -1,87 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "circuit.h"
+#include "board.h"
 
 #include <bit>
-#include <map>
 #include <random>
-#include <set>
 
 using namespace test;
 
-namespace {
-
-const Chip &chipOf(std::string_view id) {
-  for (const Chip &chip : chips())
-    if (chip.id == id) return chip;
-  throw std::invalid_argument("no such chip");
-}
-
-bool isPlus(std::string_view name) { return name == "VCC" || name == "VDD"; }
-bool isGround(std::string_view name) { return name == "GND" || name == "VSS"; }
-
-// A chip on a test board: a switch on every input that is not left open.
-struct Board {
-  const Chip &chip;
-  Circuit c;
-  std::map<int, Circuit::Input> in;
-  std::map<int, NetId> out;
-  Simulator sim;
-
-  explicit Board(std::string_view id, const std::set<int> &open = {}) : chip(chipOf(id)), sim(build(open)) {
-    for (const auto &[number, input] : in)
-      if (isPlus(chip.pins[static_cast<std::size_t>(number) - 1].name)) sim.setInput(input.id, L1);
-    settle(sim);
-  }
-
-  Simulator build(const std::set<int> &open) {
-    std::vector<NetId> nets(chip.pins.size());
-    for (int number = 1; number <= static_cast<int>(chip.pins.size()); ++number) {
-      const ChipPin &pin = chip.pins[static_cast<std::size_t>(number) - 1];
-      NetId net = kNoNet;
-      if (pin.output) net = out[number] = c.net();
-      else if (!open.contains(number)) net = in.emplace(number, c.input()).first->second.net;
-      nets[pin.index] = net;
-    }
-    c.add(chip.id, nets);
-    return c.simulator();
-  }
-  // Changes the pins at the same time.
-  void set(const std::map<int, Logic> &values) {
-    for (const auto &[number, v] : values) sim.setInput(in.at(number).id, v);
-    settle(sim);
-  }
-  // Pins as a number, the first one is the lowest bit.
-  void number(const std::vector<int> &pins, unsigned value) {
-    std::map<int, Logic> values;
-    for (std::size_t i = 0; i < pins.size(); ++i) values[pins[i]] = fromBool((value >> i & 1) != 0);
-    set(values);
-  }
-  std::string read(const std::vector<int> &pins) {
-    std::string text;
-    for (const int p : pins) text += "01ZX"[static_cast<int>(sim.net(out.at(p)))];
-    return text;
-  }
-  void pulse(int clock, Logic active = L1) {
-    set({{clock, active}});
-    set({{clock, invert(active)}});
-  }
-};
-
-std::string bits(unsigned number, int count) {
-  std::string text;
-  for (int i = 0; i < count; ++i) text += (number >> i & 1) != 0 ? '1' : '0';
-  return text;
-}
-
-} // namespace
-
 TEST_CASE("every chip has a complete package") {
-  CHECK(chips().size() == 60);
+  CHECK(chips().size() == 184);
   for (const Chip &chip : chips()) {
     CAPTURE(chip.id);
     const PinLayout layout = registry().get(chip.id).pins({});
-    CHECK((chip.pins.size() == 14 || chip.pins.size() == 16 || chip.pins.size() == 20));
-    REQUIRE(layout.inputs + layout.outputs == chip.pins.size());
+    CHECK((chip.pins.size() == 14 || chip.pins.size() == 16 || chip.pins.size() == 20 || chip.pins.size() == 24));
+    REQUIRE(layout.pins() == chip.pins.size());
     std::set<std::uint32_t> indices;
     std::set<std::string> names;
     std::size_t unused = 0, plus = 0, ground = 0;
@@ -105,6 +36,7 @@ TEST_CASE("gates in chips") {
     const char *id;
     std::vector<int> in, out; // the inputs of the first gate first
     bool (*result)(int ones, int count);
+    char high = '1'; // Z for an open collector
   };
   const auto nandGate = [](int ones, int count) { return ones < count; };
   const auto andGate = [](int ones, int count) { return ones == count; };
@@ -115,6 +47,9 @@ TEST_CASE("gates in chips") {
   const std::vector<int> quad{1, 2, 4, 5, 9, 10, 12, 13}, quadOut{3, 6, 8, 11};
   const std::vector<int> triple{1, 2, 13, 3, 4, 5, 9, 10, 11}, tripleOut{12, 6, 8};
   const std::vector<int> cmos{1, 2, 5, 6, 8, 9, 12, 13}, cmosOut{3, 4, 10, 11};
+  const std::vector<int> nor{2, 3, 5, 6, 8, 9, 11, 12}, norOut{1, 4, 10, 13};
+  const std::vector<int> three{1, 2, 8, 3, 4, 5, 11, 12, 13}, threeOut{9, 6, 10};
+  const std::vector<int> four{2, 3, 4, 5, 9, 10, 11, 12}, fourOut{1, 13};
   const std::vector<int> hex{1, 3, 5, 9, 11, 13}, hexOut{2, 4, 6, 8, 10, 12};
   const Case cases[] = {
       {"7400", quad, quadOut, nandGate}, {"7408", quad, quadOut, andGate}, {"7432", quad, quadOut, orGate}, {"7486", quad, quadOut, xorGate},
@@ -124,6 +59,22 @@ TEST_CASE("gates in chips") {
       {"4001", cmos, cmosOut, norGate}, {"4011", cmos, cmosOut, nandGate}, {"4070", cmos, cmosOut, xorGate},
       {"4071", cmos, cmosOut, orGate}, {"4077", cmos, cmosOut, xnorGate}, {"4081", cmos, cmosOut, andGate},
       {"7404", hex, hexOut, nandGate}, {"4069", hex, hexOut, nandGate},
+      {"7401", nor, norOut, nandGate, 'Z'}, {"7433", nor, norOut, norGate, 'Z'}, {"7428", nor, norOut, norGate},
+      {"7403", quad, quadOut, nandGate, 'Z'}, {"7426", quad, quadOut, nandGate, 'Z'}, {"7438", quad, quadOut, nandGate, 'Z'},
+      {"7409", quad, quadOut, andGate, 'Z'}, {"74136", quad, quadOut, xorGate, 'Z'}, {"7437", quad, quadOut, nandGate},
+      {"7405", hex, hexOut, nandGate, 'Z'}, {"7406", hex, hexOut, nandGate, 'Z'}, {"7416", hex, hexOut, nandGate, 'Z'},
+      {"7407", hex, hexOut, andGate, 'Z'}, {"7417", hex, hexOut, andGate, 'Z'}, {"7414", hex, hexOut, nandGate},
+      {"7412", triple, tripleOut, nandGate, 'Z'}, {"7415", triple, tripleOut, andGate, 'Z'},
+      {"7413", quad, {6, 8}, nandGate}, {"7440", quad, {6, 8}, nandGate}, {"7421", quad, {6, 8}, andGate}, {"7422", quad, {6, 8}, nandGate, 'Z'},
+      {"74133", {1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15}, {9}, nandGate}, {"74266", cmos, cmosOut, xnorGate, 'Z'},
+      {"4030", cmos, cmosOut, xorGate}, {"4093", cmos, cmosOut, nandGate},
+      {"4002", four, fourOut, norGate}, {"4012", four, fourOut, nandGate}, {"4072", four, fourOut, orGate}, {"4082", four, fourOut, andGate},
+      {"4023", three, threeOut, nandGate}, {"4025", three, threeOut, norGate}, {"4073", three, threeOut, andGate}, {"4075", three, threeOut, orGate},
+      {"4049", {3, 5, 7, 9, 11, 14}, {2, 4, 6, 10, 12, 15}, nandGate}, {"4050", {3, 5, 7, 9, 11, 14}, {2, 4, 6, 10, 12, 15}, andGate},
+      {"4068", {2, 3, 4, 5, 9, 10, 11, 12}, {13}, nandGate}, {"4068", {2, 3, 4, 5, 9, 10, 11, 12}, {1}, andGate},
+      {"4078", {2, 3, 4, 5, 9, 10, 11, 12}, {13}, norGate}, {"4078", {2, 3, 4, 5, 9, 10, 11, 12}, {1}, orGate},
+      {"4000", {3, 4, 5, 11, 12, 13}, {6, 10}, norGate}, {"4000", {8}, {9}, nandGate},
+      {"4041", {3, 6, 10, 13}, {1, 4, 8, 11}, andGate}, {"4041", {3, 6, 10, 13}, {2, 5, 9, 12}, nandGate},
   };
   for (const Case &t : cases) {
     CAPTURE(t.id);
@@ -136,7 +87,7 @@ TEST_CASE("gates in chips") {
       for (std::size_t g = 0; g < t.out.size(); ++g) {
         int ones = 0;
         for (std::size_t i = 0; i < perGate; ++i) ones += static_cast<int>(n >> (g * perGate + i) & 1);
-        expected += t.result(ones, static_cast<int>(perGate)) ? '1' : '0';
+        expected += t.result(ones, static_cast<int>(perGate)) ? t.high : '0';
       }
       wrong += b.read(t.out) != expected;
     }
@@ -830,54 +781,4 @@ TEST_CASE("two 74193 in a row count to 255 and back") {
     for (std::size_t bit = 0; bit < 8; ++bit) wrong += sim.net(q[bit]) != fromBool((value >> bit & 1) != 0);
   }
   CHECK(wrong == 0);
-}
-
-// X must stand for every possible value, as for the other components.
-TEST_CASE("unknown inputs of chips never give a wrong known value") {
-  int known = 0, unknown = 0;
-  for (const Chip &chip : chips()) {
-    std::vector<int> inputs, outputs;
-    std::map<int, bool> rare; // clear, preset, load and so on: seldom at the active level given here
-    for (std::size_t i = 0; i < chip.pins.size(); ++i) {
-      const std::string_view name = chip.pins[i].name;
-      if (isPlus(name) || isGround(name) || name == "NC") continue;
-      (chip.pins[i].output ? outputs : inputs).push_back(static_cast<int>(i) + 1);
-      if (chip.pins[i].activeLow || name == "SH/LD") rare[static_cast<int>(i) + 1] = false;
-      if (name == "CLR" || name.ends_with("RST") || name.ends_with("SET") || name == "INH" || name == "LE") rare[static_cast<int>(i) + 1] = true;
-    }
-    int wrong = 0;
-    for (std::uint32_t seed = 0; seed < 60; ++seed) {
-      std::mt19937 rng(seed);
-      std::vector<std::map<int, Logic>> plan(8);
-      std::vector<Logic *> open;
-      for (std::size_t s = 0; s < plan.size(); ++s)
-        for (const int number : inputs) {
-          bool value = rng() % 2 == 0;
-          if (rare.contains(number)) value = (s == 0 || rng() % 5 == 0) == rare[number];
-          plan[s][number] = fromBool(value);
-          if (s > 1 && open.size() < 4 && rng() % 12 == 0) open.push_back(&plan[s][number]);
-        }
-      const auto run = [&] {
-        Board b(chip.id);
-        std::string all;
-        for (const auto &step : plan) {
-          b.set(step);
-          all += b.read(outputs);
-        }
-        return all;
-      };
-      for (Logic *v : open) *v = LX;
-      const std::string result = run();
-      for (std::uint32_t choice = 0; choice < 1u << open.size(); ++choice) {
-        for (std::size_t k = 0; k < open.size(); ++k) *open[k] = fromBool((choice >> k & 1) != 0);
-        const std::string exact = run();
-        for (std::size_t i = 0; i < exact.size(); ++i) wrong += result[i] != 'X' && result[i] != exact[i];
-      }
-      for (const char v : result) ++(v == 'X' ? unknown : known);
-    }
-    CAPTURE(chip.id);
-    CHECK(wrong == 0);
-  }
-  CHECK(known > 40'000);
-  CHECK(unknown > 4000);
 }

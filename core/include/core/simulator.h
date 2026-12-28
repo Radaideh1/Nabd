@@ -49,6 +49,8 @@ public:
   // appears on the net after the component's delay. Throws
   // std::invalid_argument for other components.
   void setInput(ComponentId component, Logic value);
+  // The same for a component that takes a number, such as a key pad.
+  void setNumber(ComponentId component, std::uint32_t number);
 
   // Processes everything up to and including `time` (at most kMaxTime).
   RunResult runUntil(Tick time, std::uint64_t eventBudget);
@@ -91,7 +93,7 @@ private:
   std::vector<std::uint64_t> netChangedAt_; // totalEvents_ at the last change
   std::vector<Logic> outputs_;              // value each output drives now
   std::vector<Logic> pending_;              // valid while the slot is queued
-  std::vector<Logic> external_;
+  std::vector<std::uint32_t> external_;
   std::vector<std::uint64_t> state_;
 
   EventQueue queue_; // slots: all outputs, then one timer per component

@@ -53,16 +53,24 @@ void evalXnor(EvalContext &c) { c.out(0, invert(parity(c))); }
 void evalNot(EvalContext &c) { c.out(0, invert(c.in(0))); }
 void evalBuffer(EvalContext &c) { c.out(0, asInput(c.in(0))); }
 
-void evalTristate(EvalContext &c) {
-  const Logic enable = asInput(c.in(1));
+template <bool ActiveLow> void evalTristate(EvalContext &c) {
+  const Logic enable = ActiveLow ? invert(c.in(1)) : asInput(c.in(1));
   if (enable == Logic::One) c.out(0, asInput(c.in(0)));
   else if (enable == Logic::Zero) c.out(0, Logic::Z);
   else c.out(0, Logic::X);
 }
 
+// Open collector: pulls down or lets go.
+template <Logic (*Function)(const EvalContext &), bool Inverted> void evalOpen(EvalContext &c) {
+  const Logic y = Inverted ? invert(Function(c)) : Function(c);
+  c.out(0, y == Logic::One ? Logic::Z : y);
+}
+Logic allOf(const EvalContext &c) { return dominated(c, Logic::Zero); }
+
 template <Logic V> void evalConst(EvalContext &c) { c.out(0, V); }
 void evalExternal(EvalContext &c) { c.out(0, c.external()); }
 void evalNothing(EvalContext &) {}
+bool sharesAlways(std::uint32_t) { return true; }
 
 // Without inputs, a clock is evaluated only on reset and by its own timer.
 void evalClock(EvalContext &c) {
@@ -89,7 +97,21 @@ void registerBasicComponents(Registry &r) {
   r.add({.id = "xnor", .pins = gatePins, .evaluate = evalXnor, .check = checkGate});
   r.add({.id = "not", .pins = fixedPins<1, 1>, .evaluate = evalNot});
   r.add({.id = "buffer", .pins = fixedPins<1, 1>, .evaluate = evalBuffer});
-  r.add({.id = "tristate", .pins = fixedPins<2, 1>, .evaluate = evalTristate});
+  r.add({.id = "tristate", .pins = fixedPins<2, 1>, .evaluate = evalTristate<false>, .sharesNet = sharesAlways});
+  r.add({.id = "tristaten", .pins = fixedPins<2, 1>, .evaluate = evalTristate<true>, .sharesNet = sharesAlways});
+  r.add({.id = "andoc", .pins = gatePins, .evaluate = evalOpen<allOf, false>, .check = checkGate, .sharesNet = sharesAlways});
+  r.add({.id = "nandoc", .pins = gatePins, .evaluate = evalOpen<allOf, true>, .check = checkGate, .sharesNet = sharesAlways});
+  r.add({.id = "xoroc", .pins = gatePins, .evaluate = evalOpen<parity, false>, .check = checkGate, .sharesNet = sharesAlways});
+  r.add({.id = "xnoroc", .pins = gatePins, .evaluate = evalOpen<parity, true>, .check = checkGate, .sharesNet = sharesAlways});
+  r.add({.id = "notoc", .pins = fixedPins<1, 1>, .evaluate = evalOpen<allOf, true>, .sharesNet = sharesAlways});
+  // The same gates drawn the other way round, after De Morgan's laws.
+  r.add({.id = "anddm", .pins = gatePins, .evaluate = evalAnd, .check = checkGate});
+  r.add({.id = "ordm", .pins = gatePins, .evaluate = evalOr, .check = checkGate});
+  r.add({.id = "nanddm", .pins = gatePins, .evaluate = evalNand, .check = checkGate});
+  r.add({.id = "nordm", .pins = gatePins, .evaluate = evalNor, .check = checkGate});
+  r.add({.id = "notdm", .pins = fixedPins<1, 1>, .evaluate = evalNot});
+  r.add({.id = "pullup", .pins = fixedPins<0, 1>, .evaluate = evalConst<Logic::Z>, .sharesNet = sharesAlways, .pull = Logic::One});
+  r.add({.id = "pulldown", .pins = fixedPins<0, 1>, .evaluate = evalConst<Logic::Z>, .sharesNet = sharesAlways, .pull = Logic::Zero});
 }
 
 } // namespace core

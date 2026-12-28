@@ -10,10 +10,15 @@ include(Catch)
 add_executable(unit_tests
   api_test.cpp
   blocks_test.cpp
+  board.h
+  chips_cmos_test.cpp
   chips_test.cpp
+  chips_ttl_test.cpp
+  chips_unknown_test.cpp
   circuit_test.cpp
   circuits_test.cpp
   gates_test.cpp
+  instruments_test.cpp
   logic_test.cpp
   project_file_test.cpp
   random_test.cpp
