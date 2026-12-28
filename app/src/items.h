@@ -31,6 +31,7 @@ struct ComponentValues {
   std::optional<unsigned> number;      // on a key pad or slider
   std::vector<core::Logic> pins;       // or empty if there are no logic values
   std::string reading = {};            // of a meter
+  double load = 0;                     // of an LED
   QString details = {};                // for the tool tip
   bool faulty = false;                 // it causes the fault that is reported
   bool operator==(const ComponentValues &) const = default;

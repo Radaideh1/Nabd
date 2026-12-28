@@ -110,6 +110,7 @@ void EditorScene::updateValues() {
     for (std::uint32_t pin = 0; pin < item->pinCount(); ++pin)
       if (const auto value = simulation_.pinValue(id, pin)) values.pins.push_back(*value);
     values.reading = simulation_.reading(id);
+    values.load = simulation_.load(id);
     values.details = simulation_.details(id);
     values.faulty = simulation_.faulty(id);
     item->setValues(std::move(values));

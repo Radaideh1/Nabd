@@ -509,6 +509,76 @@ Document coil() {
   return d.doc;
 }
 
+Document light() {
+  Drawing d;
+  const ItemId battery = d.addAnalog("battery", {0, 9}), r = d.addAnalog("resistor", {10, 0}, 0, {470}, "R");
+  const ItemId meter = d.addAnalog("ammeter", {20, 0}), led = d.addAnalog("lightdiode", {28, 9}, 1);
+  const ItemId volts = d.addAnalog("voltmeter", {41, 9}, 1), ground = d.addAnalog("ground", {14, 20});
+  d.wire(battery, 0, r, 0);
+  d.wire(r, 1, meter, 0);
+  d.wire(meter, 1, led, 0);
+  d.wire(led, 0, volts, 0);
+  d.wire(battery, 1, ground, 0);
+  d.wire(led, 1, ground, 0);
+  d.wire(volts, 1, ground, 0);
+  return d.doc;
+}
+
+// The capacitor behind a switch, the load and the voltmeter of a rectifier.
+void addSmoothing(Drawing &d, ItemId from, std::uint32_t pin, ItemId ground, int x, int y) {
+  const ItemId contact = d.addAnalog("contact", {x, y}, 1, {}, "Smooth"), c = d.addAnalog("capacitor", {x, y + 9}, 1, {1e-4}, "C");
+  const ItemId load = d.addAnalog("resistor", {x + 10, 9}, 1, {1000}, "Load"), out = d.addAnalog("voltmeter", {x + 22, 9}, 1, {}, "Out");
+  d.wire(from, pin, contact, 0);
+  d.wire(contact, 1, c, 0);
+  d.wire(contact, 0, load, 0);
+  d.wire(load, 0, out, 0);
+  for (const ItemId part : {c, load, out}) d.wire(part, 1, ground, 0);
+}
+
+Document halfWave() {
+  Drawing d;
+  const ItemId source = d.addAnalog("sine", {0, 9}, 0, {10, 50, 0}), in = d.addAnalog("voltmeter", {12, 9}, 1, {}, "In");
+  const ItemId diode = d.addAnalog("diode", {20, 0}), ground = d.addAnalog("ground", {20, 22});
+  d.wire(source, 0, diode, 0);
+  d.wire(diode, 0, in, 0);
+  d.wire(source, 1, ground, 0);
+  d.wire(in, 1, ground, 0);
+  addSmoothing(d, diode, 1, ground, 27, 4);
+  return d.doc;
+}
+
+Document fullWave() {
+  Drawing d;
+  const ItemId source = d.addAnalog("sine", {0, 9}, 0, {10, 50, 0}), in = d.addAnalog("voltmeter", {13, 9}, 1, {}, "In");
+  const ItemId rectifier = d.addAnalog("bridge", {26, 9}), ground = d.addAnalog("ground", {22, 24});
+  d.wire(source, 0, in, 0);
+  d.wire(source, 1, in, 1);
+  d.wire(in, 0, rectifier, 0);
+  d.wire(in, 1, rectifier, 1);
+  d.wire(rectifier, 3, ground, 0);
+  addSmoothing(d, rectifier, 2, ground, 36, 8);
+  return d.doc;
+}
+
+Document regulator() {
+  Drawing d;
+  const ItemId source = d.addAnalog("sine", {0, 9}, 0, {3, 50, 12}), in = d.addAnalog("voltmeter", {14, 9}, 1, {}, "In");
+  const ItemId r = d.addAnalog("resistor", {22, 0}, 0, {220}, "R"), zener = d.addAnalog("zener", {30, 9}, 3);
+  const ItemId load = d.addAnalog("resistor", {40, 9}, 1, {1000}, "Load"), out = d.addAnalog("voltmeter", {52, 9}, 1, {}, "Out");
+  const ItemId ground = d.addAnalog("ground", {22, 20});
+  d.wire(source, 0, r, 0);
+  d.wire(r, 0, in, 0);
+  d.wire(r, 1, zener, 1);
+  d.wire(zener, 1, load, 0);
+  d.wire(load, 0, out, 0);
+  d.wire(source, 1, ground, 0);
+  d.wire(in, 1, ground, 0);
+  d.wire(zener, 0, ground, 0);
+  d.wire(load, 1, ground, 0);
+  d.wire(out, 1, ground, 0);
+  return d.doc;
+}
+
 } // namespace
 
 const std::vector<Example> &examples() {
@@ -571,6 +641,14 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "At 503 Hz coil and capacitor cancel each other and R gets the whole 5 V. Double-click the source and try 250 Hz or 1k."), resonance},
       {analog, QT_TRANSLATE_NOOP("Examples", "Ringing"),
        QT_TRANSLATE_NOOP("Examples", "Every jump makes coil and capacitor swing at 503 Hz. R takes the energy away: with 632 Ω or more nothing swings any more."), ringing},
+      {analog, QT_TRANSLATE_NOOP("Examples", "LED and resistor"),
+       QT_TRANSLATE_NOOP("Examples", "The LED keeps about 2 V, R gets the rest: (9 V - 2 V) / 470 Ω = 15 mA. Double-click R: with 2k it is darker, and 100 Ω is too little."), light},
+      {analog, QT_TRANSLATE_NOOP("Examples", "Half-wave rectifier"),
+       QT_TRANSLATE_NOOP("Examples", "The diode lets only the upper half through and keeps 0.7 V. Click Smooth: the capacitor fills the gaps."), halfWave},
+      {analog, QT_TRANSLATE_NOOP("Examples", "Bridge rectifier"),
+       QT_TRANSLATE_NOOP("Examples", "Four diodes turn the lower half around. Click Smooth: the ripple is half as large as with one diode. Try 1000u for C."), fullWave},
+      {analog, QT_TRANSLATE_NOOP("Examples", "Zener regulator"),
+       QT_TRANSLATE_NOOP("Examples", "In moves from 9 V to 15 V, but the Zener diode holds Out near 5.1 V. Double-click Load and try 100 Ω: then nothing is left for the diode."), regulator},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),

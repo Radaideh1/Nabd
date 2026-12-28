@@ -83,6 +83,82 @@ void drawContact(QPainter &g, const Params &p, const SymbolColors &colors, const
   g.drawEllipse(QPointF(1.5, 0), 0.25, 0.25);
 }
 
+// --- Diodes; the first pin is the anode ---
+
+QRectF diodeBody(const Params &) { return {-1.4, -1.4, 2.8, 2.8}; }
+void drawArrow(QPainter &g, const QBrush &fill, const QPolygonF &bar) { // the arrow shows where the current can go
+  line(g, -3, 0, -0.9, 0);
+  line(g, 0.9, 0, 3, 0);
+  g.setBrush(fill);
+  g.drawPolygon(QPolygonF({{-0.9, -1}, {-0.9, 1}, {0.9, 0}}));
+  g.drawPolyline(bar);
+}
+void drawDiode(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) { drawArrow(g, colors.fill, QPolygonF({{0.9, -1}, {0.9, 1}})); }
+void drawSchottky(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) {
+  drawArrow(g, colors.fill, QPolygonF({{0.4, -0.6}, {0.4, -1}, {0.9, -1}, {0.9, 1}, {1.4, 1}, {1.4, 0.6}}));
+}
+void drawZener(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) {
+  drawArrow(g, colors.fill, QPolygonF({{0.4, -1.35}, {0.9, -1}, {0.9, 1}, {1.4, 1.35}}));
+}
+
+// More energy for each electron means a higher voltage and bluer light.
+QColor lightColor(double forwardVoltage) {
+  if (forwardVoltage <= 2.05) return {0xFF, 0x3B, 0x30};
+  if (forwardVoltage <= 2.2) return {0xFF, 0xC4, 0x00};
+  if (forwardVoltage <= 2.7) return {0x2E, 0xD1, 0x4B};
+  return {0x3D, 0x8B, 0xFF};
+}
+QRectF lightBody(const Params &) { return {-2, -2.4, 4, 4.4}; }
+void drawLight(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &state) {
+  // The eye sees a tenth of the current as far more than a tenth of the light.
+  const double bright = std::pow(std::clamp(state.load * 1.5, 0.0, 1.0), 0.4);
+  const bool lit = bright > 0.1;
+  QColor light = lightColor(state.values.empty() ? 2 : state.values[0]);
+  const QPen pen = g.pen();
+  if (lit) {
+    light.setAlphaF(static_cast<float>(0.15 + 0.4 * bright));
+    g.setPen(Qt::NoPen);
+    g.setBrush(light);
+    g.drawEllipse(QPointF(0, 0), 1.9, 1.9);
+    light.setAlphaF(static_cast<float>(0.3 + 0.7 * bright));
+    // Rays, so that "on" does not depend on the color. More light, longer rays.
+    g.setPen(QPen(pen.color(), 0.14, Qt::SolidLine, Qt::RoundCap));
+    for (const double angle : {40.0, 65.0, 90.0, 115.0, 140.0}) {
+      const QTransform turn = QTransform().rotate(angle);
+      g.drawLine(turn.map(QPointF(1.3, 0)), turn.map(QPointF(1.3 + 0.7 * bright, 0)));
+    }
+    g.setPen(pen);
+  }
+  drawArrow(g, lit ? light : colors.fill, QPolygonF({{0.9, -1}, {0.9, 1}}));
+  for (const double x : {-0.1, 0.8}) { // light that leaves
+    g.save();
+    g.translate(x, -1.1);
+    g.rotate(35);
+    line(g, 0, 0, 0, -0.8);
+    arrowHead(g, {0, -1.3}, 0.5);
+    g.restore();
+  }
+}
+
+std::vector<PinShape> bridgePins(const Params &) { return {{{0, -4}, kUp}, {{0, 4}, kDown}, {{4, 0}, kRight}, {{-4, 0}, kLeft}}; }
+QRectF bridgeBody(const Params &) { return {-3, -3, 6, 6}; }
+void drawBridge(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &state) {
+  line(g, 0, -4, 0, -3);
+  line(g, 0, 4, 0, 3);
+  line(g, -4, 0, 4, 0);
+  g.setBrush(colors.fill);
+  g.drawPolygon(QPolygonF({{0, -3}, {3, 0}, {0, 3}, {-3, 0}}));
+  g.save();
+  g.scale(0.7, 0.7);
+  g.setClipRect(QRectF(-2.2, -2, 4.4, 4));
+  drawArrow(g, colors.fill, QPolygonF({{0.9, -1}, {0.9, 1}}));
+  g.restore();
+  drawText(g, "~", {0, -1.7}, state.rotation, 16);
+  drawText(g, "~", {0, 1.7}, state.rotation, 16);
+  drawText(g, "+", {2.1, 0}, state.rotation, 14);
+  drawText(g, "\u2212", {-2.1, 0}, state.rotation, 14);
+}
+
 // --- Sources; the first pin, on top, is plus ---
 
 QRectF batteryBody(const Params &) { return {-1.8, -2, 3.6, 4}; }
@@ -165,6 +241,7 @@ template <char Letter> void meterIcon(QPainter &g, const SymbolColors &colors) {
 
 void addAnalogSymbols(std::vector<Symbol> &all) {
   static const char *const parts = QT_TRANSLATE_NOOP("Symbols", "Analog parts");
+  static const char *const diodes = QT_TRANSLATE_NOOP("Symbols", "Analog diodes");
   static const char *const sources = QT_TRANSLATE_NOOP("Symbols", "Analog sources");
   static const char *const meters = QT_TRANSLATE_NOOP("Symbols", "Analog meters");
   const Symbol list[] = {
@@ -174,6 +251,11 @@ void addAnalogSymbols(std::vector<Symbol> &all) {
       {"capacitor", QT_TRANSLATE_NOOP("Symbols", "Capacitor"), parts, "analog farad condenser c", false, acrossPins, capacitorBody, drawCapacitor},
       {"inductor", QT_TRANSLATE_NOOP("Symbols", "Inductor"), parts, "analog coil henry l", false, acrossPins, inductorBody, drawInductor},
       {"contact", QT_TRANSLATE_NOOP("Symbols", "Switch in a line"), parts, "analog contact spst open close", false, acrossPins, contactBody, drawContact},
+      {"diode", QT_TRANSLATE_NOOP("Symbols", "Diode"), diodes, "analog silicon rectifier d", false, acrossPins, diodeBody, drawDiode},
+      {"schottky", QT_TRANSLATE_NOOP("Symbols", "Schottky diode"), diodes, "analog fast rectifier", false, acrossPins, diodeBody, drawSchottky},
+      {"zener", QT_TRANSLATE_NOOP("Symbols", "Zener diode"), diodes, "analog voltage regulator reference", false, acrossPins, diodeBody, drawZener},
+      {"lightdiode", QT_TRANSLATE_NOOP("Symbols", "LED with two pins"), diodes, "analog light emitting diode lamp red green blue", false, acrossPins, lightBody, drawLight},
+      {"bridge", QT_TRANSLATE_NOOP("Symbols", "Bridge rectifier"), diodes, "analog graetz four diodes ac dc", false, bridgePins, bridgeBody, drawBridge},
       {"battery", QT_TRANSLATE_NOOP("Symbols", "Battery"), sources, "analog voltage source cell dc", false, uprightPins, batteryBody, drawBattery},
       {"vsource", QT_TRANSLATE_NOOP("Symbols", "Voltage source"), sources, "analog dc volt supply", false, uprightPins, sourceCircle, drawVoltageSource},
       {"isource", QT_TRANSLATE_NOOP("Symbols", "Current source"), sources, "analog dc ampere supply", false, uprightPins, sourceCircle, drawCurrentSource},

@@ -30,6 +30,8 @@ struct SymbolState {
   std::span<const core::Logic> pins; // values, or empty while not simulated
   std::optional<unsigned> number;    // chosen on a key pad or slider
   std::string reading;               // of a meter, UTF-8
+  double load = 0;                   // of an LED: 1 is the most it stands
+  std::span<const double> values;    // of the parameters of an analog part
 };
 
 struct PinShape {

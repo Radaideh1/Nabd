@@ -116,6 +116,7 @@ void Simulation::updateAnalog() {
       analogTarget_ = 0;
     }
     applySpeed();
+    restartLoads();
   }
   checkProblem();
   takeProbeValues();
@@ -181,9 +182,44 @@ void Simulation::checkProblem() {
       if (fault.kind == kind)
         for (const std::size_t part : fault.parts) causes_.insert(circuit_.analogItems[part]);
   }
+  if (problem == Problem::None && !overloaded_.empty()) {
+    problem = Problem::Overload;
+    causes_ = overloaded_;
+  }
   if (problem == problem_) return;
   problem_ = problem;
   emit problemChanged(problem);
+}
+
+double Simulation::load(io::ItemId component) const {
+  const auto part = circuit_.analogPartOf(component);
+  return part && *part < loads_.size() && problem_ != Problem::Mixed ? loads_[*part] : 0;
+}
+
+void Simulation::restartLoads() {
+  overloaded_.clear();
+  loads_.assign(analog_.parts().size(), 0);
+  loadSums_ = loads_;
+  loadTime_ = 0;
+  takeLoads(1);
+  showLoads();
+}
+
+// Counts the values of this moment for so long.
+void Simulation::takeLoads(double seconds) {
+  loadTime_ += seconds;
+  for (std::size_t i = 0; i < loads_.size(); ++i)
+    if (const analog::Part &part = analog_.parts()[i]; part.type->load) loadSums_[i] += seconds * part.type->load(part, analog_.solution().parts[i]);
+}
+
+void Simulation::showLoads() {
+  if (loadTime_ <= 0) return;
+  for (std::size_t i = 0; i < loads_.size(); ++i) {
+    loads_[i] = std::exchange(loadSums_[i], 0.0) / loadTime_;
+    // Stays marked until something is changed, so that it can be read.
+    if (loads_[i] > 1) overloaded_.insert(circuit_.analogItems[i]);
+  }
+  loadTime_ = 0;
 }
 
 void Simulation::checkOutputs() {
@@ -372,6 +408,7 @@ void Simulation::reset() {
   analog_.restart();
   analogTarget_ = 0;
   curves_.clear();
+  restartLoads();
   checkProblem();
   takeProbeValues();
   emit valuesChanged();
@@ -397,19 +434,23 @@ void Simulation::advance(double seconds) {
 
 void Simulation::advanceAnalog(double seconds) {
   if (circuit_.analogParts.empty()) return;
-  const std::size_t faults = analog_.solution().faults.size();
+  const std::size_t faults = analog_.solution().faults.size(), overloaded = overloaded_.size();
   analogTarget_ += seconds * analogSpeed();
   // As with digital circuits: slower instead of blocking.
   QElapsedTimer work;
   work.start();
-  for (int steps = 1; analog_.step(analogTarget_); ++steps) {
+  for (int steps = 1;; ++steps) {
+    const double before = analog_.time();
+    if (!analog_.step(analogTarget_)) break;
+    takeLoads(analog_.time() - before);
     takeProbeValues();
     if (steps % kStepsPerCheck == 0 && work.elapsed() >= kMaxSliceMs) {
       analogTarget_ = analog_.time();
       break;
     }
   }
-  if (analog_.solution().faults.size() != faults) checkProblem();
+  showLoads();
+  if (analog_.solution().faults.size() != faults || overloaded_.size() != overloaded) checkProblem();
 }
 
 void Simulation::advanceDigital(double seconds) {

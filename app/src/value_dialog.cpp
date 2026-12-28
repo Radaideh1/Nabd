@@ -30,6 +30,12 @@ ValueDialog::ValueDialog(const io::Component &component, QWidget *parent)
     connect(field, &QLineEdit::textEdited, this, &ValueDialog::check);
     fields_.push_back(field);
   }
+  for (const analog::Parameter &p : parameters)
+    if (*p.note) {
+      auto *note = new QLabel(QCoreApplication::translate("Values", p.note));
+      note->setWordWrap(true);
+      layout->addRow(note);
+    }
   message_->setWordWrap(true);
   message_->setMinimumWidth(300);
   layout->addRow(message_);

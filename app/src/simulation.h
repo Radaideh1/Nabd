@@ -61,8 +61,12 @@ public:
   std::string reading(io::ItemId component) const; // of a meter
   QString details(io::ItemId component) const;     // voltage, current and power
 
-  // Why analog parts have no solution, or none if all is well.
-  enum class Problem { None, MissingGround, ShortCircuit, NoCurrentPath, Unsolvable, Mixed };
+  // How much an LED or another part that can break has to stand; 1 is the most.
+  // The average since the last frame, so that fast changes do not flicker.
+  double load(io::ItemId component) const;
+
+  // Why analog parts have no solution or would break, or none if all is well.
+  enum class Problem { None, MissingGround, ShortCircuit, NoCurrentPath, Unsolvable, Mixed, Overload };
   Problem problem() const { return problem_; }
   bool faulty(io::ItemId component) const { return causes_.contains(component); }
 
@@ -117,6 +121,9 @@ private:
   void updateAnalog();
   void applySpeed();
   void checkProblem();
+  void restartLoads();
+  void takeLoads(double seconds);
+  void showLoads();
   void takeProbeValues();
   void advanceDigital(double seconds);
   void advanceAnalog(double seconds);
@@ -140,6 +147,9 @@ private:
   std::vector<double> probeValues_;
   Problem problem_ = Problem::None;
   std::set<io::ItemId> causes_;
+  std::vector<double> loads_, loadSums_; // of each analog part
+  double loadTime_ = 0;                  // in the sums
+  std::set<io::ItemId> overloaded_;      // since the last change
   std::map<io::ItemId, core::Logic> positions_; // of switches and buttons, also analog switches
   std::map<io::ItemId, unsigned> numbers_;      // of key pads and sliders
   std::set<io::ItemId> released_; // buttons that go up after the next run
