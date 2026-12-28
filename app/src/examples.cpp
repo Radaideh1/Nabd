@@ -598,6 +598,57 @@ Document transistorSwitch() {
   return d.doc;
 }
 
+Document gateDrivesLed() {
+  Drawing d;
+  const ItemId a = d.add("switch", {-14, 14}, "A"), b = d.add("switch", {-14, 24}, "B"), gate = d.add("and", {4, 20});
+  const ItemId rb = d.addAnalog("resistor", {20, 20}, 0, {4700}, "RB"), battery = d.addAnalog("battery", {58, 14});
+  const ItemId r = d.addAnalog("resistor", {36, 0}, 0, {330}, "R");
+  const ItemId led = d.addAnalog("lightdiode", {31, 9}, 1), t = d.addAnalog("npn", {30, 20}), ground = d.addAnalog("ground", {31, 30});
+  d.wire(a, 0, gate, 0);
+  d.wire(b, 0, gate, 1);
+  d.wire(gate, 2, rb, 0);
+  d.wire(rb, 1, t, 0);
+  d.wire(battery, 0, r, 1);
+  d.wire(r, 0, led, 0);
+  d.wire(led, 1, t, 1);
+  d.wire(t, 2, ground, 0);
+  d.wire(battery, 1, ground, 0);
+  return d.doc;
+}
+
+Document voltageToLevel() {
+  Drawing d;
+  const ItemId supply = d.addAnalog("vsource", {0, 10}, 0, {5}), knob = d.addAnalog("potentiometer", {14, 10}, 3);
+  const ItemId ground = d.addAnalog("ground", {14, 22}), meter = d.addAnalog("voltmeter", {28, 16}, 1, {}, "In");
+  const ItemId first = d.add("not", {40, 10}), second = d.add("not", {54, 10});
+  const ItemId low = d.add("led", {54, 20}, "Low"), high = d.add("led", {68, 10}, "High");
+  d.wire(supply, 0, knob, 1);
+  d.wire(supply, 1, ground, 0);
+  d.wire(knob, 0, ground, 0);
+  d.wire(knob, 2, first, 0);
+  d.wire(knob, 2, meter, 0);
+  d.wire(meter, 1, ground, 0);
+  d.wire(first, 1, second, 0);
+  d.wire(first, 1, low, 0);
+  d.wire(second, 1, high, 0);
+  return d.doc;
+}
+
+Document gateOscillator() {
+  Drawing d;
+  const ItemId gate = d.add("not", {16, 10}), out = d.add("led", {34, 10}, "Out");
+  const ItemId r = d.addAnalog("resistor", {16, 0}, 0, {100'000}, "R"), c = d.addAnalog("capacitor", {4, 18}, 1, {1e-5}, "C");
+  const ItemId ground = d.addAnalog("ground", {4, 28}), meter = d.addAnalog("voltmeter", {-8, 18}, 1, {}, "In");
+  d.wire(c, 0, gate, 0);
+  d.wire(c, 0, r, 0);
+  d.wire(gate, 1, r, 1);
+  d.wire(gate, 1, out, 0);
+  d.wire(c, 1, ground, 0);
+  d.wire(c, 0, meter, 0);
+  d.wire(meter, 1, ground, 0);
+  return d.doc;
+}
+
 Document amplifier() {
   Drawing d;
   const ItemId source = d.addAnalog("sine", {-6, 26}, 0, {0.5, 1000, 0}), in = d.addAnalog("voltmeter", {10, 26}, 1, {}, "In");
@@ -678,6 +729,7 @@ const std::vector<Example> &examples() {
   static const char *const memory = QT_TRANSLATE_NOOP("Examples", "Memory");
   static const char *const blocks = QT_TRANSLATE_NOOP("Examples", "Building blocks");
   static const char *const analog = QT_TRANSLATE_NOOP("Examples", "Analog");
+  static const char *const mixed = QT_TRANSLATE_NOOP("Examples", "Digital with analog");
   static const char *const series74 = QT_TRANSLATE_NOOP("Examples", "74 series");
   static const char *const series4000 = QT_TRANSLATE_NOOP("Examples", "4000 series");
   static const std::vector<Example> all = {
@@ -749,6 +801,12 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Click along the potentiometer. Near 0 V the upper transistor conducts, near 5 V the lower one. Only in the middle a current flows through both."), cmosInverter},
       {analog, QT_TRANSLATE_NOOP("Examples", "Blinker with two transistors"),
        QT_TRANSLATE_NOOP("Examples", "Each transistor turns the other one off, until its capacitor is charged. Double-click C1 and try 47u."), blinker},
+      {mixed, QT_TRANSLATE_NOOP("Examples", "Gate drives an LED"),
+       QT_TRANSLATE_NOOP("Examples", "Click A and B. The output of the AND gate gives only a small current to the base; the transistor switches the large one of the LED."), gateDrivesLed},
+      {mixed, QT_TRANSLATE_NOOP("Examples", "Voltage becomes a level"),
+       QT_TRANSLATE_NOOP("Examples", "Click along the potentiometer. Above 3 V the gate reads 1, below 2 V it reads 0, and in between it keeps what it had."), voltageToLevel},
+      {mixed, QT_TRANSLATE_NOOP("Examples", "Oscillator with one gate"),
+       QT_TRANSLATE_NOOP("Examples", "The gate charges C through R until it reads 1, then empties it until it reads 0. Double-click C and try 47u."), gateOscillator},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),

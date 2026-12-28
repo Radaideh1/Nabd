@@ -234,7 +234,7 @@ TEST_CASE("faults are explained and marked", "[analog-ui]") {
   CHECK_FALSE(w.shown("Short circuit"));
   CHECK(w.sim.reading(meter) == "6.000 V");
 
-  // Digital parts work beside an analog circuit, but not connected to it.
+  // Digital parts work beside an analog circuit, and connected to it.
   const ItemId lever = w.drop("switch", {-14, 28}), led = w.drop("led", {0, 28});
   w.key(Qt::Key_Escape);
   w.drag(w.pinAt(lever, 0), w.pinAt(led, 0));
@@ -245,14 +245,17 @@ TEST_CASE("faults are explained and marked", "[analog-ui]") {
   CHECK(w.sim.problem() == Problem::None);
   CHECK(w.sim.reading(meter) == "6.000 V");
   w.drag(w.pinAt(led, 0), w.pinAt(ammeter, 0));
-  CHECK(w.sim.problem() == Problem::Mixed);
-  CHECK(w.shown("cannot be simulated together"));
-  CHECK(w.sim.faulty(ammeter));
-  CHECK(w.sim.reading(meter).empty());
-  CHECK(w.sim.details(upper).isEmpty());
+  for (int i = 0; i < 5; ++i) w.sim.step();
+  CHECK(w.sim.pinValue(led, 0) == Logic::One);
+  // 12 V against the 5 V of the output: more than its 40 mA.
+  CHECK(w.sim.problem() == Problem::Overload);
+  CHECK(w.shown("Too much for the marked part"));
+  CHECK(w.sim.faulty(lever));
+  CHECK(w.sim.load(lever) == 0);
+  CHECK(w.sim.reading(meter) == "6.000 V");
   w.trigger("Undo");
   CHECK(w.sim.problem() == Problem::None);
-  CHECK_FALSE(w.shown("cannot be simulated together"));
+  CHECK(w.sim.reading(meter) == "6.000 V");
 }
 
 TEST_CASE("a current source needs a closed circuit", "[analog-ui]") {

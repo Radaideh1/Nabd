@@ -198,7 +198,6 @@ void MainWindow::showProblem(Simulation::Problem problem) {
   case Problem::NoCurrentPath: text = tr("⚠ The current of the marked source has no way back. Close its circuit."); break;
   case Problem::Overload: text = tr("⚠ Too much for the marked part: a real one would break. Put a larger resistor in line with it."); break;
   case Problem::Unsolvable: text = tr("⚠ This circuit cannot be calculated: its values are too far apart."); break;
-  case Problem::Mixed: text = tr("⚠ Analog and digital parts are wired together. They cannot be simulated together yet."); break;
   }
   problem_->setText(text);
   problem_->setVisible(!text.isEmpty());

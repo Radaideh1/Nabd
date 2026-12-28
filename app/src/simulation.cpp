@@ -68,9 +68,11 @@ void Simulation::setDocument(const io::Document &doc) {
   });
   try {
     io::Circuit next = io::findCircuit(doc, registry_);
-    const bool sameParts = simulator_ && next.parts == circuit_.parts && next.digitalNets == circuit_.digitalNets;
+    io::Bridge bridge(next, registry_);
+    const bool sameParts = simulator_ && next.parts == circuit_.parts && next.digitalNets == circuit_.digitalNets && bridge.nets() == bridge_.nets();
     if (!sameParts) simulator_.emplace(io::buildNetlist(next, registry_));
     circuit_ = std::move(next);
+    bridge_ = std::move(bridge);
     if (!sameParts) {
       log_.clear();
       fraction_ = 0;
@@ -86,6 +88,7 @@ void Simulation::setDocument(const io::Document &doc) {
     simulator_.reset();
     log_.clear();
     circuit_ = {};
+    bridge_ = {};
     setUnstable({});
   }
   checkOutputs();
@@ -105,9 +108,15 @@ bool Simulation::hasSetting(io::ItemId component, analog::Setting setting) const
 
 void Simulation::updateAnalog() {
   std::vector<analog::Part> parts = circuit_.analogParts;
+  analogItems_ = circuit_.analogItems;
   for (std::size_t i = 0; i < parts.size(); ++i) {
     if (const auto it = positions_.find(circuit_.analogItems[i]); it != positions_.end()) parts[i].setting = it->second == Logic::One ? 1 : 0;
     if (const auto it = numbers_.find(circuit_.analogItems[i]); it != numbers_.end()) parts[i].setting = it->second / 100.0;
+  }
+  if (!bridge_.nets().empty()) {
+    for (analog::Part &part : bridge_.parts(*simulator_)) parts.push_back(std::move(part));
+    const std::vector<io::ItemId> items = bridge_.items();
+    analogItems_.insert(analogItems_.end(), items.begin(), items.end());
   }
   // The nets of an unchanged circuit can still have other numbers.
   if (parts != analog_.parts() || analog_.solution().voltages.size() != circuit_.netCount) {
@@ -117,6 +126,10 @@ void Simulation::updateAnalog() {
     }
     applySpeed();
     restartLoads();
+  }
+  if (!bridge_.nets().empty()) {
+    bridge_.restart(*simulator_, analog_);
+    bridge_.takeVoltages(*simulator_, analog_);
   }
   checkProblem();
   takeProbeValues();
@@ -157,8 +170,7 @@ void Simulation::takeProbeValues() {
   const analog::Solution &solution = analog_.solution();
   for (const Probe &probe : curves_.probes()) {
     std::optional<double> value;
-    if (problem_ == Problem::Mixed) {
-    } else if (const auto part = circuit_.analogPartOf(probe.item)) {
+    if (const auto part = circuit_.analogPartOf(probe.item)) {
       const analog::PartResult &result = solution.parts.at(*part);
       if (probe.quantity == Probe::Quantity::Voltage) value = result.voltage();
       else if (!result.currents.empty()) value = result.currents[0];
@@ -172,15 +184,14 @@ void Simulation::takeProbeValues() {
 
 void Simulation::checkProblem() {
   const analog::Solution &solution = analog_.solution();
-  const std::vector<io::ItemId> mixed = circuit_.mixedItems();
-  causes_ = {mixed.begin(), mixed.end()};
-  Problem problem = mixed.empty() ? Problem::None : Problem::Mixed;
-  if (mixed.empty() && !solution.faults.empty()) {
+  causes_.clear();
+  Problem problem = Problem::None;
+  if (!solution.faults.empty()) {
     const analog::Fault::Kind kind = solution.faults.front().kind; // one message at a time
     problem = problemOf(kind);
     for (const analog::Fault &fault : solution.faults)
       if (fault.kind == kind)
-        for (const std::size_t part : fault.parts) causes_.insert(circuit_.analogItems[part]);
+        for (const std::size_t part : fault.parts) causes_.insert(analogItems_[part]);
   }
   if (problem == Problem::None && !overloaded_.empty()) {
     problem = Problem::Overload;
@@ -193,7 +204,7 @@ void Simulation::checkProblem() {
 
 double Simulation::load(io::ItemId component) const {
   const auto part = circuit_.analogPartOf(component);
-  return part && *part < loads_.size() && problem_ != Problem::Mixed ? loads_[*part] : 0;
+  return part && *part < loads_.size() ? loads_[*part] : 0;
 }
 
 void Simulation::restartLoads() {
@@ -217,7 +228,7 @@ void Simulation::showLoads() {
   for (std::size_t i = 0; i < loads_.size(); ++i) {
     loads_[i] = std::exchange(loadSums_[i], 0.0) / loadTime_;
     // Stays marked until something is changed, so that it can be read.
-    if (loads_[i] > 1) overloaded_.insert(circuit_.analogItems[i]);
+    if (loads_[i] > 1) overloaded_.insert(analogItems_[i]);
   }
   loadTime_ = 0;
 }
@@ -233,6 +244,7 @@ void Simulation::clear() {
   simulator_.reset();
   log_.clear();
   circuit_ = {};
+  bridge_ = {};
   positions_.clear();
   numbers_.clear();
   released_.clear();
@@ -271,23 +283,24 @@ std::optional<Logic> Simulation::pinValue(io::ItemId component, std::uint32_t pi
   return simulator_->pin(core::ComponentId{*part}, pin);
 }
 
-// With digital parts in it, an analog circuit has no result that means anything.
 std::optional<double> Simulation::wireVoltage(io::ItemId wire) const {
   const auto it = circuit_.wireNets.find(wire);
-  if (problem_ == Problem::Mixed || it == circuit_.wireNets.end() || it->second < circuit_.digitalNets) return std::nullopt;
+  if (it == circuit_.wireNets.end()) return std::nullopt;
+  const auto &shared = bridge_.nets();
+  if (it->second < circuit_.digitalNets && !std::binary_search(shared.begin(), shared.end(), it->second)) return std::nullopt;
   return analog_.solution().voltages.at(it->second);
 }
 
 std::string Simulation::reading(io::ItemId component) const {
   const analog::Part *part = analogPart(component);
-  if (!part || !part->type->reading || problem_ == Problem::Mixed) return {};
+  if (!part || !part->type->reading) return {};
   const auto value = part->type->reading(analog_.solution().parts.at(*circuit_.analogPartOf(component)));
   return value ? analog::formatReading(*value, part->type->readingUnit) : std::string();
 }
 
 QString Simulation::details(io::ItemId component) const {
   const analog::Part *part = analogPart(component);
-  if (!part || part->type->pins < 2 || problem_ == Problem::Mixed) return {};
+  if (!part || part->type->pins < 2) return {};
   const analog::PartResult &result = analog_.solution().parts.at(*circuit_.analogPartOf(component));
   QStringList list;
   const auto add = [&list](double value, const char *unit) { list << QString::fromStdString(analog::formatReading(std::abs(value), unit)); };
@@ -415,14 +428,23 @@ void Simulation::reset() {
   analog_.restart();
   analogTarget_ = 0;
   curves_.clear();
-  restartLoads();
-  checkProblem();
-  takeProbeValues();
+  if (bridge_.nets().empty()) {
+    restartLoads();
+    checkProblem();
+    takeProbeValues();
+  } else {
+    updateAnalog(); // the outputs do not drive yet
+  }
   emit valuesChanged();
 }
 
 void Simulation::step() {
   setRunning(false);
+  if (!bridge_.nets().empty()) {
+    advanceTogether(kStepSeconds);
+    emit valuesChanged();
+    return;
+  }
   if (simulator_ && !circuit_.parts.empty()) {
     simulator_->stepToChange();
     afterRun();
@@ -434,9 +456,30 @@ void Simulation::step() {
 void Simulation::advance(double seconds) {
   seconds = std::clamp(seconds, 0.0, kMaxCatchUp);
   if (circuit_.parts.empty() && circuit_.analogParts.empty()) return;
-  advanceDigital(seconds);
-  advanceAnalog(seconds);
+  if (bridge_.nets().empty()) {
+    advanceDigital(seconds);
+    advanceAnalog(seconds);
+  } else {
+    advanceTogether(seconds);
+  }
   emit valuesChanged();
+}
+
+double Simulation::ticksPerSecond() const { return clockFrequency_ * 2 * static_cast<double>(core::Params{}.halfPeriod); }
+
+void Simulation::advanceTogether(double seconds) {
+  const std::size_t faults = analog_.solution().faults.size(), overloaded = overloaded_.size();
+  QElapsedTimer work;
+  work.start();
+  const auto observe = [this](double length) {
+    takeLoads(length);
+    takeProbeValues();
+  };
+  bridge_.run(*simulator_, analog_, seconds * analogSpeed(), {ticksPerSecond() / analogSpeed(), observe, [&work] { return work.elapsed() < kMaxSliceMs; }});
+  analogTarget_ = analog_.time();
+  showLoads();
+  if (analog_.solution().faults.size() != faults || overloaded_.size() != overloaded) checkProblem();
+  afterRun();
 }
 
 void Simulation::advanceAnalog(double seconds) {
@@ -462,8 +505,7 @@ void Simulation::advanceAnalog(double seconds) {
 
 void Simulation::advanceDigital(double seconds) {
   if (!simulator_ || circuit_.parts.empty()) return;
-  const double ticksPerSecond = clockFrequency_ * 2 * static_cast<double>(core::Params{}.halfPeriod);
-  const double ticks = seconds * ticksPerSecond + fraction_;
+  const double ticks = seconds * ticksPerSecond() + fraction_;
   const core::Tick whole = static_cast<core::Tick>(ticks);
   fraction_ = ticks - static_cast<double>(whole);
   if (whole == 0) return;

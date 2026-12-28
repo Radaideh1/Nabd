@@ -196,7 +196,7 @@ void WireItem::setDots(std::vector<io::Point> dots) {
 void WireItem::setValue(std::optional<core::Logic> value, bool unstable, std::optional<double> voltage) {
   if (value == value_ && unstable == unstable_ && voltage == voltage_) return;
   if (value != value_ || voltage != voltage_)
-    setToolTip(value ? valueDescription(*value) : voltage ? QString::fromStdString(analog::formatReading(*voltage, "V")) : QString());
+    setToolTip(value && voltage ? QString("%1, %2").arg(valueDescription(*value), QString::fromStdString(analog::formatReading(*voltage, "V"))) : value ? valueDescription(*value) : voltage ? QString::fromStdString(analog::formatReading(*voltage, "V")) : QString());
   voltage_ = voltage;
   value_ = value;
   unstable_ = unstable;

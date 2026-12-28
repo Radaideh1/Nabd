@@ -4,6 +4,7 @@
 #include "analog/solver.h"
 #include "core/simulator.h"
 #include "curve_log.h"
+#include "io/bridge.h"
 #include "io/circuit.h"
 #include "signal_log.h"
 
@@ -66,7 +67,7 @@ public:
   double load(io::ItemId component) const;
 
   // Why analog parts have no solution or would break, or none if all is well.
-  enum class Problem { None, MissingGround, ShortCircuit, NoCurrentPath, Unsolvable, Mixed, Overload };
+  enum class Problem { None, MissingGround, ShortCircuit, NoCurrentPath, Unsolvable, Overload };
   Problem problem() const { return problem_; }
   bool faulty(io::ItemId component) const { return causes_.contains(component); }
 
@@ -127,6 +128,8 @@ private:
   void takeProbeValues();
   void advanceDigital(double seconds);
   void advanceAnalog(double seconds);
+  double ticksPerSecond() const; // of the wall, for the digital engine
+  void advanceTogether(double seconds); // both, when they are wired together
   const analog::Part *analogPart(io::ItemId component) const;
   bool hasSetting(io::ItemId component, analog::Setting setting) const;
   void afterRun();
@@ -138,6 +141,8 @@ private:
 
   core::Registry registry_;
   io::Circuit circuit_;
+  io::Bridge bridge_;
+  std::vector<io::ItemId> analogItems_; // of the parts in analog_, which end with those of the bridge
   std::optional<core::Simulator> simulator_;
   SignalLog log_;
   analog::Simulator analog_; // its parts have the switches and sliders as they stand
