@@ -40,8 +40,14 @@ struct Lab : Window {
       if (c.type == type && c.label == label) return id;
     throw std::runtime_error("no " + type);
   }
-  void run(double seconds) { // on the wall
-    for (int frames = static_cast<int>(std::lround(seconds * 50)); frames > 0; --frames) sim.advance(0.02);
+  // Of the circuit. The window makes it slower if a computer is not fast enough
+  // for it, so there can be more frames than in this time on the wall.
+  void run(double seconds) {
+    const double end = sim.analogTime() + seconds - 1e-3;
+    for (int frames = 0; sim.analogTime() < end; ++frames) {
+      REQUIRE(frames < seconds * 50 * 100 + 10);
+      sim.advance(0.02);
+    }
   }
   QString monitor() { return window.board().findChild<QPlainTextEdit *>()->toPlainText(); }
   std::string chosen(ItemId id) {

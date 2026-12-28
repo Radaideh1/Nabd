@@ -68,6 +68,7 @@ if(BUILD_APP)
   add_test(NAME app_mixed COMMAND app_tests "[mixed]")
   add_test(NAME app_devices COMMAND app_tests "[devices]")
   add_test(NAME app_boards COMMAND app_tests "[boards-ui]")
+  add_test(NAME app_modules COMMAND app_tests "[modules]")
   add_test(NAME app_ui COMMAND app_tests "[ui]")
   add_test(NAME app_paint_scaled COMMAND app_tests "[paint]") # a screen with a scale of 125 %
   add_test(NAME app_files COMMAND app_tests "[files]")
@@ -80,7 +81,7 @@ if(BUILD_APP)
     list(APPEND qt_tests app_random_edits_${part})
   endforeach()
 
-  list(APPEND qt_tests app_smoke_test app_edit app_analog app_curves app_diodes app_transistors app_mixed app_devices app_boards app_ui app_paint_scaled app_files app_polish app_simulation app_timing app_instruments)
+  list(APPEND qt_tests app_smoke_test app_edit app_analog app_curves app_diodes app_transistors app_mixed app_devices app_boards app_modules app_ui app_paint_scaled app_files app_polish app_simulation app_timing app_instruments)
   set_tests_properties(${qt_tests} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     TIMEOUT 120) # a dialog that nobody answers would wait forever
   set_tests_properties(app_paint_scaled PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.25")
