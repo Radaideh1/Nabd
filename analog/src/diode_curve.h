@@ -22,6 +22,7 @@ public:
 private:
   double ohms_, step_;     // step_: volts for e times the current
   double logSaturation_, saturation_; // very small, so the logarithm counts
+  double start_;      // of the equation, without the voltage
   double knee_ = 0;
 };
 

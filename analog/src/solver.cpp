@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -60,6 +61,11 @@ struct Element {
   std::size_t curve = 0;
   double offset = 0;               // of channels: added to the voltage of the gate
   double point = 0, gatePoint = 0; // the voltages at which the curve was last looked at
+  struct Tangent {
+    double current, slope, gateSlope; // of the current over the voltage, and over that of the gate
+  } tangent = {};
+  // Where `tangent` is right. Curves are slow to calculate and often asked twice at one point.
+  double tangentPoint = std::numeric_limits<double>::quiet_NaN(), tangentGate = tangentPoint;
   std::size_t column = 0; // of the current in the equations
   bool known = false;     // the current is determined
   bool inside = false;    // see PartType::needsSupply
@@ -279,7 +285,8 @@ double uneven(std::size_t n) {
 constexpr std::size_t kMaxLooks = 60; // at the curves, for one solution; and a few more for each transistor
 
 // Which system of an area: for a moment, for the shortest step, for a level.
-constexpr std::size_t kInstant = 0, kShortest = 1, kFirstLevel = 2;
+constexpr std::size_t kInstant = 0, kShortest = 1, kFirstLevel = 2, kLanding = kFirstLevel + kLevels;
+constexpr int kAfterSwitch = 8; // a good first level after a jump; if it is too long, it is tried again
 
 } // namespace
 
@@ -294,6 +301,8 @@ struct Simulator::State {
   Solution solution;
 
   std::vector<double> stores, newStores, base, slope, firstSlope, peak; // for each capacitor and inductor
+
+  std::vector<double> sums, sizes; // for isBalanced()
 
   double longest = 1e-3;
   double shortest = 0;  // the unit of time; all steps are powers of two of it
@@ -327,6 +336,7 @@ struct Simulator::State {
   bool followCurves(Area &area, const std::vector<double> &matrix, double leak, double pull = 0);
   bool letGo(Area &area, const std::vector<double> &matrix);
   bool isStable(Area &area, const std::vector<double> &matrix);
+  bool isBalanced(const Area &area);
   bool solveArea(Area &area, std::size_t system, double length, double time);
   void fail(Area &area);
   double tryStep(double length, std::size_t system);
@@ -456,8 +466,8 @@ void Simulator::State::analyse() {
       area.changes = area.changes || e->changes();
     }
     area.right.resize(area.size);
-    if (area.curved) area.matrices.resize(kFirstLevel + kLevels);
-    else area.systems.resize(kFirstLevel + kLevels);
+    if (area.curved) area.matrices.resize(kLanding + 1);
+    else area.systems.resize(kLanding + 1);
     changes = changes || area.changes;
     if (std::any_of(area.elements.begin(), area.elements.end(), [](const Element *e) { return e->stores(); })) simple = false;
   }
@@ -535,10 +545,8 @@ bool Simulator::State::followCurves(Area &area, const std::vector<double> &matri
   const Node ground = wires->find(kGround);
   const std::size_t size = area.size;
   const auto volts = [&](Node n) { return n == ground ? 0 : area.x[column[n]]; };
-  struct Tangent {
-    double current, slope, gateSlope; // at the point
-  };
-  const auto tangentOf = [&](const Element &e, double v, double gate) -> Tangent {
+  const auto tangentOf = [&](const Element &e, double v, double gate) -> Element::Tangent {
+    if (v == e.tangentPoint && gate == e.tangentGate) return e.tangent;
     if (e.kind == Element::Kind::Diode) {
       const auto [amperes, steepness] = elements->curves[e.curve].at(v);
       return {amperes, steepness, 0};
@@ -546,6 +554,7 @@ bool Simulator::State::followCurves(Area &area, const std::vector<double> &matri
     const auto [amperes, overGate, overDrain] = elements->channels[e.curve].at(gate, v);
     return {amperes, overDrain, overGate};
   };
+  const auto keep = [](Element &e, const Element::Tangent &t, double v, double gate) { e.tangent = t, e.tangentPoint = v, e.tangentGate = gate; };
   // In a chain of amplifiers one after the other comes to rest.
   const std::size_t most = kMaxLooks + 4 * area.channels;
   for (std::size_t look = 0; look < most; ++look) {
@@ -553,9 +562,10 @@ bool Simulator::State::followCurves(Area &area, const std::vector<double> &matri
     area.curvedRight = area.right;
     if (pull > 0)
       for (std::size_t n = 0; n < area.nodes.size(); ++n) area.matrix[n * size + n] += pull, area.curvedRight[n] += pull * area.pull[n]; // nodes have the first columns
-    for (const Element *e : area.elements) {
+    for (Element *e : area.elements) {
       if (!e->isCurved()) continue;
-      const Tangent t = tangentOf(*e, e->point, e->gatePoint);
+      const Element::Tangent t = tangentOf(*e, e->point, e->gatePoint);
+      keep(*e, t, e->point, e->gatePoint);
       const double rest = t.current - t.slope * e->point - t.gateSlope * (e->gatePoint - e->offset);
       const auto add = [&](Node row, Node n, double value) {
         if (n != ground && value != 0) area.matrix[column[row] * size + column[n]] += value;
@@ -575,13 +585,15 @@ bool Simulator::State::followCurves(Area &area, const std::vector<double> &matri
     bool found = true;
     for (Element *e : area.elements) {
       if (!e->isCurved()) continue;
-      const Tangent t = tangentOf(*e, e->point, e->gatePoint);
+      const Element::Tangent t = e->tangent;
       const double v = volts(e->a) - volts(e->b), gate = e->kind == Element::Kind::Channel ? volts(e->c) - volts(e->b) + e->offset : 0;
       e->flow = t.current + t.slope * (v - e->point) + t.gateSlope * (gate - e->gatePoint);
       e->current = e->flow + leak * v;
-      const double real = tangentOf(*e, v, gate).current;
+      const Element::Tangent there = tangentOf(*e, v, gate);
+      const double real = there.current;
       if (std::abs(real - e->flow) <= 1e-9 * std::abs(real) + 1e-18) {
         e->point = v, e->gatePoint = gate;
+        keep(*e, there, v, gate);
         continue;
       }
       found = false;
@@ -598,9 +610,40 @@ bool Simulator::State::followCurves(Area &area, const std::vector<double> &matri
       if (v > e->point) e->point = std::min(v, std::max(curve.knee(), e->flow > 0 ? curve.voltageFor(e->flow) : curve.knee()));
       else e->point = e->flow > 0 ? curve.voltageFor(e->flow) : v;
     }
-    if (found) return true;
+    if (found) return pull > 0 || isBalanced(area);
   }
   return false;
+}
+
+// Kirchhoff's law at every node, with the currents on the curves. Where numbers
+// far apart meet, the rounding of the tangents can hide that it does not hold.
+bool Simulator::State::isBalanced(const Area &area) {
+  const Node ground = wires->find(kGround);
+  const auto volts = [&](Node n) { return n == ground ? 0 : area.x[column[n]]; };
+  sums.assign(area.nodes.size(), 0);
+  sizes.assign(area.nodes.size(), 0);
+  const auto leaves = [&](Node n, double amperes) {
+    if (n != ground) sums[column[n]] += amperes, sizes[column[n]] += std::abs(amperes); // nodes have the first columns
+  };
+  for (const Element *e : area.elements) {
+    if (e->isCurved()) {
+      const double leak = e->current - e->flow;
+      leaves(e->a, e->shareA * e->flow + leak);
+      leaves(e->b, e->shareB * e->flow - leak);
+      if (e->shareC != 0) leaves(e->c, e->shareC * e->flow);
+      continue;
+    }
+    double amperes = 0;
+    if (e->kind == Element::Kind::Resistor) amperes = (volts(e->a) - volts(e->b)) / e->value;
+    else if (e->kind == Element::Kind::Transfer) amperes = (volts(e->c) - volts(e->d)) * e->value;
+    else if (e->kind == Element::Kind::Current) amperes = e->value;
+    else amperes = area.x[e->column];
+    leaves(e->a, amperes);
+    leaves(e->b, -amperes);
+  }
+  for (std::size_t n = 0; n < sums.size(); ++n)
+    if (!(std::abs(sums[n]) <= 1e-6 * sizes[n] + 1e-7)) return false;
+  return true;
 }
 
 bool Simulator::State::solveCurved(Area &area, const std::vector<double> &matrix) {
@@ -882,6 +925,8 @@ bool Simulator::setCircuit(std::vector<Part> parts, std::uint32_t netCount) {
   State &s = *state_;
   const bool same = s.elements && netCount == s.netCount &&
                     std::equal(parts.begin(), parts.end(), s.parts.begin(), s.parts.end(), [](const Part &a, const Part &b) { return a.type == b.type && a.nets == b.nets; });
+  // Only a driver switched, as with PWM: how large the charges get is still known.
+  const bool switched = same && std::equal(parts.begin(), parts.end(), s.parts.begin(), [](const Part &a, const Part &b) { return a.values == b.values && a.setting == b.setting; });
   const Elements next(parts, netCount); // throws before anything is changed
   const std::size_t stores = next.stores;
   s.parts = std::move(parts);
@@ -895,10 +940,13 @@ bool Simulator::setCircuit(std::vector<Part> parts, std::uint32_t netCount) {
   s.newStores.assign(stores, 0);
   s.slope.assign(stores, 0);
   s.firstSlope.assign(stores, 0);
-  s.peak.clear();
-  for (const double value : s.stores) s.peak.push_back(std::abs(value));
+  if (!switched) {
+    s.peak.clear();
+    for (const double value : s.stores) s.peak.push_back(std::abs(value));
+  }
   if (!same) s.elements.reset();
   s.rebuild();
+  if (switched) s.level = kAfterSwitch;
   return !same;
 }
 
@@ -969,7 +1017,7 @@ bool Simulator::step(double until, bool exactly, std::span<const Limit> limits) 
       if (e.kind == Element::Kind::Wave && e.wave.shape == Wave::Shape::Square &&
           std::llround((e.edge(e.half + 1) - s.origin) / s.shortest) <= s.units)
         ++e.half;
-    s.level = 0;
+    s.level = kAfterSwitch;
     s.showNow();
     return true;
   }
@@ -990,23 +1038,36 @@ bool Simulator::step(double until, bool exactly, std::span<const Limit> limits) 
     }
     s.level = kLevels - 1; // the way below finds the moment
   }
-  while (s.units % (std::int64_t{1} << s.level) != 0 || (edge && s.units + (std::int64_t{1} << s.level) > *edge)) --s.level;
+  while (s.units % (std::int64_t{1} << s.level) != 0) --s.level;
   for (;;) {
-    const std::int64_t units = std::int64_t{1} << s.level;
-    const double length = static_cast<double>(units) * s.shortest;
-    if (s.time() + length > until + s.shortest / 2) { // but for rounding
-      if (!exactly || s.level == 0) return false;
-      --s.level;
-      continue;
+    std::int64_t units = std::int64_t{1} << s.level;
+    // To the next jump or the end in one step instead of many short ones.
+    std::int64_t most = edge ? *edge - s.units : units;
+    if (s.time() + static_cast<double>(std::min(units, most)) * s.shortest > until + s.shortest / 2) { // but for rounding
+      if (!exactly) return false;
+      most = std::llround((until - s.time()) / s.shortest);
+      if (most <= 0) return false;
     }
-    const double error = s.tryStep(length, kFirstLevel + static_cast<std::size_t>(s.level));
+    bool landing = false;
+    if (most < units) {
+      units = most;
+      s.level = std::bit_width(static_cast<std::uint64_t>(units)) - 1;
+      landing = units != std::int64_t{1} << s.level;
+      if (landing)
+        for (Area &area : s.areas) {
+          if (area.curved) area.matrices[kLanding].clear();
+          else area.systems[kLanding].reset();
+        }
+    }
+    const double length = static_cast<double>(units) * s.shortest;
+    const double error = s.tryStep(length, landing ? kLanding : kFirstLevel + static_cast<std::size_t>(s.level));
     if (error > 1 && s.level > 0) {
       // The error grows with the square of the length.
       s.level = std::max(0, s.level - (error > 16 ? 3 : error > 4 ? 2 : 1));
       continue;
     }
     if (s.level > 0 && (s.movesContact() || std::any_of(limits.begin(), limits.end(), [&s](const Limit &limit) { return s.leaves(limit); }))) {
-      --s.level;
+      if (!landing) --s.level;
       continue;
     }
     for (const Area &area : s.areas)
@@ -1017,6 +1078,7 @@ bool Simulator::step(double until, bool exactly, std::span<const Limit> limits) 
             s.peak[e->store] = std::max(s.peak[e->store], std::abs(s.newStores[e->store]));
           }
     s.units += units;
+    if (landing) s.origin = s.time(), s.units = 0; // the next steps can be long
     if (error < 0.2 && s.level < kLevels - 1) ++s.level;
     s.publish();
     return true;

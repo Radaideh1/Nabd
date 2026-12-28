@@ -330,6 +330,32 @@ TEST_CASE("ideal parts that make endless currents or voltages for a moment") {
   }
 }
 
+TEST_CASE("a coil at a fast square wave is exact and needs few steps") {
+  // As a motor with PWM. Every jump used to begin with the shortest steps again.
+  constexpr double kVolts = 12, kOhms = 15, kHenry = 7.5e-3, kHalf = 0.5e-3;
+  Bench b;
+  b.add("square", {1, 0}, {kVolts, 0, 1 / (2 * kHalf)});
+  b.add("resistor", {1, 2}, {kOhms});
+  b.add("inductor", {2, 0}, {kHenry});
+  b.start(1e-3);
+  int steps = 0;
+  double worst = 0;
+  const double fades = std::exp(-kHalf * kOhms / kHenry);
+  std::vector<double> atJump{0}; // the current when each half period begins
+  for (int i = 0; i < 40; ++i) atJump.push_back(i % 2 == 0 ? kVolts / kOhms + (atJump.back() - kVolts / kOhms) * fades : atJump.back() * fades);
+  b.run(20e-3 - 1e-6, [&](double t) {
+    ++steps;
+    const double since = std::fmod(t, kHalf);
+    if (since < 1e-7 || since > kHalf - 1e-7) return; // it may be before or after the jump
+    const auto half = static_cast<std::size_t>(t / kHalf);
+    const double goal = half % 2 == 0 ? kVolts / kOhms : 0;
+    const double current = ((half % 2 == 0 ? kVolts : 0) - b.volts(2)) / kOhms;
+    worst = std::max(worst, std::abs(current - goal - (atJump[half] - goal) * std::exp(-since * kOhms / kHenry)));
+  });
+  CHECK(worst < 1e-4 * kVolts / kOhms);
+  CHECK(steps < 20 * 80);
+}
+
 TEST_CASE("the result does not depend on the slices of time") {
   const auto build = [](Bench &b) {
     b.add("ground", {0});

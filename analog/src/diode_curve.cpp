@@ -28,11 +28,12 @@ DiodeCurve::DiodeCurve(const Diode &d) : ohms_(d.ohms), step_(d.emission * kTher
   const double inner = (d.volts - d.amperes * d.ohms) / step_; // without the resistance
   logSaturation_ = std::log(d.amperes) - inner - std::log1p(-std::exp(-inner));
   saturation_ = std::exp(logSaturation_);
+  start_ = logSaturation_ + std::log(ohms_ / step_);
   knee_ = voltageFor(kNoticeable);
 }
 
 DiodeCurve::Point DiodeCurve::at(double volts) const {
-  const double w = lambert(logSaturation_ + std::log(ohms_ / step_) + (volts + saturation_ * ohms_) / step_);
+  const double w = lambert(start_ + (volts + saturation_ * ohms_) / step_);
   return {w * step_ / ohms_ - saturation_, w / ((1 + w) * ohms_)};
 }
 
