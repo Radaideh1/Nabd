@@ -60,8 +60,11 @@ public:
   const Board &board() const;
   const PinState &pin(int number) const; // of board().pins
   void setLevel(int number, bool high);  // as the circuit has it now
+  // Nothing outside decides the level. The pin keeps the last one, unless it has a
+  // resistor inside.
+  void setFloating(int number, bool floating);
   int voltagePin() const;
-  void answer(double volts);
+  void answer(std::optional<double> volts); // empty: nothing decides it
 
   std::string takeOutput();             // sent with Serial since the last call
   void receive(const std::string &text); // for Serial.read()

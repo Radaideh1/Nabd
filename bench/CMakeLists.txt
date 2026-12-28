@@ -14,3 +14,8 @@ add_executable(mixed_bench mixed_bench.cpp)
 target_link_libraries(mixed_bench PRIVATE io)
 enable_warnings(mixed_bench)
 add_test(NAME mixed_bench COMMAND mixed_bench)
+
+add_executable(board_bench board_bench.cpp)
+target_link_libraries(board_bench PRIVATE io)
+enable_warnings(board_bench)
+add_test(NAME board_bench COMMAND board_bench)

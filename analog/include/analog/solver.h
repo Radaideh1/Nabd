@@ -68,7 +68,12 @@ public:
   bool step(double until, std::span<const Limit> limits = {});
   // The same, but ends exactly at `until`, with shorter steps if necessary:
   // for the moment at which setCircuit() changes something.
-  bool stepExactly(double until);
+  bool stepExactly(double until, std::span<const Limit> limits = {});
+  // For a look at what comes next: goBack() undoes the steps after remember(), as
+  // long as setCircuit() was not called and no contact moved. The time has not
+  // gone on when a contact moved, so a step that takes time can always be undone.
+  void remember();
+  void goBack();
   const Solution &solution() const; // at time()
 
 private:

@@ -14,6 +14,8 @@ struct Wave {
   enum class Shape : std::uint8_t { Sine, Square }; // both start with their upper half
   Shape shape = Shape::Sine;
   double offset = 0, amplitude = 0, frequency = 1;
+  double duty = 0.5;  // of a square wave: how much of each period is the upper half
+  int steps = 128;    // at least so many in each period, if they can matter
 };
 
 // Lets a current through in one direction. It carries `amperes` at `volts`.
@@ -71,6 +73,19 @@ struct Parameter {
   const char *note = "";  // for the user who chooses the value
 };
 
+// What something outside of the analog circuit, such as a program, does with a pin.
+struct Drive {
+  enum class Kind : std::uint8_t {
+    None,     // nothing
+    Volts,    // gives this voltage
+    Pulses,   // gives this voltage for `duty` of each period, else 0
+    PullUp, PullDown,
+  };
+  Kind kind = Kind::None;
+  double volts = 0, frequency = 0, duty = 0;
+  bool operator==(const Drive &) const = default;
+};
+
 // Instance of a part in a circuit.
 struct PartType;
 struct Part {
@@ -80,6 +95,7 @@ struct Part {
   std::vector<double> values; // one for each parameter of the type
   double setting = 0;         // see Setting
   std::vector<std::uint32_t> nets; // for each pin; kOpen if not connected
+  std::vector<Drive> drives = {};  // for each pin of a board; none if empty
   bool operator==(const Part &) const = default;
 };
 

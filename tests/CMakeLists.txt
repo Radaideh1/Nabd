@@ -13,7 +13,9 @@ add_executable(unit_tests
   analog_time_test.cpp
   analog_transistor_test.cpp
   api_test.cpp
+  analog_pulse_test.cpp
   blocks_test.cpp
+  boards_test.cpp
   board.h
   chips_cmos_test.cpp
   chips_test.cpp

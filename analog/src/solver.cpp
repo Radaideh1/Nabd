@@ -77,6 +77,15 @@ struct Element {
   bool isCurved() const { return kind == Kind::Diode || kind == Kind::Channel; }
   bool changes() const { return kind == Kind::Wave || stores(); }
 
+  // When a square wave jumps for the nth time; the even ones go up.
+  double edge(std::int64_t n) const { return (static_cast<double>(n / 2) + (n % 2 != 0 ? wave.duty : 0)) / wave.frequency; }
+  // The last jump at or before this time. A little more, because a jump is rounded
+  // to a whole unit.
+  std::int64_t edgeBefore(double time) const {
+    const double turns = wave.frequency * time + 5e-6, whole = std::floor(turns);
+    return 2 * static_cast<std::int64_t>(whole) + (turns - whole >= wave.duty ? 1 : 0);
+  }
+
   double voltageAt(double time) const {
     if (kind == Kind::Voltage) return value;
     if (wave.shape == Wave::Shape::Square) return wave.offset + (half % 2 == 0 ? wave.amplitude : -wave.amplitude);
@@ -255,7 +264,6 @@ struct Area {
 const double kGamma = 1 - 1 / std::numbers::sqrt2;
 
 constexpr int kLevels = 13;            // the longest step is 2^12 of the shortest
-constexpr int kStepsPerPeriod = 128;   // at least, of every wave
 constexpr double kTolerance = 3e-4;    // of the simple estimate below; the real error is far smaller
 constexpr double kSmallest = 1e-6;     // volts or amperes that are worth being followed
 
@@ -294,6 +302,20 @@ struct Simulator::State {
   int level = 0;        // of the next step
   std::vector<std::uint8_t> moved; // for each contact
   bool changes = false;
+  bool simple = false; // nothing that changes has a past, so every step is exact
+  bool hasSine = false;
+
+  struct Saved {
+    std::vector<double> stores, peak;
+    double origin = 0;
+    std::int64_t units = 0;
+    int level = 0;
+    std::vector<Element> elements;
+    std::vector<bool> joined, solved;
+    std::vector<std::vector<double>> x;
+    std::vector<std::optional<double>> voltage;
+    Solution solution;
+  } saved;
 
   double time() const { return origin + static_cast<double>(units) * shortest; }
 
@@ -324,6 +346,7 @@ void Simulator::State::analyse() {
   solution = {};
   areas.clear();
   changes = false;
+  simple = true;
   const auto fault = [&](Fault::Kind kind, std::vector<std::size_t> causes) {
     std::sort(causes.begin(), causes.end());
     causes.erase(std::unique(causes.begin(), causes.end()), causes.end());
@@ -436,6 +459,7 @@ void Simulator::State::analyse() {
     if (area.curved) area.matrices.resize(kFirstLevel + kLevels);
     else area.systems.resize(kFirstLevel + kLevels);
     changes = changes || area.changes;
+    if (std::any_of(area.elements.begin(), area.elements.end(), [](const Element *e) { return e->stores(); })) simple = false;
   }
 }
 
@@ -445,16 +469,16 @@ void Simulator::State::chooseUnit() {
   origin = time();
   units = 0;
   level = 0;
-  double fastest = 0;
+  double rate = 0; // of steps
+  hasSine = false;
   for (const Element &e : elements->list)
-    if (e.kind == Element::Kind::Wave) fastest = std::max(fastest, e.wave.frequency);
+    if (e.kind == Element::Kind::Wave) rate = std::max(rate, e.wave.frequency * e.wave.steps), hasSine = hasSine || e.wave.shape == Wave::Shape::Sine;
   double step = longest;
-  if (fastest > 0)
-    for (step = 1 / (fastest * kStepsPerPeriod); step > longest;) step /= 2;
+  if (rate > 0)
+    for (step = 1 / rate; step > longest;) step /= 2;
   shortest = std::ldexp(step, 1 - kLevels);
-  // A little more, because a jump is rounded to a whole unit.
   for (Element &e : elements->list)
-    if (e.kind == Element::Kind::Wave) e.half = static_cast<std::int64_t>(std::floor(2 * e.wave.frequency * time() + 1e-5));
+    if (e.kind == Element::Kind::Wave) e.half = e.edgeBefore(time());
   for (Area &area : areas) {
     for (auto &system : area.systems) system.reset();
     for (auto &matrix : area.matrices) matrix.clear();
@@ -466,8 +490,7 @@ std::optional<std::int64_t> Simulator::State::nextEdge() {
   std::optional<std::int64_t> next;
   for (const Element &e : elements->list) {
     if (e.kind != Element::Kind::Wave || e.wave.shape != Wave::Shape::Square) continue;
-    const double time = static_cast<double>(e.half + 1) / (2 * e.wave.frequency);
-    const std::int64_t at = std::max(units, static_cast<std::int64_t>(std::llround((time - origin) / shortest)));
+    const std::int64_t at = std::max(units, static_cast<std::int64_t>(std::llround((e.edge(e.half + 1) - origin) / shortest)));
     if (!next || at < *next) next = at;
   }
   return next;
@@ -904,7 +927,32 @@ bool Simulator::changesWithTime() const { return state_->changes; }
 const Solution &Simulator::solution() const { return state_->solution; }
 
 bool Simulator::step(double until, std::span<const Limit> limits) { return step(until, false, limits); }
-bool Simulator::stepExactly(double until) { return step(until, true, {}); }
+bool Simulator::stepExactly(double until, std::span<const Limit> limits) { return step(until, true, limits); }
+
+void Simulator::remember() {
+  const State &s = *state_;
+  State::Saved &to = state_->saved;
+  to.stores = s.stores, to.peak = s.peak;
+  to.origin = s.origin, to.units = s.units, to.level = s.level;
+  to.elements = s.elements->list;
+  to.joined = s.elements->joined;
+  to.solved.resize(s.areas.size()), to.x.resize(s.areas.size());
+  for (std::size_t i = 0; i < s.areas.size(); ++i) to.solved[i] = s.areas[i].solved, to.x[i] = s.areas[i].x;
+  to.voltage = s.voltage;
+  to.solution = s.solution;
+}
+
+void Simulator::goBack() {
+  State &s = *state_;
+  const State::Saved &from = s.saved;
+  s.stores = from.stores, s.peak = from.peak;
+  s.origin = from.origin, s.units = from.units, s.level = from.level;
+  std::copy(from.elements.begin(), from.elements.end(), s.elements->list.begin()); // the areas point into the list
+  s.elements->joined = from.joined;
+  for (std::size_t i = 0; i < s.areas.size(); ++i) s.areas[i].solved = from.solved[i], s.areas[i].x = from.x[i];
+  s.voltage = from.voltage;
+  s.solution = from.solution;
+}
 
 bool Simulator::step(double until, bool exactly, std::span<const Limit> limits) {
   State &s = *state_;
@@ -919,11 +967,28 @@ bool Simulator::step(double until, bool exactly, std::span<const Limit> limits) 
   if (edge && *edge == s.units) { // the values before it were the last step
     for (Element &e : s.elements->list)
       if (e.kind == Element::Kind::Wave && e.wave.shape == Wave::Shape::Square &&
-          std::llround((static_cast<double>(e.half + 1) / (2 * e.wave.frequency) - s.origin) / s.shortest) <= s.units)
+          std::llround((e.edge(e.half + 1) - s.origin) / s.shortest) <= s.units)
         ++e.half;
     s.level = 0;
     s.showNow();
     return true;
+  }
+  // Without a past, a step can be as long as nothing happens.
+  if (s.simple) {
+    std::int64_t units = s.hasSine ? std::int64_t{1} << (kLevels - 1) : std::max<std::int64_t>(1, static_cast<std::int64_t>(s.longest / s.shortest));
+    if (edge) units = std::min(units, *edge - s.units);
+    const double length = static_cast<double>(units) * s.shortest;
+    if (s.time() + length > until + s.shortest / 2) {
+      if (!exactly) return false;
+    } else {
+      s.level = kLevels - 1;
+      if (std::isfinite(s.tryStep(length, kFirstLevel)) && std::none_of(limits.begin(), limits.end(), [&s](const Limit &limit) { return s.leaves(limit); })) {
+        s.units += units;
+        s.publish();
+        return true;
+      }
+    }
+    s.level = kLevels - 1; // the way below finds the moment
   }
   while (s.units % (std::int64_t{1} << s.level) != 0 || (edge && s.units + (std::int64_t{1} << s.level) > *edge)) --s.level;
   for (;;) {

@@ -70,14 +70,57 @@ Logic Bridge::levelOf(std::size_t shared, const core::Simulator &digital, const 
 }
 
 // Between them the nets keep the levels that they have.
-std::vector<analog::Limit> Bridge::limits(const core::Simulator &digital) const {
+std::vector<analog::Limit> Bridge::limits(const core::Simulator &digital, const Boards *boards) const {
   constexpr double kFar = std::numeric_limits<double>::infinity();
   std::vector<analog::Limit> limits;
   for (const std::uint32_t net : nets_) {
     const Logic level = digital.net(core::NetId{net});
     limits.push_back({net, level == Logic::Zero ? -kFar : kLow, level == Logic::One ? kFar : kHigh});
   }
+  if (boards) boards->addLimits(limits);
   return limits;
+}
+
+bool Bridge::stepWithBoards(analog::Simulator &analog, Boards &boards, double until, bool exactly, std::span<const analog::Limit> limits, const Run &how) const {
+  const auto observe = [&](double length) {
+    if (how.observe) how.observe(length);
+  };
+  const double before = analog.time();
+  double now = before;
+  if (boards.mustStart()) {
+    observe(0);
+  } else if (analog.changesWithTime()) {
+    // The circuit goes first, because the programs need to know when a level
+    // changes. If one of them does something before, the step is taken back.
+    analog.remember();
+    if (!(exactly ? analog.stepExactly(until, limits) : analog.step(until, limits))) return false;
+    now = analog.time();
+    const double reached = now > before ? boards.run(now, how.goOn) : now;
+    if (reached < now) {
+      analog.goBack();
+      for (double last = before; analog.stepExactly(reached); last = analog.time()) observe(analog.time() - last);
+      now = reached;
+    } else {
+      observe(now - before);
+    }
+  } else {
+    if (!(until > before)) return false;
+    now = boards.run(until, how.goOn);
+    analog.step(now);
+    observe(analog.time() - before);
+  }
+  boards.takeLevels(analog.solution());
+  if (boards.answer(now, analog.solution())) {
+    std::vector<analog::Part> parts = analog.parts();
+    boards.drive(parts);
+    if (parts != analog.parts()) {
+      const auto nets = static_cast<std::uint32_t>(analog.solution().voltages.size());
+      analog.setCircuit(std::move(parts), nets);
+      observe(0);
+    }
+    boards.takeLevels(analog.solution());
+  }
+  return true;
 }
 
 void Bridge::takeVoltages(core::Simulator &digital, const analog::Simulator &analog) const {
@@ -101,7 +144,15 @@ bool Bridge::updateOutputs(const core::Simulator &digital, analog::Simulator &an
   return true;
 }
 
-void Bridge::run(core::Simulator &digital, analog::Simulator &analog, double seconds, const Run &how) {
+void Bridge::run(core::Simulator &digital, analog::Simulator &analog, double seconds, const Run &asked) {
+  Run how = asked;
+  bool enough = false; // goOn() was asked and said no
+  if (asked.goOn)
+    how.goOn = [&] {
+      enough = enough || !asked.goOn();
+      return !enough;
+    };
+  Boards *const boards = how.boards && !how.boards->empty() ? how.boards : nullptr;
   const double end = target_ += seconds;
   const auto moveTo = [&](double time) {
     const double ticks = fraction_ + std::max(0.0, time - time_) * how.ticksPerSecond, whole = std::floor(ticks);
@@ -109,13 +160,14 @@ void Bridge::run(core::Simulator &digital, analog::Simulator &analog, double sec
     fraction_ = ticks - whole;
     time_ = std::max(time_, time);
   };
-  std::vector<analog::Limit> levels = limits(digital);
+  std::vector<analog::Limit> levels = limits(digital, boards);
   const auto take = [&] {
     takeVoltages(digital, analog);
-    levels = limits(digital);
+    if (boards) boards->takeLevels(analog.solution());
+    levels = limits(digital, boards);
   };
   for (int work = 1;; ++work) {
-    if (work % kStepsPerCheck == 0 && how.goOn && !how.goOn()) {
+    if (enough || (work % kStepsPerCheck == 0 && how.goOn && !how.goOn())) {
       target_ = std::max(time_, analog.time());
       return;
     }
@@ -126,8 +178,9 @@ void Bridge::run(core::Simulator &digital, analog::Simulator &analog, double sec
     // The analog circuit goes first. When a voltage passes a level, the digital
     // circuit follows to that moment.
     const double before = analog.time();
-    if (analog.step(std::min(event, end), levels)) {
-      if (how.observe) how.observe(analog.time() - before);
+    if (boards ? stepWithBoards(analog, *boards, std::min(event, end), event <= end, levels, how) : analog.step(std::min(event, end), levels)) {
+      if (boards) levels = limits(digital, boards);
+      else if (how.observe) how.observe(analog.time() - before);
       bool passed = false;
       for (std::size_t i = 0; i < nets_.size(); ++i) passed = passed || levelOf(i, digital, analog.solution()) != digital.net(core::NetId{nets_[i]});
       if (!passed) continue;

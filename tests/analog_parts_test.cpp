@@ -563,6 +563,7 @@ TEST_CASE("Kirchhoff's laws hold in random circuits with these parts") {
       for (const Parameter &p : type->parameters) values.push_back(p.standard);
       std::vector<std::uint32_t> pins;
       for (std::uint32_t pin = 0; pin < type->pins; ++pin) pins.push_back(pick(7));
+      if (type->id == "esp32") pins[13] = pins[28] = 0; // its ground pins are like the ground symbol
       b.parts.push_back({type, std::move(values), pick(101) / 100.0, std::move(pins)});
       b.add("resistor", {pick(7), 3 + pick(4)}, {100.0 * (1 + pick(100))});
     }

@@ -102,6 +102,7 @@ struct Machine::State {
     PinState state;
     bool latch = false; // what digitalWrite() said last
     bool level = false; // from outside
+    bool floating = false;
     bool isPulsed = false; // belongs to analogWrite(), ledc or tone()
     int channel = -1;   // of ledc
     Nanoseconds toneEnds = kNever;
@@ -181,11 +182,11 @@ struct Machine::State {
 
   void pinsOff() {
     for (Pin &p : pins) {
-      const bool level = p.level;
+      const bool level = p.level, floating = p.floating;
       const Gpio *gpio = p.gpio;
       if (p.state != PinState{}) changed = true;
       p = {};
-      p.gpio = gpio, p.level = level;
+      p.gpio = gpio, p.level = level, p.floating = floating;
     }
     toneEnds = kNever;
   }
@@ -421,6 +422,10 @@ struct Machine::State {
       change(*p, {PinState::Mode::Input});
     }
     if (p->state.mode == PinState::Mode::Output) return p->state.volts > board.volts / 2;
+    if (p->floating) {
+      if (p->state.mode == PinState::Mode::PullUp || p->state.mode == PinState::Mode::PullDown) return p->state.mode == PinState::Mode::PullUp;
+      note("Nothing decides the level of " + name(number) + ", so a real one would change at random. Use INPUT_PULLUP or a resistor.");
+    }
     return p->level;
   }
 
@@ -1205,9 +1210,14 @@ void Machine::setLevel(int number, bool high) {
 }
 
 int Machine::voltagePin() const { return state_->asking; }
-void Machine::answer(double volts) {
+void Machine::setFloating(int number, bool floating) {
+  if (number >= 0 && static_cast<std::size_t>(number) < state_->pins.size()) state_->pins[static_cast<std::size_t>(number)].floating = floating;
+}
+void Machine::answer(std::optional<double> measured) {
   State &s = *state_;
   if (s.asking < 0) return;
+  if (!measured) s.note("Nothing decides the voltage at " + State::name(s.asking) + ". analogRead() gives 0 here, and any number in a real circuit.");
+  const double volts = measured.value_or(0);
   s.asking = -1;
   const double most = (1 << kAdcBits) - 1;
   const auto raw = static_cast<std::int64_t>(std::clamp(std::round(volts / s.board.volts * most), 0.0, most));

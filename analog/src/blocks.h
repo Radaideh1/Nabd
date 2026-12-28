@@ -34,5 +34,6 @@ template <int Milli> double mostCurrent(const Part &, const PartResult &r) {
 std::span<const PartType> sensorTypes();
 std::span<const PartType> outputTypes(); // and switches, relay and fuse
 std::span<const PartType> analogChipTypes();
+std::span<const PartType> boardTypes();
 
 } // namespace analog

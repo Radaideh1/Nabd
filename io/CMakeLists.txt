@@ -1,4 +1,4 @@
-# Document model and project files. Depends on core and analog: never link Qt here.
+# Document model and project files. Depends on core, analog and mcu: never link Qt here.
 include(FetchContent)
 FetchContent_Declare(nlohmann_json
   URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
@@ -7,7 +7,7 @@ FetchContent_Declare(nlohmann_json
   SYSTEM)
 FetchContent_MakeAvailable(nlohmann_json)
 
-add_library(io STATIC src/bridge.cpp src/circuit.cpp src/project_file.cpp)
+add_library(io STATIC src/boards.cpp src/bridge.cpp src/circuit.cpp src/project_file.cpp)
 target_include_directories(io PUBLIC include)
-target_link_libraries(io PUBLIC analog core PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(io PUBLIC analog core mcu PRIVATE nlohmann_json::nlohmann_json)
 enable_warnings(io)

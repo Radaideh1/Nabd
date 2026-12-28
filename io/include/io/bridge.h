@@ -3,6 +3,7 @@
 
 #include "analog/solver.h"
 #include "core/simulator.h"
+#include "io/boards.h"
 #include "io/circuit.h"
 
 #include <functional>
@@ -37,6 +38,9 @@ public:
     std::function<void(double)> observe;
     // Asked now and then; false ends the run early.
     std::function<bool()> goOn;
+    // The programs in the circuit. Their pins must be in the analog parts, see
+    // Boards::drive(), and they must have the levels.
+    Boards *boards = nullptr;
   };
   // Lets `seconds` pass in both. The analog parts must be those of the circuit
   // followed by parts(). The result does not depend on how a time is divided.
@@ -52,7 +56,10 @@ private:
   };
   double setting(const Output &output, const core::Simulator &digital) const;
   core::Logic levelOf(std::size_t shared, const core::Simulator &digital, const analog::Solution &solution) const;
-  std::vector<analog::Limit> limits(const core::Simulator &digital) const;
+  std::vector<analog::Limit> limits(const core::Simulator &digital, const Boards *boards) const;
+  // One step of the analog circuit, and the boards with it. False if it would go
+  // beyond `until`.
+  bool stepWithBoards(analog::Simulator &analog, Boards &boards, double until, bool exactly, std::span<const analog::Limit> limits, const Run &how) const;
   bool updateOutputs(const core::Simulator &digital, analog::Simulator &analog, const Run &how) const;
 
   std::vector<std::uint32_t> nets_;
