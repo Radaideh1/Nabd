@@ -493,3 +493,38 @@ rise more than once, so all bits become X and not only the lowest.
   The part goes on working, so that the student can see the numbers and correct the circuit.
 - Other diodes have no such limit. The first moment of a smoothing capacitor would trigger
   it in every rectifier, although real diodes stand that.
+
+## 51. Transistors
+
+- A bipolar transistor follows the equations of Ebers and Moll: two junctions, and a share
+  of the current of each goes over to the other side. The user gives the current gain. Backwards
+  the gain is 1. The junctions break through at 1000 V.
+- There is no Early effect: the collector current does not depend on the collector voltage
+  while the transistor is active. This matches what is taught first.
+- A field-effect transistor follows the square law of Shichman and Hodges, with the diode of
+  its body between source and drain. The user gives threshold voltage and K. The current grows
+  by 0.2 % for each volt at the drain; without that, the voltage in the middle of a CMOS inverter
+  would not be determined. The gate takes no current and has no capacitance.
+- An open gate has the voltage of the source, so that the transistor is off. A real one picks
+  up charge and does anything.
+- NPN and N-channel have the emitter or source at the bottom, PNP and P-channel on top,
+  because they are drawn that way in most circuits.
+- The model is general and has no names of real types. The search finds them under well-known
+  names such as 2N2222.
+- The limit is the current of the strongest pin. There is no limit for the power.
+
+## 52. Circuits with two states
+
+- A flip-flop of two transistors has three solutions. The one in the middle is like a ball on
+  the tip of a hill and never lasts in reality. The solver recognises it by the sign of a
+  determinant, gives the circuit a push of a few millivolts and follows it down. The push is
+  always the same, so the result is too.
+- After a switch is used or a value is changed, the solver begins at the state from before. So a
+  flip-flop remembers.
+- A long chain of inverters with an input exactly in the middle makes the rounding of the
+  computer as large as the supply. Only then, as a last resort, the gates get a fixed difference of
+  less than a microvolt, because real transistors are never quite alike.
+- Of 10,000 random circuits with extreme values and many transistors two could not be solved.
+  They give the message, never a wrong number.
+- The period of a blinker was compared with a separate calculation outside of the program (0.6 %
+  less with the steps of the window, 0.05 % with fine steps).

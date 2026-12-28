@@ -17,6 +17,7 @@ Pins, symbols and texts are our own work.
 | 4000 series | 67 chips |
 | Analog parts | ground, resistor, potentiometer, capacitor, inductor, switch in a line |
 | Analog diodes | diode, Schottky diode, Zener diode, LED with two pins, bridge rectifier |
+| Analog transistors | NPN and PNP transistor, N-channel and P-channel MOSFET |
 | Analog sources | battery, voltage source, current source, sine source, square wave source |
 | Analog meters | voltmeter, ammeter |
 | Instruments | timing diagram and curves of voltage and current (in place of SCOPE) |
@@ -38,7 +39,7 @@ with set and reset (SR, SRN, RN) are ours with S and R, or the 7474, 7476 and 74
 ## Analog parts still missing
 
 The analog engine (folder `analog/`) follows circuits through time. The next
-steps are agreed in `CLAUDE.md`: transistors; and then analog and digital parts in one circuit.
+steps are agreed in `CLAUDE.md`: analog and digital parts in one circuit comes next.
 
 What is not part of these steps, by how many students need it:
 

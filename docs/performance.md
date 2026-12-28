@@ -52,6 +52,14 @@ rectifiers with a capacitor and a load, side by side at one source of 1 kHz:
 | 1 | 7.8 us | 170 |
 | 10 | 81 us | 170 |
 
+Transistors, with 1 kHz at the input:
+
+| Circuit | One step | Steps for a period |
+|---|---|---|
+| 1 amplifier | 5.3 us | 130 |
+| 10 amplifiers side by side | 74 us | 130 |
+| 10 CMOS inverters in a row, square wave | 44 us | 150 |
+
 With automatic speed the window needs a few hundred steps per second, so there is much
 room. A circuit that is too large for the chosen speed runs slower and does not block.
 The matrix is a full one. If large circuits are too slow, a sparse one is the first thing

@@ -35,6 +35,8 @@ To start with a finished circuit, open one under File > Examples.
   back, and click to set a marker: the distance from it is shown as time and as frequency.
 - An LED with two pins shines with its current and needs a resistor: a message comes when a real one
   would break. Its forward voltage decides its color.
+- Transistors: point at one to see its voltages and currents (VBE, VCE, IB, IC or VGS, VDS, ID). NPN and
+  N-channel have the emitter or source at the bottom, PNP and P-channel on top.
 - "Analog time per second" is the slow motion for fast circuits. Automatic fits the slowest wave.
 - Analog and digital parts can be in one drawing, but not wired together yet.
 - Press F2 to name the selected component. The right mouse button opens a menu.
