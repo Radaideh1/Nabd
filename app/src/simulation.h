@@ -3,6 +3,7 @@
 
 #include "analog/solver.h"
 #include "core/simulator.h"
+#include "curve_log.h"
 #include "io/circuit.h"
 #include "signal_log.h"
 
@@ -37,12 +38,21 @@ public:
   core::Tick time() const { return simulator_ ? simulator_->now() : 0; }
   double clockFrequency() const { return clockFrequency_; }
 
+  // Analog circuits have a time of their own, in seconds. It can run slower
+  // than the clock on the wall, so that fast circuits can be watched.
+  bool hasAnalogParts() const { return !circuit_.analogParts.empty(); }
+  bool changesWithTime() const { return analog_.changesWithTime(); }
+  double analogTime() const { return analog_.time(); }
+  double analogSpeed() const; // analog seconds for each second
+  bool analogSpeedAutomatic() const { return !chosenSpeed_; }
+
   // Current values; empty for items that are not part of the simulation.
   std::optional<core::Logic> wireValue(io::ItemId wire) const;
   std::optional<core::Logic> junctionValue(io::ItemId junction) const;
   std::optional<core::Logic> pinValue(io::ItemId component, std::uint32_t pin) const;
   // Number of the net a wire belongs to.
   std::optional<std::uint32_t> wireNet(io::ItemId wire) const;
+  bool isAnalogNet(std::uint32_t net) const { return net >= circuit_.digitalNets; }
   // Number of the net at a pin; empty for a pin without a wire.
   std::optional<std::uint32_t> pinNet(io::ItemId component, std::uint32_t pin) const;
   // Analog results. The voltage of a wire is empty if it is digital or not
@@ -73,6 +83,10 @@ public:
   void record(const std::set<std::uint32_t> &nets);
   const SignalLog &log() const { return log_; }
 
+  // Records these from now on. Wires and parts that have no such value give gaps.
+  void setProbes(const std::vector<Probe> &probes);
+  const CurveLog &curves() const { return curves_; }
+
   // Runs for this much time on the user's clock. Called by the timer.
   void advance(double seconds);
 
@@ -82,6 +96,7 @@ public slots:
   void reset();
   // Hertz of a clock component with the default period.
   void setClockFrequency(double hertz);
+  void setAnalogSpeed(std::optional<double> speed); // empty: fits the slowest wave of the circuit
 
   void toggle(io::ItemId component);        // switches only, also analog ones
   void pressButton(io::ItemId component);   // buttons and pulsers only
@@ -98,8 +113,13 @@ signals:
 
 private:
   void setInput(io::ItemId component, core::Logic value);
-  // Works out the analog parts again if something about them changed.
-  void solveAnalog();
+  // Tells the analog engine if something about its parts changed.
+  void updateAnalog();
+  void applySpeed();
+  void checkProblem();
+  void takeProbeValues();
+  void advanceDigital(double seconds);
+  void advanceAnalog(double seconds);
   const analog::Part *analogPart(io::ItemId component) const;
   bool hasSetting(io::ItemId component, analog::Setting setting) const;
   void afterRun();
@@ -113,8 +133,11 @@ private:
   io::Circuit circuit_;
   std::optional<core::Simulator> simulator_;
   SignalLog log_;
-  std::vector<analog::Part> analogParts_; // with the switches and sliders as they stand
-  analog::Solution solution_;
+  analog::Simulator analog_; // its parts have the switches and sliders as they stand
+  double analogTarget_ = 0;  // time that should be reached by now
+  std::optional<double> chosenSpeed_;
+  CurveLog curves_;
+  std::vector<double> probeValues_;
   Problem problem_ = Problem::None;
   std::set<io::ItemId> causes_;
   std::map<io::ItemId, core::Logic> positions_; // of switches and buttons, also analog switches

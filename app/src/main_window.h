@@ -15,6 +15,7 @@ namespace app {
 class EditorScene;
 class EditorView;
 struct Example;
+class Curves;
 class Palette;
 class TimingDiagram;
 
@@ -30,6 +31,7 @@ public:
   EditorScene &scene() { return *scene_; }
   EditorView &view() { return *view_; }
   TimingDiagram &timing() { return *timing_; }
+  Curves &curves() { return *curves_; }
 
   // Both show a message and return false if it did not work.
   bool openFile(const QString &path);
@@ -73,6 +75,8 @@ private:
   Palette *palette_;
   TimingDiagram *timing_;
   QDockWidget *timingDock_;
+  Curves *curves_;
+  QDockWidget *curvesDock_;
   QLabel *warning_;  // the circuit does not settle
   QLabel *joined_;   // outputs are wired together
   QLabel *problem_;  // of the analog parts

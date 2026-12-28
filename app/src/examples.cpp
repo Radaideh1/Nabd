@@ -437,6 +437,78 @@ Document bridge() {
   return d.doc;
 }
 
+Document charging() {
+  Drawing d;
+  const ItemId battery = d.addAnalog("battery", {0, 9}), charge = d.addAnalog("contact", {8, 0}, 0, {}, "Charge");
+  const ItemId discharge = d.addAnalog("contact", {15, 9}, 1, {}, "Discharge"), r = d.addAnalog("resistor", {22, 0}, 0, {1000}, "R");
+  const ItemId ammeter = d.addAnalog("ammeter", {32, 0}, 0, {}, "Current"), c = d.addAnalog("capacitor", {40, 9}, 1, {1e-3}, "C");
+  const ItemId meter = d.addAnalog("voltmeter", {52, 9}, 1, {}, "Voltage"), ground = d.addAnalog("ground", {15, 20});
+  d.wire(battery, 0, charge, 0);
+  d.wire(charge, 1, r, 0);
+  d.wire(r, 0, discharge, 0);
+  d.wire(r, 1, ammeter, 0);
+  d.wire(ammeter, 1, c, 0);
+  d.wire(c, 0, meter, 0);
+  d.wire(discharge, 1, ground, 0);
+  d.wire(battery, 1, ground, 0);
+  d.wire(c, 1, ground, 0);
+  d.wire(meter, 1, ground, 0);
+  return d.doc;
+}
+
+Document lowPass() {
+  Drawing d;
+  const ItemId source = d.addAnalog("sine", {0, 9}), r = d.addAnalog("resistor", {20, 0}, 0, {1000}, "R");
+  const ItemId in = d.addAnalog("voltmeter", {12, 9}, 1, {}, "In"), c = d.addAnalog("capacitor", {28, 9}, 1, {1e-7}, "C");
+  const ItemId out = d.addAnalog("voltmeter", {41, 9}, 1, {}, "Out"), ground = d.addAnalog("ground", {20, 20});
+  d.wire(source, 0, r, 0);
+  d.wire(r, 0, in, 0);
+  d.wire(r, 1, c, 0);
+  d.wire(c, 0, out, 0);
+  d.wire(source, 1, ground, 0);
+  d.wire(in, 1, ground, 0);
+  d.wire(c, 1, ground, 0);
+  d.wire(out, 1, ground, 0);
+  return d.doc;
+}
+
+// Source, coil, capacitor and resistor in one line; a voltmeter is at the last one.
+Document seriesCircuit(const char *type, std::vector<double> wave, const char *middle, double middleValue, const char *last, double lastValue, const char *lastName) {
+  Drawing d;
+  const ItemId source = d.addAnalog(type, {0, 9}, 0, std::move(wave));
+  const ItemId in = d.addAnalog("voltmeter", {12, 9}, 1, {}, "In"), coil = d.addAnalog("inductor", {20, 0}, 0, {0.1}, "L");
+  const ItemId second = d.addAnalog(middle, {30, 0}, 0, {middleValue}, middle[0] == 'c' ? "C" : "R");
+  const ItemId third = d.addAnalog(last, {38, 9}, 1, {lastValue}, last[0] == 'c' ? "C" : "R");
+  const ItemId out = d.addAnalog("voltmeter", {51, 9}, 1, {}, lastName), ground = d.addAnalog("ground", {25, 20});
+  d.wire(source, 0, coil, 0);
+  d.wire(coil, 0, in, 0);
+  d.wire(coil, 1, second, 0);
+  d.wire(second, 1, third, 0);
+  d.wire(third, 0, out, 0);
+  d.wire(source, 1, ground, 0);
+  d.wire(in, 1, ground, 0);
+  d.wire(third, 1, ground, 0);
+  d.wire(out, 1, ground, 0);
+  return d.doc;
+}
+Document resonance() { return seriesCircuit("sine", {5, 500, 0}, "capacitor", 1e-6, "resistor", 100, "At R"); }
+Document ringing() { return seriesCircuit("square", {5, 0, 50}, "resistor", 40, "capacitor", 1e-6, "At C"); }
+
+Document coil() {
+  Drawing d;
+  const ItemId source = d.addAnalog("square", {0, 9}), r = d.addAnalog("resistor", {10, 0}, 0, {100}, "R");
+  const ItemId meter = d.addAnalog("ammeter", {20, 0}, 0, {}, "Current"), l = d.addAnalog("inductor", {29, 9}, 1, {0.01}, "L");
+  const ItemId volts = d.addAnalog("voltmeter", {42, 9}, 1, {}, "Coil"), ground = d.addAnalog("ground", {15, 20});
+  d.wire(source, 0, r, 0);
+  d.wire(r, 1, meter, 0);
+  d.wire(meter, 1, l, 0);
+  d.wire(l, 0, volts, 0);
+  d.wire(source, 1, ground, 0);
+  d.wire(l, 1, ground, 0);
+  d.wire(volts, 1, ground, 0);
+  return d.doc;
+}
+
 } // namespace
 
 const std::vector<Example> &examples() {
@@ -489,6 +561,16 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Click along the potentiometer to move its slider. The voltmeter shows the part of the 10 V below the slider."), slider},
       {analog, QT_TRANSLATE_NOOP("Examples", "Wheatstone bridge"),
        QT_TRANSLATE_NOOP("Examples", "Move the slider until the voltmeter shows 0 V. Then both sides divide the voltage alike: R1 / R2 = R3 / the resistance in use."), bridge},
+      {analog, QT_TRANSLATE_NOOP("Examples", "Charging a capacitor"),
+       QT_TRANSLATE_NOOP("Examples", "Click Charge. After R × C = 1 second the capacitor has 63 % of 9 V, after 5 seconds almost all. Open Charge and close Discharge to empty it."), charging},
+      {analog, QT_TRANSLATE_NOOP("Examples", "Current in a coil"),
+       QT_TRANSLATE_NOOP("Examples", "A coil does not let its current jump: it rises and falls slowly while the voltage jumps. Try 1 mH and 50 mH."), coil},
+      {analog, QT_TRANSLATE_NOOP("Examples", "Low-pass filter"),
+       QT_TRANSLATE_NOOP("Examples", "Out is smaller than In and comes later. Double-click the source and try 100 Hz and 10k: high frequencies are held back."), lowPass},
+      {analog, QT_TRANSLATE_NOOP("Examples", "Resonance"),
+       QT_TRANSLATE_NOOP("Examples", "At 503 Hz coil and capacitor cancel each other and R gets the whole 5 V. Double-click the source and try 250 Hz or 1k."), resonance},
+      {analog, QT_TRANSLATE_NOOP("Examples", "Ringing"),
+       QT_TRANSLATE_NOOP("Examples", "Every jump makes coil and capacitor swing at 503 Hz. R takes the energy away: with 632 Ω or more nothing swings any more."), ringing},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <limits>
 #include <utility>
 
 namespace app {
@@ -19,6 +20,10 @@ constexpr int kMaxSliceMs = 12;                 // work per frame
 constexpr double kMaxCatchUp = 0.1;             // seconds, after the window was blocked
 constexpr std::uint64_t kEventsPerCheck = 5000; // events between two looks at the time
 constexpr core::Tick kFirstCheck = 200;         // ticks
+constexpr int kStepsPerCheck = 20;              // of the analog engine, between two looks at the time
+constexpr double kStepSeconds = 0.02;          // on the wall, for a single step of an analog circuit
+constexpr double kSpansPerSecond = 250;         // of the recorded curves, per second on the wall
+constexpr double kMaxPeriodsPerSecond = 100;    // of the fastest wave with automatic speed
 constexpr unsigned kLastKey = 15, kSliderEnd = 100, kSliderStep = 10;
 
 Simulation::Problem problemOf(analog::Fault::Kind kind) {
@@ -84,13 +89,13 @@ void Simulation::setDocument(const io::Document &doc) {
     setUnstable({});
   }
   checkOutputs();
-  solveAnalog();
+  updateAnalog();
   emit valuesChanged();
 }
 
 const analog::Part *Simulation::analogPart(io::ItemId component) const {
   const auto part = circuit_.analogPartOf(component);
-  return part && *part < analogParts_.size() ? &analogParts_[*part] : nullptr;
+  return part && *part < analog_.parts().size() ? &analog_.parts()[*part] : nullptr;
 }
 
 bool Simulation::hasSetting(io::ItemId component, analog::Setting setting) const {
@@ -98,25 +103,81 @@ bool Simulation::hasSetting(io::ItemId component, analog::Setting setting) const
   return part && circuit_.analogParts[*part].type->setting == setting;
 }
 
-void Simulation::solveAnalog() {
+void Simulation::updateAnalog() {
   std::vector<analog::Part> parts = circuit_.analogParts;
   for (std::size_t i = 0; i < parts.size(); ++i) {
     if (const auto it = positions_.find(circuit_.analogItems[i]); it != positions_.end()) parts[i].setting = it->second == Logic::One ? 1 : 0;
     if (const auto it = numbers_.find(circuit_.analogItems[i]); it != numbers_.end()) parts[i].setting = it->second / 100.0;
   }
   // The nets of an unchanged circuit can still have other numbers.
-  if (parts != analogParts_ || solution_.voltages.size() != circuit_.netCount) {
-    analogParts_ = std::move(parts);
-    solution_ = analog::solve(analogParts_, circuit_.netCount);
+  if (parts != analog_.parts() || analog_.solution().voltages.size() != circuit_.netCount) {
+    if (analog_.setCircuit(std::move(parts), circuit_.netCount)) {
+      curves_.clear();
+      analogTarget_ = 0;
+    }
+    applySpeed();
   }
+  checkProblem();
+  takeProbeValues();
+}
 
+// 1, 2 or 5 times a power of ten, so that the slowest wave takes one to 2.5 seconds.
+double Simulation::analogSpeed() const {
+  if (chosenSpeed_) return *chosenSpeed_;
+  double slowest = std::numeric_limits<double>::infinity(), fastest = 0;
+  for (const analog::Part &part : analog_.parts())
+    for (std::size_t i = 0; i < part.values.size(); ++i)
+      if (std::string_view(part.type->parameters[i].unit) == "Hz") slowest = std::min(slowest, part.values[i]), fastest = std::max(fastest, part.values[i]);
+  if (fastest == 0) return 1;
+  const double period = std::min({1.0, 1 / slowest, kMaxPeriodsPerSecond / fastest}) * (1 + 1e-9);
+  const double power = std::pow(10, std::floor(std::log10(period)));
+  return power * (period >= 5 * power ? 5 : period >= 2 * power ? 2 : 1);
+}
+
+void Simulation::setAnalogSpeed(std::optional<double> speed) {
+  chosenSpeed_ = speed;
+  applySpeed();
+}
+
+void Simulation::applySpeed() {
+  analogTarget_ = analog_.time();
+  analog_.setLongestStep(analogSpeed() * kFrameMs / 1000 / 2); // two in a frame, to look smooth
+  curves_.setSpan(analogSpeed() / kSpansPerSecond);
+}
+
+void Simulation::setProbes(const std::vector<Probe> &probes) {
+  curves_.setProbes(probes);
+  takeProbeValues();
+}
+
+void Simulation::takeProbeValues() {
+  if (curves_.probes().empty()) return;
+  probeValues_.clear();
+  const analog::Solution &solution = analog_.solution();
+  for (const Probe &probe : curves_.probes()) {
+    std::optional<double> value;
+    if (problem_ == Problem::Mixed) {
+    } else if (const auto part = circuit_.analogPartOf(probe.item)) {
+      const analog::PartResult &result = solution.parts.at(*part);
+      if (probe.quantity == Probe::Quantity::Voltage) value = result.voltage();
+      else if (!result.currents.empty()) value = result.currents[0];
+    } else {
+      value = wireVoltage(probe.item);
+    }
+    probeValues_.push_back(value.value_or(std::numeric_limits<double>::quiet_NaN()));
+  }
+  curves_.add(analog_.time(), probeValues_);
+}
+
+void Simulation::checkProblem() {
+  const analog::Solution &solution = analog_.solution();
   const std::vector<io::ItemId> mixed = circuit_.mixedItems();
   causes_ = {mixed.begin(), mixed.end()};
   Problem problem = mixed.empty() ? Problem::None : Problem::Mixed;
-  if (mixed.empty() && !solution_.faults.empty()) {
-    const analog::Fault::Kind kind = solution_.faults.front().kind; // one message at a time
+  if (mixed.empty() && !solution.faults.empty()) {
+    const analog::Fault::Kind kind = solution.faults.front().kind; // one message at a time
     problem = problemOf(kind);
-    for (const analog::Fault &fault : solution_.faults)
+    for (const analog::Fault &fault : solution.faults)
       if (fault.kind == kind)
         for (const std::size_t part : fault.parts) causes_.insert(circuit_.analogItems[part]);
   }
@@ -142,7 +203,7 @@ void Simulation::clear() {
   fraction_ = 0;
   setUnstable({});
   checkOutputs();
-  solveAnalog();
+  updateAnalog();
 }
 
 io::Document Simulation::withSwitchPositions(io::Document doc) const {
@@ -178,20 +239,20 @@ std::optional<Logic> Simulation::pinValue(io::ItemId component, std::uint32_t pi
 std::optional<double> Simulation::wireVoltage(io::ItemId wire) const {
   const auto it = circuit_.wireNets.find(wire);
   if (problem_ == Problem::Mixed || it == circuit_.wireNets.end() || it->second < circuit_.digitalNets) return std::nullopt;
-  return solution_.voltages.at(it->second);
+  return analog_.solution().voltages.at(it->second);
 }
 
 std::string Simulation::reading(io::ItemId component) const {
   const analog::Part *part = analogPart(component);
   if (!part || !part->type->reading || problem_ == Problem::Mixed) return {};
-  const auto value = part->type->reading(solution_.parts.at(*circuit_.analogPartOf(component)));
+  const auto value = part->type->reading(analog_.solution().parts.at(*circuit_.analogPartOf(component)));
   return value ? analog::formatReading(*value, part->type->readingUnit) : std::string();
 }
 
 QString Simulation::details(io::ItemId component) const {
   const analog::Part *part = analogPart(component);
   if (!part || part->type->pins < 2 || problem_ == Problem::Mixed) return {};
-  const analog::PartResult &result = solution_.parts.at(*circuit_.analogPartOf(component));
+  const analog::PartResult &result = analog_.solution().parts.at(*circuit_.analogPartOf(component));
   QStringList list;
   const auto add = [&list](double value, const char *unit) { list << QString::fromStdString(analog::formatReading(std::abs(value), unit)); };
   if (const auto voltage = result.voltage()) add(*voltage, "V");
@@ -252,7 +313,7 @@ bool Simulation::wireUnstable(io::ItemId wire) const {
 void Simulation::setInput(io::ItemId component, Logic value) {
   positions_[component] = value;
   if (const auto part = circuit_.partOf(component); part && simulator_) simulator_->setInput(core::ComponentId{*part}, value);
-  else solveAnalog();
+  else updateAnalog();
   emit valuesChanged();
 }
 
@@ -278,7 +339,7 @@ void Simulation::chooseNumber(io::ItemId component, unsigned number) {
   if ((!slider && !hasType(component, "hexkey")) || number > (slider ? kSliderEnd : kLastKey)) return;
   numbers_[component] = number;
   if (const auto part = circuit_.partOf(component); part && simulator_) simulator_->setNumber(core::ComponentId{*part}, number);
-  else solveAnalog();
+  else updateAnalog();
   emit valuesChanged();
 }
 
@@ -308,20 +369,53 @@ void Simulation::reset() {
   }
   fraction_ = 0;
   setUnstable({});
+  analog_.restart();
+  analogTarget_ = 0;
+  curves_.clear();
+  checkProblem();
+  takeProbeValues();
   emit valuesChanged();
 }
 
 void Simulation::step() {
   setRunning(false);
-  if (!simulator_) return;
-  simulator_->stepToChange();
-  afterRun();
+  if (simulator_ && !circuit_.parts.empty()) {
+    simulator_->stepToChange();
+    afterRun();
+  }
+  advanceAnalog(kStepSeconds);
+  emit valuesChanged();
 }
 
 void Simulation::advance(double seconds) {
+  seconds = std::clamp(seconds, 0.0, kMaxCatchUp);
+  if (circuit_.parts.empty() && circuit_.analogParts.empty()) return;
+  advanceDigital(seconds);
+  advanceAnalog(seconds);
+  emit valuesChanged();
+}
+
+void Simulation::advanceAnalog(double seconds) {
+  if (circuit_.analogParts.empty()) return;
+  const std::size_t faults = analog_.solution().faults.size();
+  analogTarget_ += seconds * analogSpeed();
+  // As with digital circuits: slower instead of blocking.
+  QElapsedTimer work;
+  work.start();
+  for (int steps = 1; analog_.step(analogTarget_); ++steps) {
+    takeProbeValues();
+    if (steps % kStepsPerCheck == 0 && work.elapsed() >= kMaxSliceMs) {
+      analogTarget_ = analog_.time();
+      break;
+    }
+  }
+  if (analog_.solution().faults.size() != faults) checkProblem();
+}
+
+void Simulation::advanceDigital(double seconds) {
   if (!simulator_ || circuit_.parts.empty()) return;
   const double ticksPerSecond = clockFrequency_ * 2 * static_cast<double>(core::Params{}.halfPeriod);
-  const double ticks = std::clamp(seconds, 0.0, kMaxCatchUp) * ticksPerSecond + fraction_;
+  const double ticks = seconds * ticksPerSecond + fraction_;
   const core::Tick whole = static_cast<core::Tick>(ticks);
   fraction_ = ticks - static_cast<double>(whole);
   if (whole == 0) return;
@@ -339,7 +433,6 @@ void Simulation::afterRun() {
   log_.add(simulator_->takeChanges());
   for (const io::ItemId id : std::exchange(released_, {})) setInput(id, Logic::Zero);
   checkStability();
-  emit valuesChanged();
 }
 
 // A long unsettled time can be an oscillation or just a long signal path. A

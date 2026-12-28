@@ -6,6 +6,8 @@ configure_file(src/app_info.h.in generated/app_info.h @ONLY)
 add_library(app_ui STATIC
   src/analog_symbols.cpp
   src/chip_symbols.cpp
+  src/curve_log.cpp src/curve_log.h
+  src/curves.cpp src/curves.h
   src/data_dialog.cpp src/data_dialog.h
   src/edit.cpp src/edit.h
   src/editor.cpp src/editor.h

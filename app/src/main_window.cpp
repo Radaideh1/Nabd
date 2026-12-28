@@ -2,6 +2,8 @@
 #include "main_window.h"
 
 #include "app_info.h"
+#include "analog/value_text.h"
+#include "curves.h"
 #include "data_dialog.h"
 #include "edit.h"
 #include "editor_view.h"
@@ -33,6 +35,7 @@
 #include <QSaveFile>
 #include <QStatusBar>
 #include <QTextBrowser>
+#include <QTimer>
 #include <QToolBar>
 #include <QVBoxLayout>
 
@@ -60,6 +63,7 @@ QLabel *banner(const QString &text, const char *background) {
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent), scene_(new EditorScene(editor_, simulation_, this)), view_(new EditorView(*scene_)), palette_(new Palette),
       timing_(new TimingDiagram(editor_, simulation_)), timingDock_(new QDockWidget(tr("Timing diagram"), this)),
+      curves_(new Curves(editor_, simulation_)), curvesDock_(new QDockWidget(tr("Curves"), this)),
       warning_(banner(tr("⚠ This circuit does not settle: the marked wires keep changing."), "#FFE860")),
       joined_(banner(tr("⚠ Outputs are wired together. The wire shows X when they differ. Use one gate, tri-state buffers, or open collectors with a pull-up."), "#FFC8B8")),
       problem_(banner({}, "#FFE860")), info_(banner({}, "#CFE6FA")), welcome_(new QLabel), selectionMenu_(new QMenu(this)) {
@@ -95,16 +99,23 @@ MainWindow::MainWindow(QWidget *parent)
   dock->setWidget(palette_);
   addDockWidget(Qt::LeftDockWidgetArea, dock);
 
-  timingDock_->setObjectName("timing");
-  timingDock_->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
-  timingDock_->setWidget(timing_);
-  addDockWidget(Qt::BottomDockWidgetArea, timingDock_);
-  resizeDocks({timingDock_}, {220}, Qt::Vertical);
-  timingDock_->hide();
-  connect(timing_, &TimingDiagram::signalClicked, this, [this](io::ItemId item) {
+  const auto addBottomDock = [this](QDockWidget *bottom, const char *name, QWidget *content, int height) {
+    bottom->setObjectName(name);
+    bottom->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
+    bottom->setWidget(content);
+    addDockWidget(Qt::BottomDockWidgetArea, bottom);
+    resizeDocks({bottom}, {height}, Qt::Vertical);
+    bottom->hide();
+  };
+  addBottomDock(timingDock_, "timing", timing_, 220);
+  addBottomDock(curvesDock_, "curves", curves_, 260);
+  tabifyDockWidget(timingDock_, curvesDock_);
+  const auto find = [this](io::ItemId item) {
     scene_->select({item});
     for (QGraphicsItem *selected : scene_->selectedItems()) view_->ensureVisible(selected);
-  });
+  };
+  connect(timing_, &TimingDiagram::signalClicked, this, find);
+  connect(curves_, &Curves::curveClicked, this, find);
 
   connect(palette_, &Palette::componentChosen, this, &MainWindow::place);
   // Later, when the mouse event that asked for them is finished.
@@ -211,6 +222,12 @@ void MainWindow::showDocument(io::Document doc) {
 void MainWindow::openExample(const Example &example) {
   const auto text = [](const char *source) { return QCoreApplication::translate("Examples", source); };
   showDocument(example.build());
+  // Curves are what such a circuit is about; others need the room.
+  if (const bool wanted = simulation_.changesWithTime(); wanted != curvesDock_->isVisible()) {
+    curvesDock_->setVisible(wanted);
+    if (wanted) curvesDock_->raise();
+    QTimer::singleShot(0, this, [this] { view_->fitCircuit(); }); // when the area has its new size
+  }
   setPath({}, text(example.name));
   info_->setText(QString("<b>%1.</b> %2 <a href='hide'>%3</a>").arg(text(example.name), text(example.description), tr("Hide")));
   info_->show();
@@ -370,7 +387,8 @@ void MainWindow::createStatusBar() {
   auto *state = new QLabel;
   statusBar()->addPermanentWidget(state);
   const auto update = [this, state] {
-    state->setText((simulation_.running() ? tr("Running, time %1") : tr("Paused, time %1")).arg(simulation_.time()));
+    const QString time = simulation_.hasAnalogParts() ? QString::fromStdString(analog::formatReading(simulation_.analogTime(), "s")) : QString::number(simulation_.time());
+    state->setText((simulation_.running() ? tr("Running, time %1") : tr("Paused, time %1")).arg(time));
   };
   connect(&simulation_, &Simulation::valuesChanged, state, update);
   connect(&simulation_, &Simulation::runningChanged, state, update);
@@ -412,9 +430,30 @@ void MainWindow::createSimulationActions() {
   timing->setToolTip(tr("Show the signals over time (T)"));
   menu->addAction(timing);
   bar->addAction(timing);
+  QAction *curves = curvesDock_->toggleViewAction();
+  curves->setText(tr("&Curves"));
+  curves->setShortcut(QKeySequence("G"));
+  curves->setToolTip(tr("Show voltages and currents over time (G)"));
+  connect(curves, &QAction::triggered, curvesDock_, [this](bool on) {
+    if (on) curvesDock_->raise(); // in front of the timing diagram
+  });
+  menu->addAction(curves);
+  bar->addAction(curves);
   QAction *addWires = new QAction(tr("&Wire in the timing diagram"), this);
   addWires->setShortcut(QKeySequence("Shift+T"));
-  connect(addWires, &QAction::triggered, this, [this] {
+  const auto forCurves = [this] {
+    std::vector<io::ItemId> items;
+    for (const io::ItemId id : scene_->selectedIds())
+      if (curves_->canShow(id)) items.push_back(id);
+    return items;
+  };
+  connect(addWires, &QAction::triggered, this, [this, forCurves] {
+    if (const auto items = forCurves(); !items.empty()) {
+      curves_->toggle(items);
+      curvesDock_->show();
+      curvesDock_->raise();
+      return;
+    }
     std::vector<io::ItemId> wires;
     for (const io::ItemId id : scene_->selectedIds())
       if (simulation_.wireValue(id)) wires.push_back(id); // not analog ones
@@ -425,9 +464,11 @@ void MainWindow::createSimulationActions() {
   menu->addAction(addWires);
   selectionMenu_->addSeparator();
   selectionMenu_->addAction(addWires);
-  const auto updateWires = [this, addWires] {
+  const auto updateWires = [this, addWires, forCurves] {
     const auto ids = scene_->selectedIds();
-    addWires->setEnabled(std::any_of(ids.begin(), ids.end(), [this](io::ItemId id) { return simulation_.wireValue(id).has_value(); }));
+    const bool analog = !forCurves().empty();
+    addWires->setText(analog ? tr("Show in the &curves") : tr("&Wire in the timing diagram"));
+    addWires->setEnabled(analog || std::any_of(ids.begin(), ids.end(), [this](io::ItemId id) { return simulation_.wireValue(id).has_value(); }));
   };
   // For `this`, so that the destructor of the window ends it before the document is gone.
   connect(scene_, &QGraphicsScene::selectionChanged, this, updateWires);
@@ -446,6 +487,28 @@ void MainWindow::createSimulationActions() {
   bar->addSeparator();
   bar->addWidget(new QLabel(tr(" Clock speed: ")));
   bar->addWidget(speed);
+
+  // How much analog time passes in one second: slow motion for fast circuits.
+  auto *pace = new QComboBox;
+  pace->setAccessibleName(tr("Analog time in one second"));
+  pace->setToolTip(tr("How much time of an analog circuit passes in one second.\nAutomatic: the slowest wave takes one to two and a half seconds."));
+  pace->addItem({});
+  for (const double seconds : {1.0, 0.1, 0.01, 1e-3, 1e-4, 1e-5, 1e-6}) pace->addItem(QString::fromStdString(analog::formatValue(seconds, "s")), seconds);
+  const auto nameAutomatic = [this, pace] {
+    const bool automatic = simulation_.analogSpeedAutomatic();
+    pace->setItemText(0, automatic ? tr("Automatic: %1").arg(QString::fromStdString(analog::formatValue(simulation_.analogSpeed(), "s"))) : tr("Automatic"));
+  };
+  connect(pace, &QComboBox::activated, this, [this, pace, nameAutomatic](int index) {
+    simulation_.setAnalogSpeed(index == 0 ? std::nullopt : std::optional(pace->currentData().toDouble()));
+    nameAutomatic();
+    view_->setFocus();
+  });
+  connect(&editor_, &Editor::documentChanged, this, nameAutomatic);
+  nameAutomatic();
+  pace->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+  bar->addSeparator();
+  bar->addWidget(new QLabel(tr(" Analog time per second: ")));
+  bar->addWidget(pace);
 }
 
 void MainWindow::createActions() {
