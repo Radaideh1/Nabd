@@ -76,9 +76,16 @@ TEST_CASE("sensors fit together in all layers", "[devices]") {
     const analog::PartType *part = analog::findPartType(type.id);
     REQUIRE(part);
     CHECK(type.make(1));
+    CHECK(type.ground < part->pins);
+    CHECK(type.listens >> part->pins == 0);
+    if (type.supply == devices::DeviceType::kNone) { // a motor feels only its coils
+      CHECK(type.listens == 0);
+      CHECK(type.turns);
+      continue;
+    }
     CHECK(type.lowest < type.highest);
-    for (const std::uint32_t pin : {type.supply, type.ground}) CHECK(pin < part->pins);
-    CHECK((type.sda < part->pins) != (type.listens < part->pins)); // either I2C or a wire of its own
+    CHECK(type.supply < part->pins);
+    CHECK((type.sda < part->pins) != (type.listens != 0)); // either I2C or wires of its own
     CHECK((type.sda < part->pins) == (type.scl < part->pins));
   }
 }

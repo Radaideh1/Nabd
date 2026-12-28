@@ -9,6 +9,7 @@ namespace {
 
 constexpr LibraryFunction kFunctions[] = {
     {"pinMode", Lib::PinMode, 'v', "ii", 1000},
+    {"__servo", Lib::Servo, 'b', "iii", 1000},
     {"__wireBegin", Lib::WireBegin, 'b', "iii", 50'000},
     {"__wireExchange", Lib::WireExchange, 'i', "iiipipii"},
     {"digitalWrite", Lib::DigitalWrite, 'v', "ii"},

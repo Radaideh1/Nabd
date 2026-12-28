@@ -54,18 +54,30 @@ public:
   // Also called when the device itself moved the wire. Line() must not change here,
   // only in proceed().
   virtual void setLevel(const World &, std::uint32_t /*pin*/, bool /*high*/) {}
+  // The current that it takes out of a wire by itself; below 0 it gives.
+  virtual double amperes(std::uint32_t /*pin*/) const { return 0; }
+  virtual void sense(const World &) {} // whenever voltages may have changed
   virtual Nanoseconds next() const { return kNever; } // when it does something
   virtual void proceed(const World &) {}              // at that time
+
+  // Of what turns: degrees with the clock, also more than one turn. They stay when
+  // the power goes: the next device of this place gets them back.
+  virtual std::optional<double> turn(const World &) const { return std::nullopt; }
+  virtual void resume(double /*degrees*/) {}
+
+  // Why it has power and does nothing; empty if all is well.
+  virtual std::string_view trouble(const World &) const { return {}; }
 };
 
 struct DeviceType {
   static constexpr std::uint32_t kNone = UINT32_MAX;
   std::string_view id; // the same as that of its analog part
   double lowest, highest; // volts of its supply
-  std::uint32_t supply, ground; // pins
+  std::uint32_t supply, ground; // pins; kNone for what needs no supply. Voltages are counted from `ground`
   std::uint32_t sda = kNone, scl = kNone;
-  std::uint32_t listens = kNone; // the pin whose level matters
+  std::uint32_t listens = 0; // a bit for each pin whose level matters. One that is not connected stays as the device assumes
   std::unique_ptr<Device> (*make)(std::uint64_t serial) = nullptr; // the number tells two of a kind apart
+  bool turns = false; // a servo or a motor
 };
 
 std::span<const DeviceType> deviceTypes();

@@ -1,7 +1,7 @@
 # Sensors and chips that talk to a program: what they answer, and when. Standard
 # library only: no Qt, and it knows neither core, analog nor mcu. io connects
 # them with the circuit.
-add_library(devices STATIC src/climate.cpp src/dht.cpp src/displays.cpp src/device.cpp src/light_and_motion.cpp src/meters.cpp src/one_wire.cpp src/ultrasonic.cpp)
+add_library(devices STATIC src/climate.cpp src/dht.cpp src/displays.cpp src/device.cpp src/drivers.cpp src/light_and_motion.cpp src/meters.cpp src/motors.cpp src/one_wire.cpp src/ultrasonic.cpp)
 target_include_directories(devices PUBLIC include)
 target_compile_features(devices PUBLIC cxx_std_20)
 enable_warnings(devices)

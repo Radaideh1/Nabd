@@ -545,6 +545,28 @@ TEST_CASE("a part alone or half connected is no fault") {
   }
 }
 
+TEST_CASE("a regulator with its pins mixed up gives no voltage from nowhere") {
+  // Found by the random circuits below: a hundred million volts at net 4.
+  for (int percent = 0; percent <= 100; ++percent) {
+    CAPTURE(percent);
+    Bench b;
+    b.add("vsource", {1, 0}, {5});
+    b.add("vsource", {2, 0}, {12});
+    b.add("bmp280", {5, 5, 3, 5});
+    b.add("resistor", {0, 6}, {9300});
+    b.add("force", {5, 2}, {}, percent / 100.0);
+    b.add("resistor", {4, 6}, {5000});
+    b.add("resistor", {1, 4}, {1000});
+    b.add("nema17", {6, 5, 5, 3});
+    b.add("resistor", {1, 4}, {2800});
+    b.add("reg1117", {0, 4, 6});
+    b.sim.setLongestStep(1e-3);
+    b.sim.setCircuit(b.parts, b.nets);
+    if (!b.sim.solution().faults.empty()) continue; // a message is right, too
+    for (const std::uint32_t net : {4u, 5u, 6u}) CHECK(std::abs(b.volts(net)) < 12.1);
+  }
+}
+
 TEST_CASE("Kirchhoff's laws hold in random circuits with these parts") {
   const std::map<std::string_view, std::vector<std::uint32_t>> kGrounds{
       {"esp32", {13, 28}}, {"esp32s3", {21, 22, 42, 43}}, {"esp32c3", {0, 5, 7, 11, 14, 15, 18, 21, 26, 29}}, {"esp32c3mini", {6}}, {"esp32c6", {14, 16, 27, 30}}, {"esp32s2", {20, 21}}};

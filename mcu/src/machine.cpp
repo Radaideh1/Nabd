@@ -105,7 +105,8 @@ struct Machine::State {
     bool floating = false;
     bool isPulsed = false; // belongs to analogWrite(), ledc or tone()
     int channel = -1;   // of ledc
-    Nanoseconds toneEnds = kNever;
+    Nanoseconds toneEnds = kNever; // or the next edge for a servo
+    Nanoseconds servoPeriod = 0, servoWidth = 0, servoStart = 0; // no servo if 0
     std::uint32_t handler = 0; // of its interrupt
     int edge = 0;
   };
@@ -384,6 +385,7 @@ struct Machine::State {
   void endPulses(Pin &p) {
     p.isPulsed = false;
     p.channel = -1;
+    p.servoPeriod = 0;
     if (std::exchange(p.toneEnds, kNever) != kNever) findTone();
   }
   void findTone() {
@@ -395,6 +397,31 @@ struct Machine::State {
     if (duty <= 0 || frequency <= 0) drive(p, false);
     else if (duty >= 1) drive(p, true);
     else change(p, {PinState::Mode::Pulses, board.volts, frequency, duty});
+  }
+
+  // Pulses for a servo. A new length counts from the next pulse on.
+  bool servo(std::int64_t number, std::int64_t microseconds, std::int64_t hertz) {
+    Pin *p = findOutput(number);
+    if (!p) return false;
+    if (microseconds < 0) return endPulses(*p), drive(*p, false), true;
+    p->servoWidth = microseconds * kMicrosecond;
+    const bool runs = p->servoPeriod > 0;
+    const Nanoseconds period = kSecond / std::clamp<std::int64_t>(hertz, 10, 300);
+    if (!runs) endPulses(*p);
+    p->servoPeriod = period;
+    if (runs) return true;
+    p->isPulsed = true;
+    drive(*p, false);
+    p->toneEnds = time + period; // so that write() after attach() counts from the start
+    findTone();
+    return true;
+  }
+  void servoEdge(Pin &p) {
+    const bool rises = p.state.volts <= 0;
+    if (rises) p.servoStart = p.toneEnds;
+    drive(p, rises);
+    p.toneEnds = p.servoStart + (rises ? p.servoWidth : p.servoPeriod);
+    findTone();
   }
 
   void pinMode(std::int64_t number, std::int64_t mode) {
@@ -584,7 +611,9 @@ struct Machine::State {
         if (transfer) return Stop::Bus;
         if (time >= toneEnds) {
           for (Pin &p : pins)
-            if (time >= p.toneEnds) endPulses(p), drive(p, false);
+            if (time < p.toneEnds) continue;
+            else if (p.servoPeriod > 0) servoEdge(p);
+            else endPulses(p), drive(p, false);
           continue;
         }
         if (interruptWaits() && (wait.kind != Wait::Kind::None || mayInterrupt(program->code[ip].op))) {
@@ -884,6 +913,8 @@ void Machine::State::library(const Instruction &i) {
   case Lib::NoTone:
     if (Pin *p = findOutput(whole(0)); p && p->isPulsed) endPulses(*p), drive(*p, false);
     break;
+
+  case Lib::Servo: push(servo(whole(0), whole(1), whole(2))); break;
 
   case Lib::Delay:
     if (inInterrupt) note("delay() must not be used in the function of an interrupt.");

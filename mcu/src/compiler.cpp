@@ -372,7 +372,7 @@ private:
 
   [[noreturn]] void unknown(const std::string &name, int line) const {
     if (const std::string_view header = headerOf(name); !header.empty()) fail(line, name + " needs its library. Write at the top: #include <" + std::string(header) + ">");
-    for (const char *later : {"WiFi", "WiFiClient", "WebServer", "SPI", "Servo", "Serial1", "Serial2", "EEPROM", "Preferences", "HTTPClient", "PubSubClient", "touchRead", "hallRead", "xTaskCreate", "malloc", "free", "shiftOut", "shiftIn", "esp_deep_sleep_start"})
+    for (const char *later : {"WiFi", "WiFiClient", "WebServer", "SPI", "Serial1", "Serial2", "EEPROM", "Preferences", "HTTPClient", "PubSubClient", "touchRead", "hallRead", "xTaskCreate", "malloc", "free", "shiftOut", "shiftIn", "esp_deep_sleep_start"})
       if (name == later) fail(line, name + " is not available in the simulator yet.");
     std::string best;
     std::size_t least = name.size() < 4 ? 1 : 2;

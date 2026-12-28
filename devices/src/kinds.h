@@ -23,6 +23,16 @@ std::unique_ptr<Device> makeUltrasonic(std::uint64_t);
 std::unique_ptr<Device> makeSsd1306(std::uint64_t);
 std::unique_ptr<Device> makeLcd1602(std::uint64_t);
 std::unique_ptr<Device> makeLcd2004(std::uint64_t);
+std::unique_ptr<Device> makeSg90(std::uint64_t);
+std::unique_ptr<Device> makeMg996r(std::uint64_t);
+std::unique_ptr<Device> makeGeared(std::uint64_t);
+std::unique_ptr<Device> makeBipolar(std::uint64_t);
+std::unique_ptr<Device> makeL298n(std::uint64_t);
+std::unique_ptr<Device> makeL293d(std::uint64_t);
+std::unique_ptr<Device> makeTb6612(std::uint64_t);
+std::unique_ptr<Device> makeDrv8833(std::uint64_t);
+std::unique_ptr<Device> makeA4988(std::uint64_t);
+std::unique_ptr<Device> makeDrv8825(std::uint64_t);
 
 // The nearest number that fits.
 inline std::int32_t rounded(double v, double low, double high) { return static_cast<std::int32_t>(std::lround(std::clamp(v, low, high))); }

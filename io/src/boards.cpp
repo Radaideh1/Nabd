@@ -98,26 +98,52 @@ void Boards::set(const Circuit &circuit, const Programs &programs, double now) {
     if (!type) continue;
     const ItemId item = circuit.analogItems[p];
     const auto old = std::find_if(devices_.begin(), devices_.end(), [&](const Gadget &g) { return g.item == item && g.type == type; });
-    Gadget &g = gadgets.emplace_back(old != devices_.end() ? std::move(*old) : Gadget{item, p, type, {}, nullptr});
+    Gadget &g = gadgets.emplace_back(old != devices_.end() ? std::move(*old) : Gadget{item, p, type, circuit.analogParts[p].nets, nullptr});
     g.part = p;
-    g.nets = circuit.analogParts[p].nets;
+    // With a wire more or less at its inputs it starts again.
+    const std::vector<std::uint32_t> before = std::exchange(g.nets, circuit.analogParts[p].nets);
+    for (std::size_t pin = 0; pin < before.size(); ++pin)
+      if ((type->listens >> pin & 1) != 0 && (before[pin] == Circuit::kOpen) != (g.nets[pin] == Circuit::kOpen)) g.sleep(now);
   }
   devices_ = std::move(gadgets);
 }
 
 void Boards::restart(double now) {
   for (One &one : boards_) begin(one, now);
-  for (Gadget &g : devices_) g.device.reset();
+  for (Gadget &g : devices_) g.device.reset(), g.turn = 0;
 }
 
 std::optional<bool> Boards::hasPower(ItemId item) const {
+  const Gadget *g = find(item);
+  return g && g->type->supply != devices::DeviceType::kNone ? std::optional(g->device != nullptr) : std::nullopt;
+}
+
+const Boards::Gadget *Boards::find(ItemId item) const {
   const auto it = std::find_if(devices_.begin(), devices_.end(), [item](const Gadget &g) { return g.item == item; });
-  return it == devices_.end() ? std::nullopt : std::optional(it->device != nullptr);
+  return it == devices_.end() ? nullptr : &*it;
+}
+
+std::optional<double> Boards::turn(ItemId item, double now) const {
+  const Gadget *g = find(item);
+  if (!g) return std::nullopt;
+  if (g->device) return g->device->turn(g->world(now));
+  return g->type->turns ? std::optional(g->turn) : std::nullopt;
+}
+
+std::string_view Boards::trouble(ItemId item, double now) const {
+  const Gadget *g = find(item);
+  return g && g->device ? g->device->trouble(g->world(now)) : std::string_view();
+}
+
+void Boards::Gadget::sleep(double now) {
+  if (device) turn = device->turn(world(now)).value_or(0);
+  device.reset();
+  told = 0;
 }
 
 std::optional<devices::Picture> Boards::picture(ItemId item, double now) const {
-  const auto it = std::find_if(devices_.begin(), devices_.end(), [item](const Gadget &g) { return g.item == item; });
-  return it == devices_.end() || !it->device ? std::nullopt : it->device->picture(it->world(now));
+  const Gadget *g = find(item);
+  return g && g->device ? g->device->picture(g->world(now)) : std::nullopt;
 }
 
 void Boards::drive(std::vector<analog::Part> &parts) const {
@@ -147,6 +173,7 @@ void Boards::drive(std::vector<analog::Part> &parts) const {
     if (!g.device) continue;
     for (std::uint32_t pin = 0; pin < g.nets.size(); ++pin)
       if (const Line line = g.device->line(pin); line != Line::Released) drives[pin] = {Kind::Volts, line == Line::High ? 1.0 : 0.0};
+      else if (const double amperes = g.device->amperes(pin); amperes != 0) drives[pin] = {Kind::Current, 0, 0, 0, amperes};
   }
 }
 
@@ -161,7 +188,8 @@ void Boards::addLimits(std::vector<analog::Limit> &limits) const {
       limits.push_back({one.nets[pin], one.levels[pin] ? kLow * volts : -kFar, one.levels[pin] ? kFar : kHigh * volts});
     }
   for (const Gadget &g : devices_)
-    if (g.device && g.type->listens < g.nets.size() && g.nets[g.type->listens] != Circuit::kOpen) limits.push_back({g.nets[g.type->listens], g.level ? kSensorLow : -kFar, g.level ? kFar : kSensorHigh});
+    for (std::uint32_t pin = 0; g.device && g.type->listens >> pin != 0; ++pin)
+      if (g.listens(pin)) limits.push_back({g.nets[pin], g.isHigh(pin) ? kSensorLow : -kFar, g.isHigh(pin) ? kFar : kSensorHigh});
 }
 
 void Boards::takeLevels(Gadget &g, const analog::Simulator &analog) {
@@ -173,20 +201,29 @@ void Boards::takeLevels(Gadget &g, const analog::Simulator &analog) {
   const std::optional<double> ground = result.voltages[g.type->ground];
   g.volts = result.voltages;
   for (std::optional<double> &v : g.volts) v = v && ground ? std::optional(*v - *ground) : std::nullopt;
-  const double supply = g.volts[g.type->supply].value_or(0);
-  const bool power = supply >= g.type->lowest - (g.device ? kSag : 0) && supply <= 2 * g.type->highest;
+  const bool needsPower = g.type->supply != devices::DeviceType::kNone;
+  const double supply = needsPower ? g.volts[g.type->supply].value_or(0) : 0;
+  const bool power = !needsPower || (supply >= g.type->lowest - (g.device ? kSag : 0) && supply <= 2 * g.type->highest);
   const bool begins = power && !g.device;
   if (begins || (g.device && !power)) g.fresh = true;
-  if (!power) g.device.reset();
-  if (begins) g.device = g.type->make(g.item);
-  if (!power || g.type->listens >= g.nets.size()) return;
-  const std::uint32_t net = g.nets[g.type->listens];
-  if (net == Circuit::kOpen) return;
-  const auto volts = analog.solution().voltages.at(net);
-  const bool level = !volts ? g.level && !begins : *volts > (g.level ? kSensorLow : kSensorHigh);
-  if (level == g.level && !begins) return;
-  g.level = level;
-  g.device->setLevel(g.world(analog.time()), g.type->listens, level);
+  if (!power) return g.sleep(analog.time());
+  if (begins) {
+    g.device = g.type->make(g.item);
+    g.device->resume(g.turn);
+    g.levels = g.told = 0;
+  }
+  const devices::World world = g.world(analog.time());
+  g.device->sense(world);
+  for (std::uint32_t pin = 0; g.type->listens >> pin != 0; ++pin) {
+    if (!g.listens(pin)) continue;
+    const std::uint32_t bit = 1u << pin;
+    const auto volts = analog.solution().voltages.at(g.nets[pin]);
+    const bool level = !volts ? g.isHigh(pin) : *volts > (g.isHigh(pin) ? kSensorLow : kSensorHigh);
+    if (level == g.isHigh(pin) && (g.told & bit) != 0) continue;
+    g.levels = level ? g.levels | bit : g.levels & ~bit;
+    g.told |= bit;
+    g.device->setLevel(world, pin, level);
+  }
 }
 
 void Boards::takeLevels(const analog::Simulator &analog) {

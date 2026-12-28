@@ -62,22 +62,31 @@ public:
 
   // Whether a sensor has the voltage that it needs; empty for all other parts.
   std::optional<bool> hasPower(ItemId item) const;
+  // How far a servo or a stepper motor has turned, in degrees with the clock.
+  std::optional<double> turn(ItemId item, double now) const;
+  // Why a device has power and does nothing; empty for all others.
+  std::string_view trouble(ItemId item, double now) const;
   // What a display shows; empty without power and for all other parts.
   std::optional<devices::Picture> picture(ItemId item, double now) const;
 
 private:
-  struct Gadget { // a sensor
+  struct Gadget { // a sensor, a display, a servo ...
     ItemId item;
     std::size_t part;
     const devices::DeviceType *type;
     std::vector<std::uint32_t> nets;
     std::unique_ptr<devices::Device> device; // null without power
-    bool level = false; // of the pin that it listens to
+    std::uint32_t levels = 0, told = 0; // a bit for each pin that it listens to: HIGH, and whether it knows
+    double turn = 0; // where it stood when it lost its power
     bool fresh = false; // the power came or went, so its wires changed
     std::vector<double> felt, values;
     std::vector<std::optional<double>> volts;
     devices::World world(double now) const;
+    bool listens(std::size_t pin) const { return pin < nets.size() && pin < 32 && (type->listens >> pin & 1) != 0 && nets[pin] != Circuit::kOpen; }
+    bool isHigh(std::size_t pin) const { return (levels >> pin & 1) != 0; }
+    void sleep(double now); // the power goes
   };
+  const Gadget *find(ItemId item) const;
   void takeLevels(Gadget &gadget, const analog::Simulator &analog);
   struct One {
     ItemId item;

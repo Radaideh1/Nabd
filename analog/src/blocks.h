@@ -36,5 +36,6 @@ std::span<const PartType> outputTypes(); // and switches, relay and fuse
 std::span<const PartType> analogChipTypes();
 std::span<const PartType> boardTypes();
 std::span<const PartType> deviceTypes(); // sensors that talk to a program
+std::span<const PartType> motorTypes();  // servos, stepper motors and drivers
 
 } // namespace analog

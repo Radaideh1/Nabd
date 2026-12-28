@@ -306,6 +306,7 @@ private:
     }
     if (std::find(std::begin(kHeaders), std::end(kHeaders), name) != std::end(kHeaders)) return;
     if (line.size() >= 3 && line[2].kind == Kind::Text && name.ends_with(".h") && !name.starts_with("Adafruit")) fail(line[0].line, "The file " + name + " is not available in the simulator. A program must be in one file.");
+    if (name == "Servo.h") fail(line[0].line, "Servo.h does not work with an ESP32. Write #include <ESP32Servo.h>, the rest stays the same.");
     fail(line[0].line, "The library " + name + " is not available in the simulator yet.");
   }
 

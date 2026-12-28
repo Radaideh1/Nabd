@@ -80,9 +80,10 @@ struct Drive {
     Volts,    // gives this voltage
     Pulses,   // gives this voltage for `duty` of each period, else 0
     PullUp, PullDown,
+    Current,  // takes this one, out of the pin
   };
   Kind kind = Kind::None;
-  double volts = 0, frequency = 0, duty = 0;
+  double volts = 0, frequency = 0, duty = 0, amperes = 0;
   bool operator==(const Drive &) const = default;
 };
 
