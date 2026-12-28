@@ -363,6 +363,8 @@ bool connected(const Document &doc, const WireEnd &a, const WireEnd &b) {
 ItemId addComponent(Document &doc, const std::string &type, Point position) {
   const ItemId id = doc.nextId++;
   doc.components[id] = {.type = type, .position = position, .rotation = 0, .params = {}};
+  // Something to see before the user writes a pattern.
+  if (type == "sequencer") doc.components[id].params.data = {1, 2, 4, 8, 16, 32, 64, 128};
   return id;
 }
 
@@ -449,6 +451,10 @@ void rotateItems(Document &doc, const Ids &items, int quarterTurns) {
 
 void setLabel(Document &doc, ItemId component, const std::string &label) {
   if (const auto it = doc.components.find(component); it != doc.components.end()) it->second.label = label;
+}
+
+void setData(Document &doc, ItemId component, std::vector<std::uint8_t> data) {
+  if (const auto it = doc.components.find(component); it != doc.components.end()) it->second.params.data = std::move(data);
 }
 
 void setInputs(Document &doc, const Ids &items, std::uint32_t inputs) {

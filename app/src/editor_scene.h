@@ -34,6 +34,7 @@ public slots:
   void setWireTool(bool on);
   void placeComponent(const QString &variant, QPointF at); // text for findVariant()
   void setLabel(io::ItemId component, const QString &label);
+  void setData(io::ItemId component, const std::vector<std::uint8_t> &data);
   void deleteSelection();
   void rotateSelection(int quarterTurns);
   void nudgeSelection(int dx, int dy);
@@ -50,7 +51,7 @@ signals:
   void hintChanged(const QString &hint);
   void wireToolChanged(bool on);
   void clipboardChanged(bool hasContent);
-  void renameRequested(); // of the selected component
+  void detailsRequested(); // a double-click on the selected component
   void menuRequested(const QPoint &screenPosition);
 
 protected:

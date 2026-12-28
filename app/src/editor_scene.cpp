@@ -109,7 +109,7 @@ void EditorScene::updateValues() {
     std::vector<core::Logic> pins;
     for (std::uint32_t pin = 0; pin < item->pinCount(); ++pin)
       if (const auto value = simulation_.pinValue(id, pin)) pins.push_back(*value);
-    item->setValues(simulation_.inputPosition(id), std::move(pins));
+    item->setValues(simulation_.inputPosition(id), simulation_.number(id), std::move(pins));
   }
 }
 
@@ -183,6 +183,13 @@ void EditorScene::setLabel(io::ItemId component, const QString &label) {
   io::Document next = editor_.document();
   edit::setLabel(next, component, label.toStdString());
   editor_.apply(tr("Name component"), next);
+}
+
+void EditorScene::setData(io::ItemId component, const std::vector<std::uint8_t> &data) {
+  cancel();
+  io::Document next = editor_.document();
+  edit::setData(next, component, data);
+  editor_.apply(tr("Change data"), next);
 }
 
 std::optional<io::ItemId> EditorScene::selectedComponent() const {
@@ -270,6 +277,7 @@ void EditorScene::operateSelection() {
     simulation_.toggle(id);
     simulation_.pressButton(id);
     simulation_.releaseButton(id);
+    if (const auto number = simulation_.number(id)) simulation_.chooseNumber(id, (*number + 1) % 16);
   }
 }
 
@@ -483,7 +491,10 @@ void EditorScene::mouseReleaseEvent(QGraphicsSceneMouseEvent *event) {
     mode_ = Mode::Idle;
     if (selectOnlyPressed_) select({pressedItem_});
     releasePressedButton();
-    if (operatePressed_) simulation_.toggle(pressedItem_);
+    if (!operatePressed_) return;
+    simulation_.toggle(pressedItem_);
+    if (const auto pad = components_.find(pressedItem_); pad != components_.end() && simulation_.number(pressedItem_))
+      if (const auto key = keyAt(pad->second->mapFromScene(at) / kGrid)) simulation_.chooseNumber(pressedItem_, *key);
     return;
   }
   if (mode_ == Mode::Idle) {
@@ -509,10 +520,10 @@ void EditorScene::mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event) {
   if (event->button() == Qt::LeftButton && mode_ == Mode::Idle && !anchorAt(at, !wireTool_)) {
     // Switches and buttons are often clicked fast; those are named with F2.
     const DocumentItem *item = itemUnder(at);
-    if (item && components_.contains(item->id()) && !simulation_.inputPosition(item->id())) {
+    if (item && components_.contains(item->id()) && !simulation_.inputPosition(item->id()) && !simulation_.number(item->id())) {
       select({item->id()});
       event->accept();
-      emit renameRequested();
+      emit detailsRequested();
       return;
     }
   }

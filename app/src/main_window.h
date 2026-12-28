@@ -37,6 +37,8 @@ public:
   void openExample(const Example &example);
   // Asks for the name of the selected component.
   void renameSelected();
+  // Edits the bytes of a selected memory or data sequencer.
+  void editSelectedData();
   const QString &filePath() const { return path_; }
 
 protected:
@@ -57,6 +59,7 @@ private:
   bool saveAs();
   // Offers to save changes. False if the user wants to stay.
   bool mayLeave();
+  bool selectionHoldsData() const;
   // `name` is shown while there is no file yet.
   void setPath(const QString &path, const QString &name = {});
   void showDocument(io::Document doc);

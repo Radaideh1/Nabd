@@ -13,7 +13,7 @@
 namespace app {
 
 // Looks of the component types. A type of core::Registry becomes usable in the
-// editor by adding one entry in symbols.cpp.
+// editor by adding one entry in symbols.cpp, or in chip_symbols.cpp for a chip.
 
 struct SymbolColors {
   QColor line;
@@ -26,6 +26,7 @@ struct SymbolState {
   std::optional<core::Logic> value;
   QColor lit; // fill of an LED or button that is on
   std::span<const core::Logic> pins; // values, or empty while not simulated
+  std::optional<unsigned> number;    // chosen on a key pad
 };
 
 struct PinShape {
@@ -51,6 +52,8 @@ const std::vector<Symbol> &symbols();              // in palette order
 // palette shows them once more in a group of their own.
 std::span<const char *const> labKit();
 const Symbol *findSymbol(const std::string &type); // null if unknown
+// The key of a hex key pad at a point of its symbol, in grid steps.
+std::optional<unsigned> keyAt(QPointF at);
 
 // What the palette offers: a type and, for gates, the number of inputs.
 // Written as text, for example "led", "and" or "and:3".

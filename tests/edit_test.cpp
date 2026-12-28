@@ -32,7 +32,7 @@ void branch(Document &doc, ItemId wireId, Point at, WireEnd to) {
 TEST_CASE("every component of the engine has a matching symbol", "[edit]") {
   core::Registry registry;
   core::registerComponents(registry);
-  CHECK(symbols().size() == 90);
+  CHECK(symbols().size() == 235);
   for (const Symbol &s : symbols()) {
     CAPTURE(s.type);
     const core::ComponentType &type = registry.get(s.type);
@@ -40,7 +40,7 @@ TEST_CASE("every component of the engine has a matching symbol", "[edit]") {
       const core::Params params{.inputs = inputs};
       const core::PinLayout layout = type.pins(params);
       const auto pins = s.pins(params);
-      REQUIRE(pins.size() == layout.inputs + layout.outputs);
+      REQUIRE(pins.size() == layout.pins());
       for (std::size_t a = 0; a < pins.size(); ++a)
         for (std::size_t b = 0; b < a; ++b) CHECK(pins[a].position != pins[b].position);
     }

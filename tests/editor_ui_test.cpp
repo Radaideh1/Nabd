@@ -116,17 +116,17 @@ TEST_CASE("the palette finds and places components", "[ui]") {
       for (int row = 0; row < tree->topLevelItem(i)->childCount(); ++row) count += !tree->topLevelItem(i)->child(row)->isHidden();
     return count;
   };
-  CHECK(visible() == 90 + 4 * 6 + 20); // and six gates each with 3, 4, 6 and 8 inputs, and the lab kit
+  CHECK(visible() == 235 + 4 * 6 + 20); // and six gates each with 3, 4, 6 and 8 inputs, and the lab kit
   QTest::keyClicks(search, "or");
   QTest::keyClick(search, Qt::Key_Return);
   REQUIRE(w.doc().components.size() == 1);
   CHECK(w.doc().components.begin()->second.type == "or");
   search->setText("inverter");
-  CHECK(visible() == 3); // NOT, the 7404 and the 4069
+  CHECK(visible() == 10); // three symbols of NOT, 7404 05 06 14 16, 4000 and 4069
   search->setText("nand 3");
-  CHECK(visible() == 3); // and the chips 7410 and 7430
+  CHECK(visible() == 4); // and the chips 7410, 7412 and 4023, but not the 7437
   search->setText("jk flip");
-  CHECK(visible() == 4);
+  CHECK(visible() == 9); // the 4035 is a register with JK inputs, beside the flip-flops
   for (const char *name : {"74LS163", "sn74hc163n", "74163"}) {
     search->setText(name);
     CHECK(visible() == 1);
@@ -156,6 +156,7 @@ TEST_CASE("the groups of the palette open and close", "[ui]") {
     QTreeWidgetItem *gates = title(w, "Gates"), *wide = title(w, "Gates with more inputs");
     CHECK(gates->isExpanded());
     CHECK_FALSE(wide->isExpanded());
+    tree->scrollToItem(gates, QAbstractItemView::PositionAtTop); // the list is longer than the window
     QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(gates).center());
     CHECK_FALSE(gates->isExpanded());
     // A search opens the groups it needs, and only for its own time.

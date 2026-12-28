@@ -85,9 +85,10 @@ void ComponentItem::show(const io::Component &component, std::vector<bool> wired
   update();
 }
 
-void ComponentItem::setValues(std::optional<core::Logic> position, std::vector<core::Logic> pins) {
-  if (position == position_ && pins == pins_) return;
+void ComponentItem::setValues(std::optional<core::Logic> position, std::optional<unsigned> number, std::vector<core::Logic> pins) {
+  if (position == position_ && number == number_ && pins == pins_) return;
   position_ = position;
+  number_ = number;
   pins_ = std::move(pins);
   update();
 }
@@ -128,7 +129,7 @@ void ComponentItem::paint(QPainter *g, const QStyleOptionGraphicsItem *option, Q
   g->scale(kGrid, kGrid);
   g->setPen(linePen(colors.line, kLineWidth));
   g->save();
-  SymbolState state{component_.rotation, position_, litColor(), pins_};
+  SymbolState state{component_.rotation, position_, litColor(), pins_, number_};
   if (!state.value && !pins_.empty()) state.value = pins_[0];
   symbol->draw(*g, component_.params, colors, state);
   g->restore();

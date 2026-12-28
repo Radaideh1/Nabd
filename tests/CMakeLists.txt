@@ -43,7 +43,7 @@ if(BUILD_APP)
   # start the program during the build, without the Qt DLLs in the path.
   find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
   add_executable(app_tests 
-    app_tests_main.cpp edit_test.cpp editor_ui_test.cpp file_test.cpp polish_test.cpp simulation_test.cpp timing_diagram_test.cpp ui_window.h)
+    app_tests_main.cpp edit_test.cpp editor_ui_test.cpp file_test.cpp instruments_ui_test.cpp polish_test.cpp simulation_test.cpp timing_diagram_test.cpp ui_window.h)
   target_link_libraries(app_tests PRIVATE app_ui Catch2::Catch2 Qt6::Test)
   enable_warnings(app_tests)
   add_test(NAME app_edit COMMAND app_tests "[edit]")
@@ -53,12 +53,13 @@ if(BUILD_APP)
   add_test(NAME app_polish COMMAND app_tests "[polish]")
   add_test(NAME app_simulation COMMAND app_tests "[simulation]")
   add_test(NAME app_timing COMMAND app_tests "[timing]")
+  add_test(NAME app_instruments COMMAND app_tests "[instruments-ui]")
   foreach(part 1 2 3 4)
     add_test(NAME app_random_edits_${part} COMMAND app_tests "[random${part}]")
     list(APPEND qt_tests app_random_edits_${part})
   endforeach()
 
-  list(APPEND qt_tests app_smoke_test app_edit app_ui app_paint_scaled app_files app_polish app_simulation app_timing)
+  list(APPEND qt_tests app_smoke_test app_edit app_ui app_paint_scaled app_files app_polish app_simulation app_timing app_instruments)
   set_tests_properties(${qt_tests} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     TIMEOUT 120) # a dialog that nobody answers would wait forever
   set_tests_properties(app_paint_scaled PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.25")

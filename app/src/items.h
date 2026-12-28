@@ -29,9 +29,9 @@ public:
   using DocumentItem::DocumentItem;
   // `wired` tells for each pin whether a wire ends there.
   void show(const io::Component &component, std::vector<bool> wired);
-  // `position` is that of a switch or button; `pins` has a value per pin, or
+  // `position` is that of a switch or button, `number` that of a key pad; `pins` has a value per pin, or
   // is empty when the component is not simulated.
-  void setValues(std::optional<core::Logic> position, std::vector<core::Logic> pins);
+  void setValues(std::optional<core::Logic> position, std::optional<unsigned> number, std::vector<core::Logic> pins);
   std::size_t pinCount() const { return wired_.size(); }
   QRectF labelArea() const { return labelArea_; }
 
@@ -43,6 +43,7 @@ private:
   io::Component component_;
   std::vector<bool> wired_;
   std::optional<core::Logic> position_;
+  std::optional<unsigned> number_;
   std::vector<core::Logic> pins_;
   QRectF labelArea_; // relative to the position, but not rotated
 };

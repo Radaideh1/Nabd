@@ -28,6 +28,11 @@ struct Drawing {
     edit::setLabel(doc, id, label);
     return id;
   }
+  ItemId addWithData(const char *type, Point at, std::vector<std::uint8_t> data, const char *label = "") {
+    const ItemId id = add(type, at, label);
+    edit::setData(doc, id, std::move(data));
+    return id;
+  }
   void wire(ItemId from, std::uint32_t fromPin, ItemId to, std::uint32_t toPin) {
     const WireEnd a = WireEnd::ofPin(from, fromPin), b = WireEnd::ofPin(to, toPin);
     edit::addWire(doc, a, b, edit::route(doc, edit::routeEnd(doc, a), edit::routeEnd(doc, b)));
@@ -317,6 +322,54 @@ Document bus() {
   return d.doc;
 }
 
+Document openCollector() {
+  Drawing d;
+  const ItemId a = d.add("switch", {0, 0}, "A"), b = d.add("switch", {0, 10}, "B");
+  const ItemId upper = d.add("notoc", {14, 0}), lower = d.add("notoc", {14, 10});
+  const ItemId resistor = d.add("pullup", {24, -6}), led = d.add("led", {34, 0}, "Line");
+  d.wire(a, 0, upper, 0);
+  d.wire(b, 0, lower, 0);
+  d.wire(upper, 1, led, 0);
+  d.wire(resistor, 0, led, 0);
+  d.wire(lower, 1, led, 0);
+  return d.doc;
+}
+
+Document letters() {
+  Drawing d;
+  const ItemId clock = d.add("clock", {-18, -1}, "Clock"), reset = d.add("button", {-18, 6}, "Reset");
+  const std::string_view text = "HELLO ";
+  const ItemId source = d.addWithData("sequencer", {0, 0}, {text.begin(), text.end()}, "Letters"), display = d.add("asciidisplay", {22, -1}, "Display");
+  d.wire(clock, 0, source, 0);
+  d.wire(reset, 0, source, 1);
+  for (std::uint32_t i = 0; i < 7; ++i) d.wire(source, 2 + i, display, i);
+  return d.doc;
+}
+
+Document trafficLight() {
+  Drawing d;
+  const ItemId clock = d.add("clock", {-18, -1}, "Clock"), reset = d.add("button", {-18, 6}, "Reset");
+  // Bit 0 is red, bit 1 yellow and bit 2 green.
+  const ItemId source = d.addWithData("sequencer", {0, 0}, {1, 1, 1, 3, 4, 4, 4, 2}, "Steps"), light = d.add("stoplight", {22, -5}, "Light");
+  d.wire(clock, 0, source, 0);
+  d.wire(reset, 0, source, 1);
+  for (std::uint32_t i = 0; i < 3; ++i) d.wire(source, 2 + i, light, i);
+  return d.doc;
+}
+
+Document romDecoder() {
+  Drawing d;
+  const ItemId keys = d.add("hexkey", {0, 0}, "Keys"), low = d.add("const0", {4, 7});
+  // One byte for each digit: bit 0 is segment a, bit 6 is segment g.
+  const ItemId rom = d.addWithData("rom", {20, 1}, {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F, 0x77, 0x7C, 0x39, 0x5E, 0x79, 0x71});
+  const ItemId digit = d.add("segdisplay", {38, 0}, "Digit");
+  for (std::uint32_t i = 0; i < 4; ++i) d.wire(keys, i, rom, i);
+  d.wire(low, 0, rom, 4);
+  d.wire(low, 0, rom, 5);
+  for (std::uint32_t i = 0; i < 7; ++i) d.wire(rom, 6 + i, digit, i);
+  return d.doc;
+}
+
 } // namespace
 
 const std::vector<Example> &examples() {
@@ -338,6 +391,8 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Adds three bits. Chain several of them to add larger numbers."), fullAdder},
       {gates, QT_TRANSLATE_NOOP("Examples", "Shared bus"),
        QT_TRANSLATE_NOOP("Examples", "Two senders share one wire. With no sender it is Z; with both sending different values it is X."), bus},
+      {gates, QT_TRANSLATE_NOOP("Examples", "Open collector"),
+       QT_TRANSLATE_NOOP("Examples", "Each gate can only pull the line to 0 or let go. The resistor makes it 1 while both let go, that is while A and B are off."), openCollector},
       {memory, QT_TRANSLATE_NOOP("Examples", "Set-reset latch"),
        QT_TRANSLATE_NOOP("Examples", "Remembers one bit. It starts unknown (X): press Set or Reset, let go, and Q keeps its value."), latch},
       {memory, QT_TRANSLATE_NOOP("Examples", "Latch and flip-flop"),
@@ -352,6 +407,12 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Set a number with the switches, then press Store. The display keeps it until you press Store again. 10 to 15 are shown as A to F."), storedNumber},
       {blocks, QT_TRANSLATE_NOOP("Examples", "Counter with display"),
        QT_TRANSLATE_NOOP("Examples", "Press Reset first. The counter counts from 0 to 15 (F), and the decoder chooses the segments of each digit."), counterWithDisplay},
+      {blocks, QT_TRANSLATE_NOOP("Examples", "Digits from a ROM"),
+       QT_TRANSLATE_NOOP("Examples", "Click a key. The ROM holds the segments of each digit. Double-click it to draw digits of your own."), romDecoder},
+      {blocks, QT_TRANSLATE_NOOP("Examples", "Letters one by one"),
+       QT_TRANSLATE_NOOP("Examples", "The sequencer sends the next byte with every clock. Double-click it to write a text of your own."), letters},
+      {blocks, QT_TRANSLATE_NOOP("Examples", "Traffic light"),
+       QT_TRANSLATE_NOOP("Examples", "Each step of the sequencer turns on some of the lights. Double-click it to change the order or how long each one lasts."), trafficLight},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),

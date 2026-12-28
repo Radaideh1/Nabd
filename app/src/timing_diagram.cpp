@@ -345,7 +345,7 @@ void TimingDiagram::updateSignals() {
     const char *type;
     QString name;
   };
-  const Kind kinds[] = {{"clock", tr("Clock %1")}, {"switch", tr("Switch %1")}, {"button", tr("Button %1")}, {"led", tr("LED %1")}};
+  const Kind kinds[] = {{"clock", tr("Clock %1")}, {"switch", tr("Switch %1")}, {"button", tr("Button %1")}, {"pulser", tr("Pulser %1")}, {"led", tr("LED %1")}};
   std::vector<TimingView::Signal> list;
   for (const Kind &kind : kinds) {
     std::vector<std::pair<io::Point, io::ItemId>> found; // from top to bottom, as drawn

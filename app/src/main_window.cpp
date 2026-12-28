@@ -2,6 +2,7 @@
 #include "main_window.h"
 
 #include "app_info.h"
+#include "data_dialog.h"
 #include "edit.h"
 #include "editor_view.h"
 #include "examples.h"
@@ -59,7 +60,7 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent), scene_(new EditorScene(editor_, simulation_, this)), view_(new EditorView(*scene_)), palette_(new Palette),
       timing_(new TimingDiagram(editor_, simulation_)), timingDock_(new QDockWidget(tr("Timing diagram"), this)),
       warning_(banner(tr("⚠ This circuit does not settle: the marked wires keep changing."), "#FFE860")),
-      joined_(banner(tr("⚠ Outputs are wired together. The wire shows X when they differ. Use one gate, or tri-state buffers."), "#FFC8B8")),
+      joined_(banner(tr("⚠ Outputs are wired together. The wire shows X when they differ. Use one gate, tri-state buffers, or open collectors with a pull-up."), "#FFC8B8")),
       info_(banner({}, "#CFE6FA")), welcome_(new QLabel), selectionMenu_(new QMenu(this)) {
   setPath({});
   resize(1100, 700);
@@ -104,7 +105,7 @@ MainWindow::MainWindow(QWidget *parent)
 
   connect(palette_, &Palette::componentChosen, this, &MainWindow::place);
   // Later, when the mouse event that asked for them is finished.
-  connect(scene_, &EditorScene::renameRequested, this, &MainWindow::renameSelected, Qt::QueuedConnection);
+  connect(scene_, &EditorScene::detailsRequested, this, [this] { selectionHoldsData() ? editSelectedData() : renameSelected(); }, Qt::QueuedConnection);
   connect(scene_, &EditorScene::menuRequested, this, [this](const QPoint &at) { selectionMenu_->popup(at); });
 
   createFileActions();
@@ -147,6 +148,21 @@ void MainWindow::renameSelected() {
   dialog.setTextValue(QString::fromStdString(editor_.document().components.at(*id).label));
   if (auto *line = dialog.findChild<QLineEdit *>()) line->setMaxLength(kMaxLabelLength);
   if (dialog.exec() == QDialog::Accepted) scene_->setLabel(*id, dialog.textValue().simplified());
+}
+
+bool MainWindow::selectionHoldsData() const {
+  const auto id = scene_->selectedComponent();
+  if (!id) return false;
+  // While a component is being deleted, the scene may still have it selected.
+  const auto it = editor_.document().components.find(*id);
+  return it != editor_.document().components.end() && DataDialog::handles(it->second.type);
+}
+
+void MainWindow::editSelectedData() {
+  if (!selectionHoldsData()) return;
+  const io::ItemId id = *scene_->selectedComponent();
+  DataDialog dialog(editor_.document().components.at(id), this);
+  if (dialog.exec() == QDialog::Accepted) scene_->setData(id, dialog.bytes());
 }
 
 // --- Files ---
@@ -291,7 +307,7 @@ void MainWindow::showShortcuts() {
   QString html = "<h3>" + tr("Mouse") + "</h3><table cellpadding='3'>";
   html += row(tr("Drag from a pin"), tr("Draw a wire to another pin or wire"));
   html += row(tr("Click a switch or button"), tr("Use it"));
-  html += row(tr("Double-click"), tr("Name a gate, clock or LED"));
+  html += row(tr("Double-click"), tr("Name a gate, clock or LED; edit the data of a ROM"));
   html += row(tr("Right-click"), tr("Menu for the component"));
   html += row(tr("Wheel"), tr("Zoom"));
   html += row(tr("Middle button, or Space and drag"), tr("Move the view")) + "</table>";
@@ -448,6 +464,7 @@ void MainWindow::createActions() {
   connect(scene_, &EditorScene::wireToolChanged, wire, &QAction::setChecked);
   bar->addAction(add(edit, wire, {QKeySequence("W")}));
   QAction *name = command(edit, tr("&Name..."), {QKeySequence("F2")}, [this] { renameSelected(); });
+  QAction *editData = command(edit, tr("&Edit data..."), {QKeySequence("F3")}, [this] { editSelectedData(); });
   QAction *rotate = command(edit, tr("&Rotate"), {QKeySequence("R")}, [this] { scene_->rotateSelection(1); });
   QAction *rotateBack = command(edit, tr("Rotate &back"), {QKeySequence("Shift+R")}, [this] { scene_->rotateSelection(-1); });
   QAction *more = command(edit, tr("&More inputs"), {QKeySequence("]")}, [this] { scene_->changeInputs(1); });
@@ -456,7 +473,7 @@ void MainWindow::createActions() {
   command(edit, tr("&Search components"), standard(QKeySequence::Find), [this] { palette_->focusSearch(); });
   bar->addActions({name, rotate, remove, more, fewer});
   name->setIconText(tr("Name"));
-  selectionMenu_->addActions({name, rotate, more, fewer});
+  selectionMenu_->addActions({name, editData, rotate, more, fewer});
   selectionMenu_->addSeparator();
   selectionMenu_->addActions({cut, copy, paste, remove});
   bar->addSeparator();
@@ -485,7 +502,8 @@ void MainWindow::createActions() {
   addTheme(tr("&Dark"), Theme::Dark);
 
   const QList<QAction *> needSelection{cut, copy, remove, rotate, rotateBack, more, fewer};
-  const auto update = [needSelection, name, this] {
+  const auto update = [needSelection, name, editData, this] {
+    editData->setEnabled(selectionHoldsData());
     name->setEnabled(scene_->selectedComponent().has_value());
     const bool any = !scene_->selectedItems().isEmpty();
     for (QAction *action : needSelection) action->setEnabled(any);

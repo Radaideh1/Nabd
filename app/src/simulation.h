@@ -44,8 +44,10 @@ public:
   std::optional<std::uint32_t> wireNet(io::ItemId wire) const;
   // Number of the net at a pin; empty for a pin without a wire.
   std::optional<std::uint32_t> pinNet(io::ItemId component, std::uint32_t pin) const;
-  // Where a switch or button stands; empty for other components.
+  // Where a switch, button or pulser stands; empty for other components.
   std::optional<core::Logic> inputPosition(io::ItemId component) const;
+  // The number chosen on a key pad; empty for other components.
+  std::optional<unsigned> number(io::ItemId component) const;
 
   // Wires that keep changing, if the circuit does not settle.
   bool unstable() const { return !unstableNets_.empty(); }
@@ -70,8 +72,9 @@ public slots:
   void setClockFrequency(double hertz);
 
   void toggle(io::ItemId component);        // switches only
-  void pressButton(io::ItemId component);   // buttons only
+  void pressButton(io::ItemId component);   // buttons and pulsers only
   void releaseButton(io::ItemId component);
+  void chooseNumber(io::ItemId component, unsigned number); // key pads only
 
 signals:
   void valuesChanged();
@@ -86,12 +89,14 @@ private:
   void checkStability();
   void setUnstable(std::set<std::uint32_t> nets);
   bool hasType(io::ItemId component, const char *type) const;
+  bool isButton(io::ItemId component) const { return hasType(component, "button") || hasType(component, "pulser"); }
 
   core::Registry registry_;
   io::Circuit circuit_;
   std::optional<core::Simulator> simulator_;
   SignalLog log_;
   std::map<io::ItemId, core::Logic> positions_; // of switches and buttons
+  std::map<io::ItemId, unsigned> numbers_;      // of key pads
   std::set<io::ItemId> released_; // buttons that go up after the next run
 
   QTimer timer_;

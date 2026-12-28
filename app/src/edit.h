@@ -70,6 +70,7 @@ void rotateItems(Document &doc, const Ids &items, int quarterTurns);
 // Sets the number of inputs of those components that support it.
 void setInputs(Document &doc, const Ids &items, std::uint32_t inputs);
 void setLabel(Document &doc, ItemId component, const std::string &label);
+void setData(Document &doc, ItemId component, std::vector<std::uint8_t> data);
 // Also removes the wires of removed components, and stubs left behind.
 void removeItems(Document &doc, const Ids &items);
 // Wires pins of the given components to other pins at the same place.

@@ -30,7 +30,7 @@ const char *const kWideGates = QT_TRANSLATE_NOOP("Symbols", "Gates with more inp
 
 const char *const kLabKit = QT_TRANSLATE_NOOP("Symbols", "Digital lab kit");
 
-constexpr auto kCollapsedKey = "palette/closedGroups";
+constexpr auto kCollapsedKey = "palette/closedGroups2"; // the groups were divided anew
 
 // Makers write a chip as 74LS08, SN74HC08N or CD4017BE; here it is 7408 or 4017.
 QString plainChipNumber(const QString &word) {
@@ -106,13 +106,14 @@ Palette::Palette(QWidget *parent) : QWidget(parent), search_(new QLineEdit), tre
     if (symbol.category == firstChips && !hasSection(kLabKit))
       for (const char *type : labKit()) addEntry(kLabKit, translated(findSymbol(type)->name), QString::fromLatin1(type), "");
     addEntry(symbol.category, translated(symbol.name), QString::fromLatin1(symbol.type), symbol.keywords);
-    if (!symbol.variableInputs) continue;
+    if (!symbol.variableInputs || symbol.category != findSymbol("and")->category) continue;
     for (const std::uint32_t inputs : kWideInputs)
       addEntry(kWideGates, tr("%1, %2 inputs").arg(translated(symbol.name)).arg(inputs), QString("%1:%2").arg(symbol.type).arg(inputs),
                symbol.keywords);
   }
   // Closed at first: the long lists, which would hide what comes after them.
   QStringList closed{QString::fromLatin1(kWideGates)};
+  for (const char *type : {"andoc", "anddm"}) closed << QString::fromLatin1(findSymbol(type)->category);
   for (const Symbol &symbol : symbols())
     if (std::any_of(core::chips().begin(), core::chips().end(), [&](const core::Chip &chip) { return std::string_view(chip.id) == symbol.type; }))
       closed << QString::fromLatin1(symbol.category);
@@ -184,6 +185,11 @@ void Palette::focusSearch() {
 void Palette::filter(const QString &text) {
   QStringList words = text.split(' ', Qt::SkipEmptyParts);
   for (QString &word : words) word = plainChipNumber(word);
+  // In "nand 3", the 3 is a number of its own and not a part of 7437.
+  const auto matches = [&words](const QString &all, const QString &word) {
+    if (words.size() > 1 && word.size() == 1 && word[0].isDigit()) return all.contains(QRegularExpression("\\b" + word + "\\b"));
+    return all.contains(word, Qt::CaseInsensitive);
+  };
   if (!searching_) saveCollapsed(); // to come back to it after the search
   searching_ = true;
   QTreeWidgetItem *first = nullptr;
@@ -195,7 +201,7 @@ void Palette::filter(const QString &text) {
     for (int row = 0; row < title->childCount(); ++row) {
       QTreeWidgetItem *item = title->child(row);
       const QString all = item->text(0) + ' ' + item->data(0, kTypeRole).toString() + ' ' + item->data(0, kKeywordsRole).toString();
-      const bool match = !repeated && std::all_of(words.begin(), words.end(), [&](const QString &w) { return all.contains(w, Qt::CaseInsensitive); });
+      const bool match = !repeated && std::all_of(words.begin(), words.end(), [&](const QString &w) { return matches(all, w); });
       item->setHidden(!match);
       if (!match) continue;
       any = true;

@@ -31,10 +31,14 @@ void Simulation::setDocument(const io::Document &doc) {
   // An id can come back as another component after an undo.
   const auto gone = [&](io::ItemId id) {
     const auto it = doc.components.find(id);
-    return it == doc.components.end() || (it->second.type != "switch" && it->second.type != "button");
+    return it == doc.components.end() || (it->second.type != "switch" && it->second.type != "button" && it->second.type != "pulser");
   };
   std::erase_if(positions_, [&](const auto &p) { return gone(p.first); });
   std::erase_if(released_, gone);
+  std::erase_if(numbers_, [&](const auto &n) {
+    const auto it = doc.components.find(n.first);
+    return it == doc.components.end() || it->second.type != "hexkey";
+  });
   try {
     io::Circuit next = io::findCircuit(doc, registry_);
     const bool sameParts = simulator_ && next.parts == circuit_.parts;
@@ -45,6 +49,7 @@ void Simulation::setDocument(const io::Document &doc) {
       fraction_ = 0;
       for (const auto &[id, value] : positions_)
         simulator_->setInput(core::ComponentId{*circuit_.partOf(id)}, value);
+      for (const auto &[id, value] : numbers_) simulator_->setNumber(core::ComponentId{*circuit_.partOf(id)}, value);
       setUnstable({});
     }
   } catch (const std::exception &error) {
@@ -71,6 +76,7 @@ void Simulation::clear() {
   log_.clear();
   circuit_ = {};
   positions_.clear();
+  numbers_.clear();
   released_.clear();
   fraction_ = 0;
   setUnstable({});
@@ -78,9 +84,11 @@ void Simulation::clear() {
 }
 
 io::Document Simulation::withSwitchPositions(io::Document doc) const {
-  for (auto &[id, component] : doc.components)
+  for (auto &[id, component] : doc.components) {
     if (component.type == "switch")
       if (const auto position = inputPosition(id)) component.params.initial = *position;
+    if (const auto it = numbers_.find(id); it != numbers_.end()) component.params.data = {static_cast<std::uint8_t>(it->second)};
+  }
   return doc;
 }
 
@@ -129,9 +137,16 @@ bool Simulation::hasType(io::ItemId component, const char *type) const {
 }
 
 std::optional<Logic> Simulation::inputPosition(io::ItemId component) const {
-  if (!hasType(component, "switch") && !hasType(component, "button")) return std::nullopt;
+  if (!hasType(component, "switch") && !isButton(component)) return std::nullopt;
   const auto it = positions_.find(component);
   return it != positions_.end() ? it->second : circuit_.parts[*circuit_.partOf(component)].params.initial;
+}
+
+std::optional<unsigned> Simulation::number(io::ItemId component) const {
+  if (!hasType(component, "hexkey")) return std::nullopt;
+  if (const auto it = numbers_.find(component); it != numbers_.end()) return it->second;
+  const auto &data = circuit_.parts[*circuit_.partOf(component)].params.data;
+  return data.empty() ? 0 : data[0];
 }
 
 bool Simulation::wireUnstable(io::ItemId wire) const {
@@ -152,7 +167,7 @@ void Simulation::toggle(io::ItemId component) {
 }
 
 void Simulation::pressButton(io::ItemId component) {
-  if (!hasType(component, "button")) return;
+  if (!isButton(component)) return;
   released_.erase(component);
   setInput(component, Logic::One);
 }
@@ -160,7 +175,14 @@ void Simulation::pressButton(io::ItemId component) {
 // A quick click can be over before the simulation has run at all. The button
 // therefore goes up only after the next slice or step has seen it down.
 void Simulation::releaseButton(io::ItemId component) {
-  if (hasType(component, "button")) released_.insert(component);
+  if (isButton(component)) released_.insert(component);
+}
+
+void Simulation::chooseNumber(io::ItemId component, unsigned number) {
+  if (!hasType(component, "hexkey") || number > 15) return;
+  numbers_[component] = number;
+  if (simulator_) simulator_->setNumber(core::ComponentId{*circuit_.partOf(component)}, number);
+  emit valuesChanged();
 }
 
 // --- Running ---
