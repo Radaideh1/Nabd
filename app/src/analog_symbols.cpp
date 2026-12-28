@@ -159,6 +159,45 @@ void drawBridge(QPainter &g, const Params &, const SymbolColors &colors, const S
   drawText(g, "\u2212", {-2.1, 0}, state.rotation, 14);
 }
 
+// --- Transistors; the pins are base, collector, emitter or gate, drain, source.
+// Those for the plus side have the emitter or source on top. ---
+
+template <bool Plus> std::vector<PinShape> transistorPins(const Params &) {
+  const PinShape top{{1, -3}, kUp}, bottom{{1, 3}, kDown};
+  return {{{-3, 0}, kLeft}, Plus ? bottom : top, Plus ? top : bottom};
+}
+QRectF transistorBody(const Params &) { return {-1.9, -2.2, 4.4, 4.4}; }
+void arrowTo(QPainter &g, QPointF tip, QPointF direction, double size) {
+  g.save();
+  g.translate(tip);
+  g.rotate(std::atan2(direction.x(), -direction.y()) * 180 / 3.14159265358979);
+  arrowHead(g, {0, 0}, size);
+  g.restore();
+}
+template <bool Pnp> void drawBipolar(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) {
+  g.setBrush(colors.fill);
+  g.drawEllipse(QPointF(0.3, 0), 2.1, 2.1);
+  line(g, -3, 0, -0.6, 0);
+  line(g, -0.6, -1.2, -0.6, 1.2);
+  for (const double side : {-1.0, 1.0}) g.drawPolyline(QPolygonF({{-0.6, side * 0.5}, {1, side * 1.4}, {1, side * 3}}));
+  // The arrow of the emitter shows the way of the current.
+  const QPointF along(1.6, 0.9);
+  if (Pnp) arrowTo(g, QPointF(-0.6, -0.5) + QPointF(along.x(), -along.y()) * 0.2, {-along.x(), along.y()}, 0.85);
+  else arrowTo(g, QPointF(-0.6, 0.5) + along * 0.92, along, 0.85);
+}
+template <bool P> void drawField(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) {
+  g.setBrush(colors.fill);
+  g.drawEllipse(QPointF(0.3, 0), 2.1, 2.1);
+  line(g, -3, 0, -1.1, 0);
+  line(g, -1.1, -1.1, -1.1, 1.1);
+  // Three pieces: without a voltage at the gate there is no way through.
+  for (const double y : {-1.0, 0.0, 1.0}) line(g, -0.55, y - 0.32, -0.55, y + 0.32);
+  for (const double side : {-1.0, 1.0}) g.drawPolyline(QPolygonF({{-0.55, side}, {1, side}, {1, side * 3}}));
+  g.drawPolyline(QPolygonF({{-0.55, 0}, {1, 0}, {1, P ? -1 : 1}})); // the body is at the source
+  if (P) arrowTo(g, {0.75, 0}, {1, 0}, 0.75);
+  else arrowTo(g, {-0.45, 0}, {-1, 0}, 0.75);
+}
+
 // --- Sources; the first pin, on top, is plus ---
 
 QRectF batteryBody(const Params &) { return {-1.8, -2, 3.6, 4}; }
@@ -242,6 +281,7 @@ template <char Letter> void meterIcon(QPainter &g, const SymbolColors &colors) {
 void addAnalogSymbols(std::vector<Symbol> &all) {
   static const char *const parts = QT_TRANSLATE_NOOP("Symbols", "Analog parts");
   static const char *const diodes = QT_TRANSLATE_NOOP("Symbols", "Analog diodes");
+  static const char *const transistors = QT_TRANSLATE_NOOP("Symbols", "Analog transistors");
   static const char *const sources = QT_TRANSLATE_NOOP("Symbols", "Analog sources");
   static const char *const meters = QT_TRANSLATE_NOOP("Symbols", "Analog meters");
   const Symbol list[] = {
@@ -256,6 +296,10 @@ void addAnalogSymbols(std::vector<Symbol> &all) {
       {"zener", QT_TRANSLATE_NOOP("Symbols", "Zener diode"), diodes, "analog voltage regulator reference", false, acrossPins, diodeBody, drawZener},
       {"lightdiode", QT_TRANSLATE_NOOP("Symbols", "LED with two pins"), diodes, "analog light emitting diode lamp red green blue", false, acrossPins, lightBody, drawLight},
       {"bridge", QT_TRANSLATE_NOOP("Symbols", "Bridge rectifier"), diodes, "analog graetz four diodes ac dc", false, bridgePins, bridgeBody, drawBridge},
+      {"npn", QT_TRANSLATE_NOOP("Symbols", "NPN transistor"), transistors, "analog bipolar bjt switch amplifier 2n2222 2n3904 bc547", false, transistorPins<false>, transistorBody, drawBipolar<false>},
+      {"pnp", QT_TRANSLATE_NOOP("Symbols", "PNP transistor"), transistors, "analog bipolar bjt switch amplifier 2n2907 2n3906 bc557", false, transistorPins<true>, transistorBody, drawBipolar<true>},
+      {"nmos", QT_TRANSLATE_NOOP("Symbols", "N-channel MOSFET"), transistors, "analog nmos field effect fet switch 2n7000", false, transistorPins<false>, transistorBody, drawField<false>},
+      {"pmos", QT_TRANSLATE_NOOP("Symbols", "P-channel MOSFET"), transistors, "analog pmos field effect fet switch", false, transistorPins<true>, transistorBody, drawField<true>},
       {"battery", QT_TRANSLATE_NOOP("Symbols", "Battery"), sources, "analog voltage source cell dc", false, uprightPins, batteryBody, drawBattery},
       {"vsource", QT_TRANSLATE_NOOP("Symbols", "Voltage source"), sources, "analog dc volt supply", false, uprightPins, sourceCircle, drawVoltageSource},
       {"isource", QT_TRANSLATE_NOOP("Symbols", "Current source"), sources, "analog dc ampere supply", false, uprightPins, sourceCircle, drawCurrentSource},

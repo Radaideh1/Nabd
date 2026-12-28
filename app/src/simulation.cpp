@@ -291,7 +291,14 @@ QString Simulation::details(io::ItemId component) const {
   const analog::PartResult &result = analog_.solution().parts.at(*circuit_.analogPartOf(component));
   QStringList list;
   const auto add = [&list](double value, const char *unit) { list << QString::fromStdString(analog::formatReading(std::abs(value), unit)); };
-  if (const auto voltage = result.voltage()) add(*voltage, "V");
+  // With a sign, because it tells an NPN from a PNP.
+  for (const analog::Measure &m : part->type->measures) {
+    const bool current = m.from == analog::Part::kOpen;
+    if (result.currents.empty() || (!current && (!result.voltages[m.pin] || !result.voltages[m.from]))) continue;
+    const double value = current ? result.currents[m.pin] : *result.voltages[m.pin] - *result.voltages[m.from];
+    list << QString("%1 = %2").arg(m.name, QString::fromStdString(analog::formatReading(value, current ? "A" : "V")));
+  }
+  if (const auto voltage = result.voltage(); voltage && part->type->measures.empty()) add(*voltage, "V");
   if (part->type->pins == 2 && !result.currents.empty()) add(result.currents[0], "A");
   if (const auto power = result.power()) add(*power, "W");
   if (part->type->setting == analog::Setting::Slider) list << QString("%1 %").arg(std::lround(part->setting * 100));

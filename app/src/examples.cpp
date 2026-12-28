@@ -579,6 +579,98 @@ Document regulator() {
   return d.doc;
 }
 
+Document transistorSwitch() {
+  Drawing d;
+  const ItemId battery = d.addAnalog("battery", {0, 9}), contact = d.addAnalog("contact", {10, 20}, 0, {}, "Switch");
+  const ItemId rb = d.addAnalog("resistor", {20, 20}, 0, {10'000}, "RB"), small = d.addAnalog("ammeter", {30, 20}, 0, {}, "Base");
+  const ItemId r = d.addAnalog("resistor", {18, 0}, 0, {330}, "R"), large = d.addAnalog("ammeter", {28, 0}, 0, {}, "Collector");
+  const ItemId led = d.addAnalog("lightdiode", {41, 9}, 1), t = d.addAnalog("npn", {40, 20}), ground = d.addAnalog("ground", {41, 30});
+  d.wire(battery, 0, r, 0);
+  d.wire(battery, 0, contact, 0);
+  d.wire(contact, 1, rb, 0);
+  d.wire(rb, 1, small, 0);
+  d.wire(small, 1, t, 0);
+  d.wire(r, 1, large, 0);
+  d.wire(large, 1, led, 0);
+  d.wire(led, 1, t, 1);
+  d.wire(t, 2, ground, 0);
+  d.wire(battery, 1, ground, 0);
+  return d.doc;
+}
+
+Document amplifier() {
+  Drawing d;
+  const ItemId source = d.addAnalog("sine", {-6, 26}, 0, {0.5, 1000, 0}), in = d.addAnalog("voltmeter", {10, 26}, 1, {}, "In");
+  const ItemId c = d.addAnalog("capacitor", {17, 16}, 0, {2.2e-7}, "C"), supply = d.addAnalog("vsource", {58, 14}, 0, {12});
+  const ItemId r1 = d.addAnalog("resistor", {24, 7}, 1, {47'000}, "R1"), r2 = d.addAnalog("resistor", {24, 26}, 1, {10'000}, "R2");
+  const ItemId rc = d.addAnalog("resistor", {35, 7}, 1, {4700}, "RC"), re = d.addAnalog("resistor", {35, 26}, 1, {1000}, "RE");
+  const ItemId t = d.addAnalog("npn", {34, 16}), out = d.addAnalog("voltmeter", {46, 22}, 1, {}, "Out"), ground = d.addAnalog("ground", {35, 36});
+  d.wire(source, 0, c, 0);
+  d.wire(c, 0, in, 0);
+  d.wire(c, 1, t, 0);
+  d.wire(t, 0, r1, 1);
+  d.wire(t, 0, r2, 0);
+  d.wire(rc, 1, t, 1);
+  d.wire(t, 1, out, 0);
+  d.wire(t, 2, re, 0);
+  d.wire(r1, 0, rc, 0);
+  d.wire(rc, 0, supply, 0);
+  for (const ItemId part : {source, in, r2, re, out, supply}) d.wire(part, 1, ground, 0);
+  return d.doc;
+}
+
+Document cmosInverter() {
+  Drawing d;
+  const ItemId supply = d.addAnalog("vsource", {0, 12}, 0, {5}), slider = d.addAnalog("potentiometer", {12, 12}, 3, {10'000});
+  const ItemId in = d.addAnalog("voltmeter", {24, 20}, 1, {}, "In"), current = d.addAnalog("ammeter", {24, 0}, 0, {}, "Current");
+  const ItemId p = d.addAnalog("pmos", {38, 8}), n = d.addAnalog("nmos", {38, 18});
+  const ItemId out = d.addAnalog("voltmeter", {50, 20}, 1, {}, "Out"), ground = d.addAnalog("ground", {39, 30});
+  d.wire(supply, 0, current, 0);
+  d.wire(supply, 0, slider, 1);
+  d.wire(current, 1, p, 2);
+  d.wire(slider, 2, in, 0);
+  d.wire(in, 0, n, 0);
+  d.wire(n, 0, p, 0);
+  d.wire(p, 1, n, 1);
+  d.wire(n, 1, out, 0);
+  d.wire(n, 2, ground, 0);
+  d.wire(supply, 1, ground, 0);
+  d.wire(slider, 0, ground, 0);
+  d.wire(in, 1, ground, 0);
+  d.wire(out, 1, ground, 0);
+  return d.doc;
+}
+
+Document blinker() {
+  Drawing d;
+  const ItemId battery = d.addAnalog("vsource", {-10, 16}, 0, {5}), ground = d.addAnalog("ground", {23, 43});
+  const ItemId rb1 = d.addAnalog("resistor", {0, 7}, 1, {22'000}, "R1"), rb2 = d.addAnalog("resistor", {30, 7}, 1, {22'000}, "R2");
+  const ItemId r1 = d.addAnalog("resistor", {11, 7}, 1, {330}), r2 = d.addAnalog("resistor", {41, 7}, 1, {330});
+  const ItemId led1 = d.addAnalog("lightdiode", {11, 15}, 1), led2 = d.addAnalog("lightdiode", {41, 15}, 1);
+  const ItemId c1 = d.addAnalog("capacitor", {20, 22}, 0, {2.2e-5}, "C1"), c2 = d.addAnalog("capacitor", {20, 28}, 0, {2.2e-5}, "C2");
+  const ItemId t1 = d.addAnalog("npn", {10, 35}), t2 = d.addAnalog("npn", {40, 35}), out = d.addAnalog("voltmeter", {54, 31}, 1, {}, "Out");
+  d.wire(battery, 0, rb1, 0);
+  d.wire(rb1, 0, r1, 0);
+  d.wire(r1, 0, rb2, 0);
+  d.wire(rb2, 0, r2, 0);
+  d.wire(r1, 1, led1, 0);
+  d.wire(r2, 1, led2, 0);
+  d.wire(led1, 1, t1, 1);
+  d.wire(led2, 1, t2, 1);
+  d.wire(led1, 1, c1, 0);
+  d.wire(c1, 1, rb2, 1);
+  d.wire(rb2, 1, t2, 0);
+  d.wire(c2, 1, led2, 1);
+  d.wire(c2, 0, rb1, 1);
+  d.wire(rb1, 1, t1, 0);
+  d.wire(t1, 2, ground, 0);
+  d.wire(t2, 2, ground, 0);
+  d.wire(led2, 1, out, 0);
+  d.wire(out, 1, ground, 0);
+  d.wire(battery, 1, ground, 0);
+  return d.doc;
+}
+
 } // namespace
 
 const std::vector<Example> &examples() {
@@ -649,6 +741,14 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Four diodes turn the lower half around. Click Smooth: the ripple is half as large as with one diode. Try 1000u for C."), fullWave},
       {analog, QT_TRANSLATE_NOOP("Examples", "Zener regulator"),
        QT_TRANSLATE_NOOP("Examples", "In moves from 9 V to 15 V, but the Zener diode holds Out near 5.1 V. Double-click Load and try 100 Ω: then nothing is left for the diode."), regulator},
+      {analog, QT_TRANSLATE_NOOP("Examples", "Transistor as a switch"),
+       QT_TRANSLATE_NOOP("Examples", "Click the switch. A small base current turns on the large one of the LED. Double-click RB and try 1M: then the transistor opens only a little."), transistorSwitch},
+      {analog, QT_TRANSLATE_NOOP("Examples", "Transistor amplifier"),
+       QT_TRANSLATE_NOOP("Examples", "Out moves about 4.5 times as far as In, and the other way round. The gain is about RC / RE. Try 2k for RE."), amplifier},
+      {analog, QT_TRANSLATE_NOOP("Examples", "CMOS inverter"),
+       QT_TRANSLATE_NOOP("Examples", "Click along the potentiometer. Near 0 V the upper transistor conducts, near 5 V the lower one. Only in the middle a current flows through both."), cmosInverter},
+      {analog, QT_TRANSLATE_NOOP("Examples", "Blinker with two transistors"),
+       QT_TRANSLATE_NOOP("Examples", "Each transistor turns the other one off, until its capacitor is charged. Double-click C1 and try 47u."), blinker},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),
