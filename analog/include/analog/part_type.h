@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace analog {
+
+// Ideal elements that parts are made of. The solver knows only these, so a new
+// part does not change it. An end is a pin of the part or an inner node.
+class Builder {
+public:
+  virtual ~Builder() = default;
+  virtual std::uint32_t innerNode() = 0;
+  virtual void resistor(std::uint32_t a, std::uint32_t b, double ohms) = 0; // 0 ohms: the same as join()
+  virtual void voltage(std::uint32_t plus, std::uint32_t minus, double volts) = 0;
+  virtual void current(std::uint32_t from, std::uint32_t to, double amperes) = 0; // direction inside the part
+  virtual void join(std::uint32_t a, std::uint32_t b) = 0;
+  virtual void ground(std::uint32_t a) = 0;
+};
+
+// A number that the user can choose, in SI units.
+struct Parameter {
+  const char *name;
+  const char *unit;
+  double standard, low, high;
+};
+
+// Instance of a part in a circuit.
+struct PartType;
+struct Part {
+  static constexpr std::uint32_t kOpen = 0xFFFFFFFFu;
+
+  const PartType *type = nullptr;
+  std::vector<double> values; // one for each parameter of the type
+  double setting = 0;         // see Setting
+  std::vector<std::uint32_t> nets; // for each pin; kOpen if not connected
+  bool operator==(const Part &) const = default;
+};
+
+struct PartResult {
+  // Empty for a pin whose voltage is not determined.
+  std::vector<std::optional<double>> voltages;
+  // Into the part, for each pin. Empty if not known, as for a closed switch.
+  std::vector<double> currents;
+
+  std::optional<double> voltage() const; // from pin 1 to pin 0
+  std::optional<double> power() const;   // positive if the part takes energy
+};
+
+// What the user can change while the circuit runs.
+enum class Setting : std::uint8_t {
+  None,
+  Switch,  // 1 is closed
+  Slider,  // from 0 to 1
+};
+
+struct PartType {
+  std::string_view id;
+  std::uint32_t pins = 2;
+  std::span<const Parameter> parameters;
+  void (*build)(const Part &, Builder &) = nullptr;
+  Setting setting = Setting::None;
+  // For meters: what they show, and its unit.
+  std::optional<double> (*reading)(const PartResult &) = nullptr;
+  const char *readingUnit = "";
+};
+
+std::span<const PartType> partTypes();
+const PartType *findPartType(std::string_view id); // null if unknown
+
+} // namespace analog
