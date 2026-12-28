@@ -32,6 +32,7 @@ private:
   void filter(const QString &text);
   void updateColors();
   void saveCollapsed();
+  bool hasSection(const char *category) const;
   QTreeWidgetItem *section(const char *category);
 
   QLineEdit *search_;

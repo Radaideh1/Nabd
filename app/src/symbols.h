@@ -47,6 +47,9 @@ struct Symbol {
 };
 
 const std::vector<Symbol> &symbols();              // in palette order
+// Chips of a usual course in digital logic, in the order they are taught. The
+// palette shows them once more in a group of their own.
+std::span<const char *const> labKit();
 const Symbol *findSymbol(const std::string &type); // null if unknown
 
 // What the palette offers: a type and, for gates, the number of inputs.

@@ -116,17 +116,23 @@ TEST_CASE("the palette finds and places components", "[ui]") {
       for (int row = 0; row < tree->topLevelItem(i)->childCount(); ++row) count += !tree->topLevelItem(i)->child(row)->isHidden();
     return count;
   };
-  CHECK(visible() == 44 + 4 * 6); // and six gates each with 3, 4, 6 and 8 inputs
+  CHECK(visible() == 90 + 4 * 6 + 20); // and six gates each with 3, 4, 6 and 8 inputs, and the lab kit
   QTest::keyClicks(search, "or");
   QTest::keyClick(search, Qt::Key_Return);
   REQUIRE(w.doc().components.size() == 1);
   CHECK(w.doc().components.begin()->second.type == "or");
   search->setText("inverter");
-  CHECK(visible() == 2); // NOT and the 7404
+  CHECK(visible() == 3); // NOT, the 7404 and the 4069
   search->setText("nand 3");
+  CHECK(visible() == 3); // and the chips 7410 and 7430
+  search->setText("jk flip");
+  CHECK(visible() == 4);
+  for (const char *name : {"74LS163", "sn74hc163n", "74163"}) {
+    search->setText(name);
+    CHECK(visible() == 1);
+  }
+  search->setText("CD4017BE");
   CHECK(visible() == 1);
-  search->setText("flip");
-  CHECK(visible() == 5);
   search->setText("7400");
   CHECK(visible() == 1);
   search->setText("nothing like this");

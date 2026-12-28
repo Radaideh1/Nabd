@@ -341,6 +341,43 @@ TEST_CASE("the examples do what they say", "[polish]") {
     period();
   }
 
+  w.open("Adding with a 74283");
+  const ItemId sum = typed("hexdisplay");
+  for (int n = 0; n < 256; ++n) {
+    for (int i = 0; i < 8; ++i) {
+      const ItemId input = w.named(QString("%1 %2").arg(i < 4 ? 'A' : 'B').arg(1 << i % 4).toStdString());
+      if (sim.inputPosition(input) != bit(n, i)) sim.toggle(input);
+    }
+    sim.advance(0.02);
+    const int total = (n & 15) + (n >> 4);
+    CAPTURE(n);
+    CHECK(pins(sum, 4) == total % 16);
+    CHECK(sim.pinValue(w.named("16"), 0) == core::fromBool(total > 15));
+    if (n == 0x97) w.screenshot("addition");
+  }
+
+  w.open("Counter from 00 to 99");
+  sim.advance(0.01);
+  sim.toggle(w.named("Run"));
+  int wrong = 0;
+  sim.advance(0.01);
+  for (int count = 0; count < 215; ++count) {
+    wrong += pins(w.named("Ones"), 4) != count % 10 || pins(w.named("Tens"), 4) != count / 10 % 10;
+    if (count == 47) w.screenshot("two_digits");
+    period();
+  }
+  CHECK(wrong == 0);
+
+  w.open("Running light with a 4017");
+  press("Reset");
+  wrong = 0;
+  for (int count = 0; count < 25; ++count) {
+    for (int i = 0; i < 10; ++i) wrong += sim.pinValue(w.named(std::to_string(i)), 0) != core::fromBool(i == count % 10);
+    if (count == 3) w.screenshot("running_light");
+    period();
+  }
+  CHECK(wrong == 0);
+
   w.open("Latch and flip-flop");
   period(); // the clock is low again after 1.0 s, high from 0.5 s
   CHECK(bits({"Latch", "Flip-flop"}) == "00");

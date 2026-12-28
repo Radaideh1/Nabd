@@ -100,8 +100,10 @@ struct Window {
     QTest::keyClick(&view, k, modifiers);
   }
   void trigger(const QString &text) {
-    for (QAction *action : window.findChildren<QAction *>())
-      if (action->text().remove('&').startsWith(text)) return action->trigger();
+    // The exact text first: "Run" is not the example "Running light".
+    for (const bool exact : {true, false})
+      for (QAction *action : window.findChildren<QAction *>())
+        if (const QString name = action->text().remove('&'); exact ? name == text : name.startsWith(text)) return action->trigger();
     FAIL("no action " << text.toStdString());
   }
 };

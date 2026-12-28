@@ -317,7 +317,7 @@ void displayIcon(QPainter &g, const SymbolColors &colors) {
   drawDigit(g, colors, colors.line, two, 0.85);
 }
 
-// --- Chips of the 74 series, seen from above: pin 1 at the top left ---
+// --- Chips, seen from above: pin 1 at the top left ---
 
 template <std::size_t I> const core::Chip &chip() { return core::chips()[I]; }
 
@@ -370,37 +370,90 @@ template <std::size_t I> void chipIcon(QPainter &g, const SymbolColors &colors) 
 }
 
 struct ChipName {
-  const char *type, *name, *keywords;
+  const char *type, *name, *keywords, *category;
 };
+constexpr const char *kGateChips = QT_TRANSLATE_NOOP("Symbols", "74 series: gates and buffers");
+constexpr const char *kRegisterChips = QT_TRANSLATE_NOOP("Symbols", "74 series: flip-flops and registers");
+constexpr const char *kCounterChips = QT_TRANSLATE_NOOP("Symbols", "74 series: counters");
+constexpr const char *kSelectorChips = QT_TRANSLATE_NOOP("Symbols", "74 series: selectors and decoders");
+constexpr const char *kArithmeticChips = QT_TRANSLATE_NOOP("Symbols", "74 series: arithmetic");
+constexpr const char *kCmosChips = QT_TRANSLATE_NOOP("Symbols", "4000 series (CMOS)");
+// In palette order.
 constexpr ChipName kChipNames[] = {
-    {"7400", QT_TRANSLATE_NOOP("Symbols", "7400 quad NAND"), "gate"},
-    {"7402", QT_TRANSLATE_NOOP("Symbols", "7402 quad NOR"), "gate"},
-    {"7404", QT_TRANSLATE_NOOP("Symbols", "7404 hex inverter"), "gate not"},
-    {"7408", QT_TRANSLATE_NOOP("Symbols", "7408 quad AND"), "gate"},
-    {"7432", QT_TRANSLATE_NOOP("Symbols", "7432 quad OR"), "gate"},
-    {"7486", QT_TRANSLATE_NOOP("Symbols", "7486 quad XOR"), "gate exclusive"},
-    {"7474", QT_TRANSLATE_NOOP("Symbols", "7474 dual D flip-flop"), "memory clock"},
-    {"7476", QT_TRANSLATE_NOOP("Symbols", "7476 dual JK flip-flop"), "memory clock"},
-    {"74161", QT_TRANSLATE_NOOP("Symbols", "74161 4-bit counter"), "clock count"},
-    {"74193", QT_TRANSLATE_NOOP("Symbols", "74193 up/down counter"), "clock count"},
-    {"74164", QT_TRANSLATE_NOOP("Symbols", "74164 8-bit shift register"), "clock serial parallel"},
-    {"74138", QT_TRANSLATE_NOOP("Symbols", "74138 decoder 3 to 8"), "demultiplexer"},
-    {"74153", QT_TRANSLATE_NOOP("Symbols", "74153 dual multiplexer 4 to 1"), "mux"},
-    {"7447", QT_TRANSLATE_NOOP("Symbols", "7447 7-segment decoder"), "display driver bcd"},
+    {"7400", QT_TRANSLATE_NOOP("Symbols", "7400 quad NAND"), "gate", kGateChips},
+    {"7402", QT_TRANSLATE_NOOP("Symbols", "7402 quad NOR"), "gate", kGateChips},
+    {"7404", QT_TRANSLATE_NOOP("Symbols", "7404 hex inverter"), "gate not", kGateChips},
+    {"7408", QT_TRANSLATE_NOOP("Symbols", "7408 quad AND"), "gate", kGateChips},
+    {"7410", QT_TRANSLATE_NOOP("Symbols", "7410 triple NAND, 3 inputs"), "gate", kGateChips},
+    {"7411", QT_TRANSLATE_NOOP("Symbols", "7411 triple AND, 3 inputs"), "gate", kGateChips},
+    {"7420", QT_TRANSLATE_NOOP("Symbols", "7420 dual NAND, 4 inputs"), "gate", kGateChips},
+    {"7427", QT_TRANSLATE_NOOP("Symbols", "7427 triple NOR, 3 inputs"), "gate", kGateChips},
+    {"7430", QT_TRANSLATE_NOOP("Symbols", "7430 NAND, 8 inputs"), "gate", kGateChips},
+    {"7432", QT_TRANSLATE_NOOP("Symbols", "7432 quad OR"), "gate", kGateChips},
+    {"7486", QT_TRANSLATE_NOOP("Symbols", "7486 quad XOR"), "gate exclusive", kGateChips},
+    {"74125", QT_TRANSLATE_NOOP("Symbols", "74125 quad tri-state buffer"), "bus driver three", kGateChips},
+    {"74244", QT_TRANSLATE_NOOP("Symbols", "74244 octal tri-state buffer"), "bus driver three 8-bit", kGateChips},
+    {"7474", QT_TRANSLATE_NOOP("Symbols", "7474 dual D flip-flop"), "memory clock", kRegisterChips},
+    {"7476", QT_TRANSLATE_NOOP("Symbols", "7476 dual JK flip-flop"), "memory clock", kRegisterChips},
+    {"74112", QT_TRANSLATE_NOOP("Symbols", "74112 dual JK flip-flop"), "memory clock", kRegisterChips},
+    {"74174", QT_TRANSLATE_NOOP("Symbols", "74174 6-bit register"), "memory clock hex d flip-flop", kRegisterChips},
+    {"74175", QT_TRANSLATE_NOOP("Symbols", "74175 4-bit register with inverted outputs"), "memory clock quad d flip-flop", kRegisterChips},
+    {"74273", QT_TRANSLATE_NOOP("Symbols", "74273 8-bit register"), "memory clock octal d flip-flop", kRegisterChips},
+    {"74373", QT_TRANSLATE_NOOP("Symbols", "74373 8-bit latch, tri-state"), "memory octal bus", kRegisterChips},
+    {"74374", QT_TRANSLATE_NOOP("Symbols", "74374 8-bit register, tri-state"), "memory clock octal bus d flip-flop", kRegisterChips},
+    {"74164", QT_TRANSLATE_NOOP("Symbols", "74164 8-bit shift register"), "clock serial in parallel out", kRegisterChips},
+    {"74165", QT_TRANSLATE_NOOP("Symbols", "74165 8-bit shift register, parallel in"), "clock serial out load", kRegisterChips},
+    {"74194", QT_TRANSLATE_NOOP("Symbols", "74194 universal shift register"), "clock left right 4-bit bidirectional", kRegisterChips},
+    {"74595", QT_TRANSLATE_NOOP("Symbols", "74595 8-bit shift register with storage"), "clock serial in parallel out latch", kRegisterChips},
+    {"7490", QT_TRANSLATE_NOOP("Symbols", "7490 decade counter, ripple"), "clock count bcd", kCounterChips},
+    {"7493", QT_TRANSLATE_NOOP("Symbols", "7493 4-bit counter, ripple"), "clock count binary", kCounterChips},
+    {"74160", QT_TRANSLATE_NOOP("Symbols", "74160 decade counter"), "clock count bcd", kCounterChips},
+    {"74161", QT_TRANSLATE_NOOP("Symbols", "74161 4-bit counter"), "clock count binary", kCounterChips},
+    {"74162", QT_TRANSLATE_NOOP("Symbols", "74162 decade counter, clocked clear"), "clock count bcd synchronous reset", kCounterChips},
+    {"74163", QT_TRANSLATE_NOOP("Symbols", "74163 4-bit counter, clocked clear"), "clock count binary synchronous reset", kCounterChips},
+    {"74190", QT_TRANSLATE_NOOP("Symbols", "74190 decade up/down counter"), "clock count bcd", kCounterChips},
+    {"74191", QT_TRANSLATE_NOOP("Symbols", "74191 4-bit up/down counter"), "clock count binary", kCounterChips},
+    {"74192", QT_TRANSLATE_NOOP("Symbols", "74192 decade up/down counter, two clocks"), "count bcd", kCounterChips},
+    {"74193", QT_TRANSLATE_NOOP("Symbols", "74193 4-bit up/down counter, two clocks"), "count binary", kCounterChips},
+    {"74138", QT_TRANSLATE_NOOP("Symbols", "74138 decoder 3 to 8"), "demultiplexer", kSelectorChips},
+    {"74139", QT_TRANSLATE_NOOP("Symbols", "74139 dual decoder 2 to 4"), "demultiplexer", kSelectorChips},
+    {"7442", QT_TRANSLATE_NOOP("Symbols", "7442 decoder BCD to decimal"), "demultiplexer 4 to 10", kSelectorChips},
+    {"74147", QT_TRANSLATE_NOOP("Symbols", "74147 priority encoder 10 to 4"), "keyboard bcd", kSelectorChips},
+    {"74148", QT_TRANSLATE_NOOP("Symbols", "74148 priority encoder 8 to 3"), "octal", kSelectorChips},
+    {"74151", QT_TRANSLATE_NOOP("Symbols", "74151 multiplexer 8 to 1"), "mux", kSelectorChips},
+    {"74153", QT_TRANSLATE_NOOP("Symbols", "74153 dual multiplexer 4 to 1"), "mux", kSelectorChips},
+    {"74157", QT_TRANSLATE_NOOP("Symbols", "74157 quad multiplexer 2 to 1"), "mux", kSelectorChips},
+    {"7447", QT_TRANSLATE_NOOP("Symbols", "7447 7-segment decoder, active low"), "display driver bcd common anode", kSelectorChips},
+    {"7448", QT_TRANSLATE_NOOP("Symbols", "7448 7-segment decoder"), "display driver bcd common cathode", kSelectorChips},
+    {"7483", QT_TRANSLATE_NOOP("Symbols", "7483 4-bit adder"), "sum carry", kArithmeticChips},
+    {"74283", QT_TRANSLATE_NOOP("Symbols", "74283 4-bit adder"), "sum carry", kArithmeticChips},
+    {"7485", QT_TRANSLATE_NOOP("Symbols", "7485 4-bit comparator"), "magnitude compare greater equal less", kArithmeticChips},
+    {"4001", QT_TRANSLATE_NOOP("Symbols", "4001 quad NOR"), "gate", kCmosChips},
+    {"4011", QT_TRANSLATE_NOOP("Symbols", "4011 quad NAND"), "gate", kCmosChips},
+    {"4069", QT_TRANSLATE_NOOP("Symbols", "4069 hex inverter"), "gate not", kCmosChips},
+    {"4070", QT_TRANSLATE_NOOP("Symbols", "4070 quad XOR"), "gate exclusive", kCmosChips},
+    {"4071", QT_TRANSLATE_NOOP("Symbols", "4071 quad OR"), "gate", kCmosChips},
+    {"4077", QT_TRANSLATE_NOOP("Symbols", "4077 quad XNOR"), "gate exclusive", kCmosChips},
+    {"4081", QT_TRANSLATE_NOOP("Symbols", "4081 quad AND"), "gate", kCmosChips},
+    {"4013", QT_TRANSLATE_NOOP("Symbols", "4013 dual D flip-flop"), "memory clock", kCmosChips},
+    {"4027", QT_TRANSLATE_NOOP("Symbols", "4027 dual JK flip-flop"), "memory clock", kCmosChips},
+    {"4017", QT_TRANSLATE_NOOP("Symbols", "4017 decade counter, ten outputs"), "clock count ring johnson", kCmosChips},
+    {"4040", QT_TRANSLATE_NOOP("Symbols", "4040 12-bit counter, ripple"), "clock count binary divider", kCmosChips},
+    {"4511", QT_TRANSLATE_NOOP("Symbols", "4511 7-segment decoder with latch"), "display driver bcd common cathode", kCmosChips},
 };
 
-template <std::size_t... I> void addChips(std::vector<Symbol> &all, const char *category, std::index_sequence<I...>) {
-  // Matched by type, so that the order of the two lists does not matter.
-  const auto add = [&](const char *type, const Symbol &symbol) {
-    for (const ChipName &chip : kChipNames)
-      if (std::string_view(chip.type) == type) {
+template <std::size_t... I> void addChips(std::vector<Symbol> &all, std::index_sequence<I...>) {
+  // One entry for each core::chips(), in that order.
+  const Symbol shapes[] = {{chip<I>().id, "", "", "", false, chipPins<I>, chipBody<I>, drawChip<I>, chipIcon<I>}...};
+  for (const ChipName &entry : kChipNames)
+    for (const Symbol &shape : shapes)
+      if (std::string_view(shape.type) == entry.type) {
+        Symbol symbol = shape;
+        symbol.name = entry.name;
+        symbol.keywords = entry.keywords;
+        symbol.category = entry.category;
         all.push_back(symbol);
-        all.back().type = chip.type;
-        all.back().name = chip.name;
-        all.back().keywords = chip.keywords;
       }
-  };
-  (add(chip<I>().id, {"", "", category, "", false, chipPins<I>, chipBody<I>, drawChip<I>, chipIcon<I>}), ...);
 }
 
 template <bool One>
@@ -438,7 +491,6 @@ const std::vector<Symbol> &symbols() {
   static const char *const memory = QT_TRANSLATE_NOOP("Symbols", "Memory");
   static const char *const counters = QT_TRANSLATE_NOOP("Symbols", "Registers and counters");
   static const char *const selectors = QT_TRANSLATE_NOOP("Symbols", "Multiplexers and decoders");
-  static const char *const series74 = QT_TRANSLATE_NOOP("Symbols", "74 series chips");
   static const std::vector<Symbol> all = [] {
     std::vector<Symbol> list = {
       {"switch", "Switch", in, "input toggle", false, sourcePins, sourceBody, drawSwitch},
@@ -472,10 +524,16 @@ const std::vector<Symbol> &symbols() {
       {"decoder3", "Decoder 3 to 8", selectors, "demultiplexer demux address", false, blockPins<kDecoder3>, blockBody<kDecoder3>, drawBlock<kDecoder3>, blockIcon<kDecoder3>},
       {"segdecoder", "7-segment decoder", selectors, "digit display seven bcd hexadecimal", false, blockPins<kSegmentDecoder>, blockBody<kSegmentDecoder>, drawBlock<kSegmentDecoder>, blockIcon<kSegmentDecoder>},
     };
-    addChips(list, series74, std::make_index_sequence<std::size(kChipNames)>());
+    addChips(list, std::make_index_sequence<std::size(kChipNames)>());
     return list;
   }();
   return all;
+}
+
+std::span<const char *const> labKit() {
+  static constexpr const char *kTypes[] = {"7408", "7432", "7400", "7404", "7402", "7486", "74151", "74153", "74157", "74138",
+                                           "74139", "74148", "74147", "7474", "7476", "74283", "74194", "74190", "74160", "74163"};
+  return kTypes;
 }
 
 const Symbol *findSymbol(const std::string &type) {

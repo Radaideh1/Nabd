@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "palette.h"
 
+#include "core/chips.h"
 #include "editor_scene.h"
 #include "symbols.h"
 
@@ -10,6 +11,7 @@
 #include <QLineEdit>
 #include <QMimeData>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -26,7 +28,16 @@ constexpr QSize kIconSize(44, 30);
 constexpr std::uint32_t kWideInputs[] = {3, 4, 6, 8};
 const char *const kWideGates = QT_TRANSLATE_NOOP("Symbols", "Gates with more inputs");
 
-constexpr auto kCollapsedKey = "palette/collapsed";
+const char *const kLabKit = QT_TRANSLATE_NOOP("Symbols", "Digital lab kit");
+
+constexpr auto kCollapsedKey = "palette/closedGroups";
+
+// Makers write a chip as 74LS08, SN74HC08N or CD4017BE; here it is 7408 or 4017.
+QString plainChipNumber(const QString &word) {
+  static const QRegularExpression pattern("^(?:sn|dm|hd|mc|cd|hef)?(74|40|45)(?:ls|als|hct|hc|f|s)?(\\d*)[a-z]*$", QRegularExpression::CaseInsensitiveOption);
+  const QRegularExpressionMatch match = pattern.match(word);
+  return match.hasMatch() ? match.captured(1) + match.captured(2) : word;
+}
 
 // Sections with a title that opens and closes them.
 class ComponentTree : public QTreeWidget {
@@ -90,15 +101,23 @@ Palette::Palette(QWidget *parent) : QWidget(parent), search_(new QLineEdit), tre
     item->setData(0, kKeywordsRole, translated(category) + ' ' + QString::fromLatin1(keywords));
     item->setToolTip(0, tr("%1\nDrag into the drawing area, or double-click to place").arg(name));
   };
+  const char *const firstChips = findSymbol(labKit().front())->category;
   for (const Symbol &symbol : symbols()) {
+    if (symbol.category == firstChips && !hasSection(kLabKit))
+      for (const char *type : labKit()) addEntry(kLabKit, translated(findSymbol(type)->name), QString::fromLatin1(type), "");
     addEntry(symbol.category, translated(symbol.name), QString::fromLatin1(symbol.type), symbol.keywords);
     if (!symbol.variableInputs) continue;
     for (const std::uint32_t inputs : kWideInputs)
       addEntry(kWideGates, tr("%1, %2 inputs").arg(translated(symbol.name)).arg(inputs), QString("%1:%2").arg(symbol.type).arg(inputs),
                symbol.keywords);
   }
-  // Closed at first: the long list of variants would hide what comes after it.
-  const QStringList collapsed = QSettings().value(kCollapsedKey, QStringList{QString::fromLatin1(kWideGates)}).toStringList();
+  // Closed at first: the long lists, which would hide what comes after them.
+  QStringList closed{QString::fromLatin1(kWideGates)};
+  for (const Symbol &symbol : symbols())
+    if (std::any_of(core::chips().begin(), core::chips().end(), [&](const core::Chip &chip) { return std::string_view(chip.id) == symbol.type; }))
+      closed << QString::fromLatin1(symbol.category);
+  closed.removeDuplicates();
+  const QStringList collapsed = QSettings().value(kCollapsedKey, closed).toStringList();
   for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
     QTreeWidgetItem *title = tree_->topLevelItem(i);
     title->setText(0, tr("%1 (%2)").arg(title->text(0)).arg(title->childCount()));
@@ -126,6 +145,12 @@ Palette::Palette(QWidget *parent) : QWidget(parent), search_(new QLineEdit), tre
   });
   connect(tree_, &QTreeWidget::itemExpanded, this, &Palette::saveCollapsed);
   connect(tree_, &QTreeWidget::itemCollapsed, this, &Palette::saveCollapsed);
+}
+
+bool Palette::hasSection(const char *category) const {
+  for (int i = 0; i < tree_->topLevelItemCount(); ++i)
+    if (tree_->topLevelItem(i)->data(0, kCategoryRole).toString() == QLatin1String(category)) return true;
+  return false;
 }
 
 QTreeWidgetItem *Palette::section(const char *category) {
@@ -157,17 +182,20 @@ void Palette::focusSearch() {
 }
 
 void Palette::filter(const QString &text) {
-  const QStringList words = text.split(' ', Qt::SkipEmptyParts);
+  QStringList words = text.split(' ', Qt::SkipEmptyParts);
+  for (QString &word : words) word = plainChipNumber(word);
   if (!searching_) saveCollapsed(); // to come back to it after the search
   searching_ = true;
   QTreeWidgetItem *first = nullptr;
   for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
     QTreeWidgetItem *title = tree_->topLevelItem(i);
     bool any = false;
+    // Its chips are found in their own groups.
+    const bool repeated = title->data(0, kCategoryRole).toString() == QLatin1String(kLabKit) && !words.isEmpty();
     for (int row = 0; row < title->childCount(); ++row) {
       QTreeWidgetItem *item = title->child(row);
       const QString all = item->text(0) + ' ' + item->data(0, kTypeRole).toString() + ' ' + item->data(0, kKeywordsRole).toString();
-      const bool match = std::all_of(words.begin(), words.end(), [&](const QString &w) { return all.contains(w, Qt::CaseInsensitive); });
+      const bool match = !repeated && std::all_of(words.begin(), words.end(), [&](const QString &w) { return all.contains(w, Qt::CaseInsensitive); });
       item->setHidden(!match);
       if (!match) continue;
       any = true;

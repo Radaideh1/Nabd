@@ -32,7 +32,7 @@ void branch(Document &doc, ItemId wireId, Point at, WireEnd to) {
 TEST_CASE("every component of the engine has a matching symbol", "[edit]") {
   core::Registry registry;
   core::registerComponents(registry);
-  CHECK(symbols().size() == 44);
+  CHECK(symbols().size() == 90);
   for (const Symbol &s : symbols()) {
     CAPTURE(s.type);
     const core::ComponentType &type = registry.get(s.type);

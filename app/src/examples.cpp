@@ -6,6 +6,7 @@
 
 #include <QCoreApplication>
 
+#include <string>
 #include <string_view>
 
 namespace app {
@@ -257,6 +258,50 @@ Document decadeCounter() {
   return d.doc;
 }
 
+Document addition() {
+  Drawing d;
+  const auto pin = [](std::size_t number) { return chipPin("74283", number); };
+  const ItemId adder = d.add("74283", {0, 0}), display = d.add("hexdisplay", {30, 0}), carry = d.add("led", {30, 12}, "16");
+  const char *const names[] = {"A 1", "A 2", "A 4", "A 8", "B 1", "B 2", "B 4", "B 8"};
+  constexpr std::size_t kInputs[] = {5, 3, 14, 12, 6, 2, 15, 11}, kSum[] = {4, 1, 13, 10};
+  for (int i = 0; i < 8; ++i) {
+    const ItemId input = d.add("switch", {-28, (i < 4 ? -24 : 1) + 6 * (3 - i % 4)}, names[i]);
+    d.wire(input, 0, adder, pin(kInputs[i]));
+  }
+  d.wire(d.add("const0", {-28, 26}), 0, adder, pin(7));
+  for (std::uint32_t i = 0; i < 4; ++i) d.wire(adder, pin(kSum[i]), display, i);
+  d.wire(adder, pin(9), carry, 0);
+  return d.doc;
+}
+
+Document twoDigits() {
+  Drawing d;
+  const auto pin = [](std::size_t number) { return chipPin("74160", number); };
+  const ItemId run = d.add("switch", {-24, -16}, "Run"), clock = d.add("clock", {-24, -5}, "Clock");
+  const ItemId ones = d.add("74160", {0, 0}), tens = d.add("74160", {40, 0});
+  const ItemId onesDisplay = d.add("hexdisplay", {20, 22}, "Ones"), tensDisplay = d.add("hexdisplay", {60, 22}, "Tens");
+  for (const ItemId counter : {ones, tens}) {
+    d.wire(run, 0, counter, pin(1));
+    d.wire(clock, 0, counter, pin(2));
+    const ItemId display = counter == ones ? onesDisplay : tensDisplay;
+    for (std::uint32_t i = 0; i < 4; ++i) d.wire(counter, pin(14 - i), display, i);
+  }
+  d.wire(ones, pin(15), tens, pin(10)); // counts only after a 9
+  return d.doc;
+}
+
+Document runningLight() {
+  Drawing d;
+  const auto pin = [](std::size_t number) { return chipPin("4017", number); };
+  const ItemId clock = d.add("clock", {-26, 6}, "Clock"), reset = d.add("button", {-26, 14}, "Reset");
+  const ItemId ring = d.add("4017", {0, 0});
+  d.wire(clock, 0, ring, pin(14));
+  d.wire(reset, 0, ring, pin(15));
+  constexpr std::size_t kOutputs[] = {3, 2, 4, 7, 10, 1, 5, 6, 9, 11};
+  for (int i = 0; i < 10; ++i) d.wire(ring, pin(kOutputs[i]), d.add("led", {30, -27 + 6 * i}, std::to_string(i).c_str()), 0);
+  return d.doc;
+}
+
 Document bus() {
   Drawing d;
   const ItemId a = d.add("switch", {0, 0}, "A"), sendA = d.add("switch", {0, 7}, "Send A");
@@ -279,6 +324,7 @@ const std::vector<Example> &examples() {
   static const char *const memory = QT_TRANSLATE_NOOP("Examples", "Memory");
   static const char *const blocks = QT_TRANSLATE_NOOP("Examples", "Building blocks");
   static const char *const series74 = QT_TRANSLATE_NOOP("Examples", "74 series");
+  static const char *const series4000 = QT_TRANSLATE_NOOP("Examples", "4000 series");
   static const std::vector<Example> all = {
       {gates, QT_TRANSLATE_NOOP("Examples", "Clock with enable"),
        QT_TRANSLATE_NOOP("Examples", "The AND gate lets the clock through only while Enable is on. Click Enable, then change the clock speed."), gatedClock},
@@ -310,6 +356,12 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),
        QT_TRANSLATE_NOOP("Examples", "Turn on Run. The 74161 counts, the NAND gate sees the 9 and lets the next clock load 0, and the 7447 drives the display."), decadeCounter},
+      {series74, QT_TRANSLATE_NOOP("Examples", "Adding with a 74283"),
+       QT_TRANSLATE_NOOP("Examples", "Set two numbers with the switches A and B. The display shows the sum, and the LED stands for 16 more."), addition},
+      {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 00 to 99"),
+       QT_TRANSLATE_NOOP("Examples", "Turn on Run. The first 74160 lets the second one count only while it shows 9."), twoDigits},
+      {series4000, QT_TRANSLATE_NOOP("Examples", "Running light with a 4017"),
+       QT_TRANSLATE_NOOP("Examples", "Press Reset first. Each clock lights the next LED, one of ten."), runningLight},
   };
   return all;
 }

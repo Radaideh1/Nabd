@@ -302,3 +302,24 @@ also be run in a real window.
 
 While moving shared code, the counter was corrected: a clock that stays unknown may
 rise more than once, so all bits become X and not only the lowest.
+
+## 38. More chips: a lab kit, the rest of the 74 series, CMOS 4000
+
+- The lab kit is the list of a real course (20 chips). It is a second place for the
+  same chips, so a student does not have to know in which group a number is. The
+  search leaves it out, or everything in it would be found twice.
+- The other chips are grouped by what they do, and these groups are closed at first.
+- Pins come from the data sheets of Texas Instruments and from the sheet of the course
+  (74139, 74151, 74157, 74283). The 7483 and the 4081 are from memory and not yet
+  compared with a data sheet.
+- The sheet of the course calls the 74163 a BCD decade counter. It is a 4-bit binary
+  counter; the decade counter with a clocked clear is the 74162.
+- Decade counters: what follows a loaded number above 9 differs between makers, so it
+  is X until the next load or clear.
+- The inputs of the encoders 74147 and 74148 count as "not pressed" while they are not
+  connected. The reset inputs of the 7490 and 7493 count as 0, although a real open
+  TTL input would mostly reset the chip.
+- 4000 series: gates have the pin names 1A, 1B, 1Y instead of the letters A to M of
+  the data sheet, to match the 74 series.
+- Left out: chips with pins that are input and output (74245) and analog switches
+  (4051, 4066). They need wires that work in both directions.
