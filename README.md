@@ -33,6 +33,8 @@ To start with a finished circuit, open one under File > Examples.
 - Simulation > Curves shows voltages and currents over time. Voltmeters and ammeters are in it by
   themselves; select a wire or a part and press Shift+T to add it. Turn the wheel to zoom, drag to look
   back, and click to set a marker: the distance from it is shown as time and as frequency.
+- An LED with two pins shines with its current and needs a resistor: a message comes when a real one
+  would break. Its forward voltage decides its color.
 - "Analog time per second" is the slow motion for fast circuits. Automatic fits the slowest wave.
 - Analog and digital parts can be in one drawing, but not wired together yet.
 - Press F2 to name the selected component. The right mouse button opens a menu.

@@ -124,7 +124,7 @@ Feedback loops are legal (latches, ring oscillators). The engine must never hang
 
 Do them in order. Each one ends with a working, tested, committed state.
 
-**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. Analog steps A1 and A2 are done. `docs/library.md` lists what exists and what is missing.
+**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. Analog steps A1 to A3 are done. `docs/library.md` lists what exists and what is missing.
 
 | # | Goal | Done when |
 |---|------|-----------|

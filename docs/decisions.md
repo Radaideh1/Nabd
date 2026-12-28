@@ -463,3 +463,33 @@ rise more than once, so all bits become X and not only the lowest.
 - Meters show the value of this moment, not an effective value.
 - Capacitors are written as 1000 µF and not as 1 mF, as on real parts.
 - The curves open with an example that changes with time and close with one that does not.
+
+## 49. Diodes
+
+- A diode follows Shockley's equation with a small resistance in line. Both are solved
+  together (Lambert's W function), so the slope is limited and no voltage overflows.
+- The user gives the forward voltage at 10 mA and not a saturation current, because this is
+  what a student can measure. The temperature is always 300 K.
+- The solver finds the point on the curve with Newton's method and replaces each diode by
+  its tangent. If that fails, it begins with resistors beside the diodes and takes them away
+  step by step, or tries a shorter step in time. If nothing helps, there is a message.
+- A diode that blocks lets a picoampere for each volt through, as SPICE does, so that no node
+  is loose. Every diode breaks through at 1000 V in the other direction. Otherwise a current
+  source could give giant voltages.
+- A Zener diode is one diode forwards and one backwards with the Zener voltage at 5 mA. The
+  bridge is four ordinary diodes.
+- There is no capacitance and no recovery time, so a Schottky diode differs only in its
+  forward voltage.
+
+## 50. LEDs and parts that would break
+
+- The digital LED shows a logic value and has one pin. The analog one is a part of its own,
+  "LED with two pins", because it needs a current.
+- The forward voltage of an LED decides its color, as in reality. So there is one value to
+  choose and not two that can contradict each other. The dialog says which is which.
+- Light is the average since the last frame. Fast blinking looks dimmer, and slow motion
+  shows each pulse. Rays show the light as well, not only the color.
+- Too much current in an LED or too much power in a Zener diode gives a message and a mark.
+  The part goes on working, so that the student can see the numbers and correct the circuit.
+- Other diodes have no such limit. The first moment of a smoothing capacitor would trigger
+  it in every rectifier, although real diodes stand that.

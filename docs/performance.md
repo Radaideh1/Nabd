@@ -44,6 +44,14 @@ square wave of 1 kHz, 20 periods, the best of three:
 | 10 | 2.2 us | 270 |
 | 50 | 35 us | 290 |
 
+Diodes need several solutions for each step, because their curve is not a line. Bridge
+rectifiers with a capacitor and a load, side by side at one source of 1 kHz:
+
+| Rectifiers | One step | Steps for a period |
+|---|---|---|
+| 1 | 7.8 us | 170 |
+| 10 | 81 us | 170 |
+
 With automatic speed the window needs a few hundred steps per second, so there is much
 room. A circuit that is too large for the chosen speed runs slower and does not block.
 The matrix is a full one. If large circuits are too slow, a sparse one is the first thing
