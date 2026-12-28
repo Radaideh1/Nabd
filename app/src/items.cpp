@@ -44,7 +44,7 @@ QString caption(const io::Component &c) {
   QStringList values;
   if (const analog::PartType *part = analog::findPartType(c.type))
     for (std::size_t i = 0; i < part->parameters.size() && i < c.values.size(); ++i)
-      if (i == 0 || c.values[i] != part->parameters[i].standard) values << QString::fromStdString(analog::formatValue(c.values[i], part->parameters[i].unit));
+      if (part->parameters[i].important || c.values[i] != part->parameters[i].standard) values << QString::fromStdString(analog::formatValue(c.values[i], part->parameters[i].unit));
   const QString name = QString::fromStdString(c.label), value = values.join(", ");
   return name.isEmpty() || value.isEmpty() ? name + value : name + "  " + value;
 }

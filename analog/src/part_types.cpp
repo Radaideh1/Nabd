@@ -8,10 +8,16 @@ namespace {
 
 constexpr double kMaxVolts = 1e5, kMaxAmperes = 1e4;
 
-constexpr Parameter kResistance[] = {{"Resistance", "Ω", 1e3, 1e-3, 1e9}};
-constexpr Parameter kBattery[] = {{"Voltage", "V", 9, 0, kMaxVolts}, {"Internal resistance", "Ω", 0, 0, 1e6}};
-constexpr Parameter kVoltage[] = {{"Voltage", "V", 5, -kMaxVolts, kMaxVolts}};
-constexpr Parameter kCurrent[] = {{"Current", "A", 1e-3, -kMaxAmperes, kMaxAmperes}};
+constexpr double kMinHertz = 1e-3, kMaxHertz = 1e9;
+
+constexpr Parameter kResistance[] = {{"Resistance", "Ω", 1e3, 1e-3, 1e9, true}};
+constexpr Parameter kBattery[] = {{"Voltage", "V", 9, 0, kMaxVolts, true}, {"Internal resistance", "Ω", 0, 0, 1e6}};
+constexpr Parameter kVoltage[] = {{"Voltage", "V", 5, -kMaxVolts, kMaxVolts, true}};
+constexpr Parameter kCurrent[] = {{"Current", "A", 1e-3, -kMaxAmperes, kMaxAmperes, true}};
+constexpr Parameter kCapacitance[] = {{"Capacitance", "F", 1e-6, 1e-12, 10, true}};
+constexpr Parameter kInductance[] = {{"Inductance", "H", 10e-3, 1e-9, 1e3, true}};
+constexpr Parameter kSine[] = {{"Amplitude", "V", 5, 0, kMaxVolts, true}, {"Frequency", "Hz", 1e3, kMinHertz, kMaxHertz, true}, {"Offset", "V", 0, -kMaxVolts, kMaxVolts}};
+constexpr Parameter kSquare[] = {{"High", "V", 5, -kMaxVolts, kMaxVolts, true}, {"Low", "V", 0, -kMaxVolts, kMaxVolts}, {"Frequency", "Hz", 1e3, kMinHertz, kMaxHertz, true}};
 
 void buildResistor(const Part &p, Builder &b) { b.resistor(0, 1, p.values[0]); }
 // Pin 2 is the wiper; at setting 0 it stands at pin 0.
@@ -27,6 +33,12 @@ void buildBattery(const Part &p, Builder &b) {
   b.resistor(0, inner, p.values[1]);
 }
 void buildVoltage(const Part &p, Builder &b) { b.voltage(0, 1, p.values[0]); }
+void buildCapacitor(const Part &p, Builder &b) { b.capacitor(0, 1, p.values[0]); }
+void buildInductor(const Part &p, Builder &b) { b.inductor(0, 1, p.values[0]); }
+void buildSine(const Part &p, Builder &b) { b.voltage(0, 1, Wave{Wave::Shape::Sine, p.values[2], p.values[0], p.values[1]}); }
+void buildSquare(const Part &p, Builder &b) {
+  b.voltage(0, 1, Wave{Wave::Shape::Square, (p.values[0] + p.values[1]) / 2, (p.values[0] - p.values[1]) / 2, p.values[2]});
+}
 // Like a battery, it drives the current out of pin 0.
 void buildCurrent(const Part &p, Builder &b) { b.current(1, 0, p.values[0]); }
 void buildContact(const Part &p, Builder &b) {
@@ -43,10 +55,14 @@ constexpr PartType kTypes[] = {
     {"ground", 1, {}, buildGround},
     {"resistor", 2, kResistance, buildResistor},
     {"potentiometer", 3, kResistance, buildPotentiometer, Setting::Slider},
+    {"capacitor", 2, kCapacitance, buildCapacitor},
+    {"inductor", 2, kInductance, buildInductor},
     {"contact", 2, {}, buildContact, Setting::Switch},
     {"battery", 2, kBattery, buildBattery},
     {"vsource", 2, kVoltage, buildVoltage},
     {"isource", 2, kCurrent, buildCurrent},
+    {"sine", 2, kSine, buildSine},
+    {"square", 2, kSquare, buildSquare},
     {"voltmeter", 2, {}, buildVoltmeter, Setting::None, voltage, "V"},
     {"ammeter", 2, {}, buildAmmeter, Setting::None, current, "A"},
 };

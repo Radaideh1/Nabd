@@ -33,6 +33,16 @@ std::vector<Part> grid(std::uint32_t side) {
   return parts;
 }
 
+// A line of low-pass filters behind a square wave.
+std::vector<Part> filters(std::uint32_t stages) {
+  std::vector<Part> parts{{findPartType("ground"), {}, 0, {0}}, {findPartType("square"), {5, 0, 1000}, 0, {1, 0}}};
+  for (std::uint32_t n = 1; n <= stages; ++n) {
+    parts.push_back({findPartType("resistor"), {1000}, 0, {n, n + 1}});
+    parts.push_back({findPartType("capacitor"), {1e-7}, 0, {n + 1, 0}});
+  }
+  return parts;
+}
+
 } // namespace
 
 int main() {
@@ -51,5 +61,22 @@ int main() {
   measure("ladder of 100 nodes", ladder(100), 101);
   measure("grid of 10 x 10 nodes", grid(10), 100);
   measure("grid of 20 x 20 nodes", grid(20), 400);
+  const auto follow = [&](const char *name, const std::vector<Part> &parts, std::uint32_t nets) {
+    double best = 1e9;
+    int steps = 0;
+    for (int i = 0; i < 3; ++i) {
+      Simulator simulator;
+      simulator.setLongestStep(1);
+      simulator.setCircuit(parts, nets);
+      const auto start = std::chrono::steady_clock::now();
+      for (steps = 0; simulator.step(0.02);) ++steps; // 20 periods
+      best = std::min(best, std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count());
+      solved = solved && simulator.solution().faults.empty() && steps > 1000;
+    }
+    std::printf("%-28s %8.2f us per step, %d steps\n", name, best / steps, steps);
+  };
+  follow("1 low-pass filter", filters(1), 3);
+  follow("10 low-pass filters", filters(10), 12);
+  follow("50 low-pass filters", filters(50), 52);
   return solved ? EXIT_SUCCESS : EXIT_FAILURE;
 }

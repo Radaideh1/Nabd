@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "analog/solver.h"
 
+#include "linear.h"
+
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <numbers>
 #include <numeric>
-#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -33,14 +36,34 @@ private:
 };
 
 struct Element {
-  enum class Kind : std::uint8_t { Resistor, Voltage, Current };
+  enum class Kind : std::uint8_t { Resistor, Voltage, Wave, Capacitor, Inductor, Current };
   static constexpr int kInner = -1;
   Kind kind;
-  Node a, b;       // current is counted from a through the element to b
+  Node a, b; // current is counted from a through the element to b
   double value;
   std::size_t part;
   int pinA, pinB;
-  std::optional<double> current = {};
+  Wave wave = {};
+  std::int64_t half = 0; // of a square wave: number of the half period
+  std::size_t store = 0; // of capacitors and inductors: index of the charge or current
+  std::size_t column = 0; // of the current in the equations
+  bool known = false;     // the current is determined
+  double current = 0;
+
+  bool isSource() const { // that does something
+    return kind == Kind::Wave ? wave.amplitude != 0 || wave.offset != 0 : (kind == Kind::Voltage || kind == Kind::Current) && value != 0;
+  }
+  bool fixesVoltage() const { return kind == Kind::Voltage || kind == Kind::Wave; }
+  bool stores() const { return kind == Kind::Capacitor || kind == Kind::Inductor; }
+  bool hasColumn() const { return kind != Kind::Resistor && kind != Kind::Current; }
+  bool changes() const { return kind == Kind::Wave || stores(); }
+
+  double voltageAt(double time) const {
+    if (kind == Kind::Voltage) return value;
+    if (wave.shape == Wave::Shape::Square) return wave.offset + (half % 2 == 0 ? wave.amplitude : -wave.amplitude);
+    const double turns = wave.frequency * time;
+    return wave.offset + wave.amplitude * std::sin(2 * std::numbers::pi * (turns - std::floor(turns)));
+  }
 };
 
 constexpr Node kGround = 0;
@@ -72,6 +95,18 @@ public:
   }
   void resistor(std::uint32_t a, std::uint32_t b, double ohms) override { ohms == 0 ? join(a, b) : add(Element::Kind::Resistor, a, b, ohms); }
   void voltage(std::uint32_t plus, std::uint32_t minus, double volts) override { add(Element::Kind::Voltage, plus, minus, volts); }
+  void voltage(std::uint32_t plus, std::uint32_t minus, const Wave &wave) override {
+    add(Element::Kind::Wave, plus, minus, 0);
+    list.back().wave = wave;
+  }
+  void capacitor(std::uint32_t a, std::uint32_t b, double farads) override {
+    add(Element::Kind::Capacitor, a, b, farads);
+    list.back().store = stores++;
+  }
+  void inductor(std::uint32_t a, std::uint32_t b, double henries) override {
+    add(Element::Kind::Inductor, a, b, henries);
+    list.back().store = stores++;
+  }
   void current(std::uint32_t from, std::uint32_t to, double amperes) override {
     // With an open pin the source is not in use yet, which is no fault.
     if (isOpenPin(from) || isOpenPin(to)) return;
@@ -89,6 +124,7 @@ public:
   std::vector<bool> joined;            // parts whose current is not known
   std::vector<Element> list;
   std::vector<std::pair<Node, Node>> joins;
+  std::size_t stores = 0;
 
 private:
   bool isPin(std::uint32_t end) const { return end < pins.back().size(); }
@@ -99,56 +135,6 @@ private:
   }
   std::vector<Node> current_; // of the part being built
 };
-
-// Solves m * x = b with scaled partial pivoting. Empty if it has no single
-// solution or the result does not satisfy the equations.
-std::optional<std::vector<double>> solveLinear(std::vector<double> m, std::vector<double> b) {
-  const std::size_t n = b.size();
-  const std::vector<double> matrix = m, right = b;
-  std::vector<double> scale(n);
-  std::vector<std::size_t> row(n); // rows change places here only
-  std::iota(row.begin(), row.end(), std::size_t{0});
-  for (std::size_t r = 0; r < n; ++r) {
-    for (std::size_t c = 0; c < n; ++c) scale[r] = std::max(scale[r], std::abs(m[r * n + c]));
-    if (scale[r] == 0) return std::nullopt;
-  }
-  for (std::size_t k = 0; k < n; ++k) {
-    std::size_t best = k;
-    double bestSize = 0;
-    for (std::size_t r = k; r < n; ++r)
-      if (const double size = std::abs(m[row[r] * n + k]) / scale[row[r]]; size > bestSize) best = r, bestSize = size;
-    if (bestSize == 0) return std::nullopt;
-    std::swap(row[k], row[best]);
-    const double *pivot = &m[row[k] * n];
-    for (std::size_t r = k + 1; r < n; ++r) {
-      double *line = &m[row[r] * n];
-      if (line[k] == 0) continue; // most entries are 0
-      const double factor = line[k] / pivot[k];
-      for (std::size_t c = k + 1; c < n; ++c) line[c] -= factor * pivot[c];
-      b[row[r]] -= factor * b[row[k]];
-    }
-  }
-  std::vector<double> x(n);
-  for (std::size_t k = n; k-- > 0;) {
-    double sum = b[row[k]];
-    for (std::size_t c = k + 1; c < n; ++c) sum -= m[row[k] * n + c] * x[c];
-    x[k] = sum / m[row[k] * n + k];
-  }
-  // The rows are Kirchhoff's laws, so this is the check that they hold. Where
-  // the true sum is 0, only the rounding of the largest numbers is left.
-  double largest = 0;
-  for (const double value : x) largest = std::max(largest, std::abs(value));
-  for (std::size_t r = 0; r < n; ++r) {
-    double sum = -right[r], size = std::abs(right[r]);
-    for (std::size_t c = 0; c < n; ++c) {
-      const double term = matrix[r * n + c] * x[c];
-      sum += term;
-      size += std::abs(term);
-    }
-    if (!(std::abs(sum) <= 1e-10 * size + 1e-14 * scale[r] * largest)) return std::nullopt; // also catches NaN
-  }
-  return x;
-}
 
 // The parts of the voltage elements that already lead from one node to the other.
 std::vector<std::size_t> pathBetween(Node from, Node to, const std::vector<const Element *> &tree) {
@@ -174,34 +160,87 @@ struct Area {
   std::vector<Node> nodes;
   std::vector<Element *> elements;
   bool grounded = false;
-  bool faulty = false;
+  bool solved = false;
+  bool changes = false; // with time
+  // Capacitors in a loop with sources, or inductors that alone carry a current:
+  // their current or voltage would be endless for a moment when something jumps.
+  bool jumps = false;
+  std::size_t size = 0; // of the equations
+  std::vector<double> right, x;
+  std::vector<std::optional<LinearSystem>> systems; // for each length of a step, when needed
 };
+
+// A step has two stages with one matrix (the L-stable method of second order
+// by Alexander). It needs nothing but the charges at its start, so jumps of a
+// switch or a square wave do not make it ring.
+const double kGamma = 1 - 1 / std::numbers::sqrt2;
+
+constexpr int kLevels = 13;            // the longest step is 2^12 of the shortest
+constexpr int kStepsPerPeriod = 128;   // at least, of every wave
+constexpr double kTolerance = 3e-4;    // of the simple estimate below; the real error is far smaller
+constexpr double kSmallest = 1e-6;     // volts or amperes that are worth being followed
+
+// Which system of an area: for a moment, for the shortest step, for a level.
+constexpr std::size_t kInstant = 0, kShortest = 1, kFirstLevel = 2;
 
 } // namespace
 
-Solution solve(std::span<const Part> parts, std::uint32_t netCount) {
-  Elements elements(parts, netCount);
-  const std::size_t nodeCount = elements.nodeCount;
+struct Simulator::State {
+  std::vector<Part> parts;
+  std::uint32_t netCount = 0;
+  std::optional<Elements> elements;
+  std::optional<Groups> wires;
+  std::vector<Area> areas;
+  std::vector<std::size_t> column;
+  std::vector<std::optional<double>> voltage; // of each node
   Solution solution;
+
+  std::vector<double> stores, newStores, base, slope, firstSlope, peak; // for each capacitor and inductor
+
+  double longest = 1e-3;
+  double shortest = 0;  // the unit of time; all steps are powers of two of it
+  double origin = 0;    // time at 0 units
+  std::int64_t units = 0;
+  int level = 0;        // of the next step
+  bool changes = false;
+
+  double time() const { return origin + static_cast<double>(units) * shortest; }
+
+  void analyse();
+  void chooseUnit();
+  void showNow();
+  bool solveArea(Area &area, std::size_t system, double length, double time);
+  void fail(Area &area);
+  double tryStep(double length, std::size_t system);
+  void takeStores(const Area &area, double length);
+  std::optional<std::int64_t> nextEdge();
+  void publish();
+};
+
+void Simulator::State::analyse() {
+  Elements &all = elements.emplace(parts, netCount);
+  const std::size_t nodeCount = all.nodeCount;
+  solution = {};
+  areas.clear();
+  changes = false;
   const auto fault = [&](Fault::Kind kind, std::vector<std::size_t> causes) {
     std::sort(causes.begin(), causes.end());
     causes.erase(std::unique(causes.begin(), causes.end()), causes.end());
     solution.faults.push_back({kind, std::move(causes)});
   };
 
-  Groups wires(nodeCount);
-  for (const auto &[a, b] : elements.joins) wires.join(a, b);
-  const Node ground = wires.find(kGround);
+  Groups &joined = wires.emplace(nodeCount);
+  for (const auto &[a, b] : all.joins) joined.join(a, b);
+  const Node ground = joined.find(kGround);
   Groups areaOf(nodeCount); // joined by all elements, but not through ground
   std::vector<bool> used(nodeCount, false);
-  for (Element &e : elements.list) {
-    e.a = wires.find(e.a), e.b = wires.find(e.b);
+  for (Element &e : all.list) {
+    e.a = joined.find(e.a), e.b = joined.find(e.b);
     if (e.a == e.b) continue;
     used[e.a] = used[e.b] = true;
     if (e.a != ground && e.b != ground) areaOf.join(e.a, e.b);
   }
 
-  std::vector<Area> areas;
   std::vector<std::size_t> areaIndex(nodeCount, 0);
   for (Node n = 0; n < nodeCount; ++n)
     if (used[n] && n != ground) {
@@ -212,16 +251,20 @@ Solution solve(std::span<const Part> parts, std::uint32_t netCount) {
       areas[areaIndex[areaOf.find(n)]].nodes.push_back(n);
     }
 
-  std::vector<std::optional<double>> voltage(nodeCount);
+  voltage.assign(nodeCount, std::nullopt);
   voltage[ground] = 0;
-  for (Element &e : elements.list) {
+  std::vector<bool> faulty(areas.size(), false);
+  for (Element &e : all.list) {
     if (e.a == e.b) {
-      if (e.kind == Element::Kind::Voltage && e.value != 0) {
+      if (e.fixesVoltage() && e.isSource()) {
         fault(Fault::Kind::ShortCircuit, {e.part});
-        if (e.a != ground && used[e.a]) areas[areaIndex[areaOf.find(e.a)]].faulty = true;
-      } else {
-        e.current = e.kind == Element::Kind::Current ? e.value : 0;
+        if (e.a != ground && used[e.a]) faulty[areaIndex[areaOf.find(e.a)]] = true;
+        continue;
       }
+      e.known = true;
+      if (e.kind == Element::Kind::Current) e.current = e.value;
+      if (e.kind == Element::Kind::Capacitor) stores[e.store] = 0; // emptied at once
+      if (e.kind == Element::Kind::Inductor) e.current = stores[e.store]; // goes on in its circle
       continue;
     }
     Area &area = areas[areaIndex[areaOf.find(e.a != ground ? e.a : e.b)]];
@@ -229,16 +272,22 @@ Solution solve(std::span<const Part> parts, std::uint32_t netCount) {
     area.grounded = area.grounded || e.a == ground || e.b == ground;
   }
 
-  std::vector<std::size_t> column(nodeCount, 0);
-  Groups fixed(nodeCount);   // joined by voltage elements
-  Groups determined(nodeCount); // joined by all but current sources
-  for (Area &area : areas) {
+  column.assign(nodeCount, 0);
+  Groups fixed(nodeCount);      // joined by voltages
+  Groups withStores(nodeCount); // and by capacitors
+  Groups solid(nodeCount);      // joined by all but inductors and currents
+  Groups determined(nodeCount); // joined by all but currents
+  for (std::size_t index = 0; index < areas.size(); ++index) {
+    Area &area = areas[index];
     std::vector<const Element *> tree;
     std::vector<std::size_t> sources;
+    bool capacitorLoop = false;
     for (const Element *e : area.elements) {
       if (e->kind != Element::Kind::Current) determined.join(e->a, e->b);
-      if (e->kind != Element::Kind::Resistor && e->value != 0) sources.push_back(e->part);
-      if (e->kind != Element::Kind::Voltage) continue;
+      if (e->kind != Element::Kind::Current && e->kind != Element::Kind::Inductor) solid.join(e->a, e->b);
+      if (e->isSource()) sources.push_back(e->part);
+      if ((e->fixesVoltage() || e->kind == Element::Kind::Capacitor) && !withStores.join(e->a, e->b)) capacitorLoop = true;
+      if (!e->fixesVoltage()) continue;
       if (fixed.join(e->a, e->b)) {
         tree.push_back(e);
         continue;
@@ -246,9 +295,9 @@ Solution solve(std::span<const Part> parts, std::uint32_t netCount) {
       std::vector<std::size_t> loop = pathBetween(e->a, e->b, tree);
       loop.push_back(e->part);
       fault(Fault::Kind::ShortCircuit, std::move(loop));
-      area.faulty = true;
+      faulty[index] = true;
     }
-    if (area.faulty) continue;
+    if (faulty[index]) continue;
     if (!area.grounded) {
       // Without a source or a closed loop, nothing is wrong yet.
       if (!sources.empty() && area.elements.size() >= area.nodes.size()) fault(Fault::Kind::MissingGround, sources);
@@ -263,64 +312,313 @@ Solution solve(std::span<const Part> parts, std::uint32_t netCount) {
       continue;
     }
 
-    // One row for the currents at each node, one for each voltage element.
-    std::size_t size = 0;
-    for (const Node n : area.nodes) column[n] = size++;
-    const std::size_t firstVoltage = size;
-    for (const Element *e : area.elements) size += e->kind == Element::Kind::Voltage;
-    std::vector<double> matrix(size * size), right(size);
+    // One equation for the currents at each node, and one for each element
+    // whose current is an unknown of its own.
+    area.solved = true;
+    area.jumps = capacitorLoop;
+    for (const Node n : area.nodes) column[n] = area.size++;
+    for (Element *e : area.elements) {
+      e->known = true;
+      if (e->hasColumn()) e->column = area.size++;
+      if (e->kind == Element::Kind::Current) e->current = e->value;
+      if (e->kind == Element::Kind::Inductor && solid.find(e->a) != solid.find(e->b)) area.jumps = true;
+      area.changes = area.changes || e->changes();
+    }
+    area.right.resize(area.size);
+    area.systems.resize(kFirstLevel + kLevels);
+    changes = changes || area.changes;
+  }
+}
+
+// The unit is chosen so that the fastest wave has a whole number of longest
+// steps in its half period. Its jumps are then at the end of a step.
+void Simulator::State::chooseUnit() {
+  origin = time();
+  units = 0;
+  level = 0;
+  double fastest = 0;
+  for (const Element &e : elements->list)
+    if (e.kind == Element::Kind::Wave) fastest = std::max(fastest, e.wave.frequency);
+  double step = longest;
+  if (fastest > 0)
+    for (step = 1 / (fastest * kStepsPerPeriod); step > longest;) step /= 2;
+  shortest = std::ldexp(step, 1 - kLevels);
+  // A little more, because a jump is rounded to a whole unit.
+  for (Element &e : elements->list)
+    if (e.kind == Element::Kind::Wave) e.half = static_cast<std::int64_t>(std::floor(2 * e.wave.frequency * time() + 1e-5));
+  for (Area &area : areas)
+    for (auto &system : area.systems) system.reset();
+}
+
+// The next jump of a square wave, in units.
+std::optional<std::int64_t> Simulator::State::nextEdge() {
+  std::optional<std::int64_t> next;
+  for (const Element &e : elements->list) {
+    if (e.kind != Element::Kind::Wave || e.wave.shape != Wave::Shape::Square) continue;
+    const double time = static_cast<double>(e.half + 1) / (2 * e.wave.frequency);
+    const std::int64_t at = std::max(units, static_cast<std::int64_t>(std::llround((time - origin) / shortest)));
+    if (!next || at < *next) next = at;
+  }
+  return next;
+}
+
+// Finds the voltages and currents of an area at `time`, `length` after the
+// charges in `base`. Over that length a capacitor changes by length * i / C and
+// an inductor by length * v / L.
+bool Simulator::State::solveArea(Area &area, std::size_t system, double length, double at) {
+  const Node ground = wires->find(kGround);
+  const std::size_t size = area.size;
+  if (size == 0) return true;
+  if (!area.systems[system]) {
+    std::vector<double> matrix(size * size);
     const auto add = [&](std::size_t row, Node n, double value) {
       if (n != ground) matrix[row * size + column[n]] += value;
     };
-    std::size_t next = firstVoltage;
     for (const Element *e : area.elements) {
-      switch (e->kind) {
-      case Element::Kind::Resistor:
+      if (e->kind == Element::Kind::Current) continue;
+      if (e->kind == Element::Kind::Resistor) {
         for (const auto &[n, other] : {std::pair(e->a, e->b), std::pair(e->b, e->a)})
           if (n != ground) add(column[n], n, 1 / e->value), add(column[n], other, -1 / e->value);
-        break;
-      case Element::Kind::Voltage:
-        if (e->a != ground) matrix[column[e->a] * size + next] += 1;
-        if (e->b != ground) matrix[column[e->b] * size + next] -= 1;
-        add(next, e->a, 1);
-        add(next, e->b, -1);
-        right[next++] = e->value;
-        break;
-      case Element::Kind::Current:
-        if (e->a != ground) right[column[e->a]] -= e->value;
-        if (e->b != ground) right[column[e->b]] += e->value;
-        break;
+        continue;
       }
+      if (e->a != ground) matrix[column[e->a] * size + e->column] += 1;
+      if (e->b != ground) matrix[column[e->b] * size + e->column] -= 1;
+      const double weight = e->kind == Element::Kind::Inductor ? length / e->value : 1;
+      add(e->column, e->a, weight);
+      add(e->column, e->b, -weight);
+      if (e->kind == Element::Kind::Capacitor) matrix[e->column * size + e->column] -= length / e->value;
+      if (e->kind == Element::Kind::Inductor) matrix[e->column * size + e->column] -= 1;
     }
-    const auto x = solveLinear(std::move(matrix), std::move(right));
-    if (!x) {
-      std::vector<std::size_t> all;
-      for (const Element *e : area.elements) all.push_back(e->part);
-      fault(Fault::Kind::Unsolvable, std::move(all));
+    if (!area.systems[system].emplace().factor(std::move(matrix), size)) return false;
+  }
+  std::fill(area.right.begin(), area.right.end(), 0.0);
+  for (const Element *e : area.elements) {
+    switch (e->kind) {
+    case Element::Kind::Resistor: break;
+    case Element::Kind::Voltage:
+    case Element::Kind::Wave: area.right[e->column] = e->voltageAt(at); break;
+    case Element::Kind::Capacitor: area.right[e->column] = base[e->store]; break;
+    case Element::Kind::Inductor: area.right[e->column] = -base[e->store]; break;
+    case Element::Kind::Current:
+      if (e->a != ground) area.right[column[e->a]] -= e->value;
+      if (e->b != ground) area.right[column[e->b]] += e->value;
+      break;
+    }
+  }
+  return area.systems[system]->solve(area.right, area.x);
+}
+
+void Simulator::State::fail(Area &area) {
+  area.solved = false;
+  Fault fault{Fault::Kind::Unsolvable, {}};
+  for (Element *e : area.elements) {
+    e->known = false;
+    fault.parts.push_back(e->part);
+  }
+  for (const Node n : area.nodes) voltage[n].reset();
+  std::sort(fault.parts.begin(), fault.parts.end());
+  fault.parts.erase(std::unique(fault.parts.begin(), fault.parts.end()), fault.parts.end());
+  solution.faults.push_back(std::move(fault));
+}
+
+// The charges that a solution of solveArea() stands for, with their slope.
+void Simulator::State::takeStores(const Area &area, double length) {
+  const Node ground = wires->find(kGround);
+  for (const Element *e : area.elements) {
+    if (!e->stores()) continue;
+    if (e->kind == Element::Kind::Capacitor) {
+      slope[e->store] = area.x[e->column] / e->value;
+    } else {
+      const double a = e->a == ground ? 0 : area.x[column[e->a]], b = e->b == ground ? 0 : area.x[column[e->b]];
+      slope[e->store] = (a - b) / e->value;
+    }
+    newStores[e->store] = base[e->store] + length * slope[e->store];
+  }
+}
+
+// The values at this moment, after something may have jumped.
+void Simulator::State::showNow() {
+  for (Area &area : areas) {
+    if (!area.solved) continue;
+    base = stores;
+    if (!area.jumps) {
+      if (!solveArea(area, kInstant, 0, time())) fail(area);
       continue;
     }
-    for (const Node n : area.nodes) voltage[n] = (*x)[column[n]];
-    next = firstVoltage;
-    for (Element *e : area.elements)
-      e->current = e->kind == Element::Kind::Voltage   ? (*x)[next++]
-                   : e->kind == Element::Kind::Current ? e->value
-                                                       : (*voltage[e->a] - *voltage[e->b]) / e->value;
+    // Lets an endless current flow for the shortest time, then looks again.
+    if (!solveArea(area, kShortest, shortest, time())) {
+      fail(area);
+      continue;
+    }
+    takeStores(area, shortest);
+    for (const Element *e : area.elements)
+      if (e->stores()) stores[e->store] = newStores[e->store];
+    base = stores;
+    if (!solveArea(area, kShortest, shortest, time() + shortest)) fail(area);
   }
+  publish();
+}
 
-  for (std::uint32_t net = 0; net < netCount; ++net) solution.voltages.push_back(voltage[wires.find(net + 1)]);
+// Returns how large the error is, where 1 is just good enough.
+double Simulator::State::tryStep(double length, std::size_t system) {
+  double worst = 0;
+  const double part = kGamma * length;
+  for (Area &area : areas) {
+    if (!area.solved || !area.changes) continue;
+    for (const Element *e : area.elements)
+      if (e->stores()) base[e->store] = stores[e->store];
+    if (!solveArea(area, system, part, time() + part)) {
+      fail(area);
+      continue;
+    }
+    takeStores(area, part);
+    for (const Element *e : area.elements)
+      if (e->stores()) {
+        firstSlope[e->store] = slope[e->store];
+        base[e->store] = stores[e->store] + (length - part) * slope[e->store];
+      }
+    if (!solveArea(area, system, part, time() + length)) {
+      fail(area);
+      continue;
+    }
+    takeStores(area, part);
+    for (const Element *e : area.elements)
+      if (e->stores()) {
+        const std::size_t s = e->store;
+        const double scale = std::max(peak[s], std::abs(newStores[s])) + kSmallest;
+        worst = std::max(worst, part * std::abs(slope[s] - firstSlope[s]) / (kTolerance * scale));
+      }
+  }
+  return worst;
+}
+
+void Simulator::State::publish() {
+  const auto known = [this](Node n) { return voltage[wires->find(n)]; };
+  for (const Area &area : areas) {
+    if (!area.solved) continue;
+    for (const Node n : area.nodes) voltage[n] = area.x[column[n]];
+    for (Element *e : area.elements) {
+      if (e->hasColumn()) e->current = area.x[e->column];
+      else if (e->kind == Element::Kind::Resistor) e->current = (*voltage[e->a] - *voltage[e->b]) / e->value;
+    }
+  }
+  solution.voltages.resize(netCount);
+  for (std::uint32_t net = 0; net < netCount; ++net) solution.voltages[net] = known(net + 1);
+  solution.parts.resize(parts.size());
   for (std::size_t p = 0; p < parts.size(); ++p) {
-    PartResult &result = solution.parts.emplace_back();
-    for (const Node n : elements.pins[p]) result.voltages.push_back(voltage[wires.find(n)]);
-    if (!elements.joined[p]) result.currents.assign(elements.pins[p].size(), 0);
+    const std::vector<Node> &pins = elements->pins[p];
+    PartResult &result = solution.parts[p];
+    result.voltages.resize(pins.size());
+    for (std::size_t i = 0; i < pins.size(); ++i) result.voltages[i] = known(pins[i]);
+    result.currents.assign(elements->joined[p] ? 0 : pins.size(), 0.0);
   }
-  for (const Element &e : elements.list) {
+  for (const Element &e : elements->list) {
     std::vector<double> &currents = solution.parts[e.part].currents;
-    if (!e.current) currents.clear(), elements.joined[e.part] = true;
-    if (elements.joined[e.part]) continue;
-    if (e.pinA != Element::kInner) currents[static_cast<std::size_t>(e.pinA)] += *e.current;
-    if (e.pinB != Element::kInner) currents[static_cast<std::size_t>(e.pinB)] -= *e.current;
+    if (!e.known) currents.clear(), elements->joined[e.part] = true;
+    if (elements->joined[e.part]) continue;
+    if (e.pinA != Element::kInner) currents[static_cast<std::size_t>(e.pinA)] += e.current;
+    if (e.pinB != Element::kInner) currents[static_cast<std::size_t>(e.pinB)] -= e.current;
   }
-  return solution;
+}
+
+Simulator::Simulator() : state_(std::make_unique<State>()) { setCircuit({}, 0); }
+Simulator::~Simulator() = default;
+Simulator::Simulator(Simulator &&) noexcept = default;
+Simulator &Simulator::operator=(Simulator &&) noexcept = default;
+
+bool Simulator::setCircuit(std::vector<Part> parts, std::uint32_t netCount) {
+  State &s = *state_;
+  const bool same = s.elements && netCount == s.netCount &&
+                    std::equal(parts.begin(), parts.end(), s.parts.begin(), s.parts.end(), [](const Part &a, const Part &b) { return a.type == b.type && a.nets == b.nets; });
+  const std::size_t stores = Elements(parts, netCount).stores; // throws before anything is changed
+  s.parts = std::move(parts);
+  s.netCount = netCount;
+  if (!same) {
+    s.origin = 0;
+    s.units = 0;
+    s.stores.assign(stores, 0);
+  }
+  s.newStores.assign(stores, 0);
+  s.slope.assign(stores, 0);
+  s.firstSlope.assign(stores, 0);
+  s.analyse();
+  s.peak.clear();
+  for (const double value : s.stores) s.peak.push_back(std::abs(value));
+  s.chooseUnit();
+  s.showNow();
+  return !same;
+}
+
+const std::vector<Part> &Simulator::parts() const { return state_->parts; }
+
+void Simulator::restart() {
+  State &s = *state_;
+  s.origin = 0;
+  s.units = 0;
+  std::fill(s.stores.begin(), s.stores.end(), 0.0);
+  std::fill(s.peak.begin(), s.peak.end(), 0.0);
+  s.analyse(); // also gives an area that failed another chance
+  s.chooseUnit();
+  s.showNow();
+}
+
+void Simulator::setLongestStep(double seconds) {
+  if (seconds == state_->longest || !(seconds > 0)) return;
+  state_->longest = seconds;
+  state_->chooseUnit();
+}
+
+double Simulator::time() const { return state_->time(); }
+bool Simulator::changesWithTime() const { return state_->changes; }
+const Solution &Simulator::solution() const { return state_->solution; }
+
+bool Simulator::step(double until) {
+  State &s = *state_;
+  if (!s.changes) {
+    if (!(until > s.time())) return false;
+    s.origin = until;
+    s.units = 0;
+    return true;
+  }
+  const std::optional<std::int64_t> edge = s.nextEdge();
+  if (edge && *edge == s.units) { // the values before it were the last step
+    for (Element &e : s.elements->list)
+      if (e.kind == Element::Kind::Wave && e.wave.shape == Wave::Shape::Square &&
+          std::llround((static_cast<double>(e.half + 1) / (2 * e.wave.frequency) - s.origin) / s.shortest) <= s.units)
+        ++e.half;
+    s.level = 0;
+    s.showNow();
+    return true;
+  }
+  while (s.units % (std::int64_t{1} << s.level) != 0 || (edge && s.units + (std::int64_t{1} << s.level) > *edge)) --s.level;
+  for (;;) {
+    const std::int64_t units = std::int64_t{1} << s.level;
+    const double length = static_cast<double>(units) * s.shortest;
+    if (s.time() + length > until + s.shortest / 2) return false; // but for rounding
+    const double error = s.tryStep(length, kFirstLevel + static_cast<std::size_t>(s.level));
+    if (error > 1 && s.level > 0) {
+      // The error grows with the square of the length.
+      s.level = std::max(0, s.level - (error > 16 ? 3 : error > 4 ? 2 : 1));
+      continue;
+    }
+    for (const Area &area : s.areas)
+      if (area.solved && area.changes)
+        for (const Element *e : area.elements)
+          if (e->stores()) {
+            s.stores[e->store] = s.newStores[e->store];
+            s.peak[e->store] = std::max(s.peak[e->store], std::abs(s.newStores[e->store]));
+          }
+    s.units += units;
+    if (error < 0.2 && s.level < kLevels - 1) ++s.level;
+    s.publish();
+    return true;
+  }
+}
+
+Solution solve(std::span<const Part> parts, std::uint32_t netCount) {
+  Simulator simulator;
+  simulator.setCircuit({parts.begin(), parts.end()}, netCount);
+  return simulator.solution();
 }
 
 } // namespace analog

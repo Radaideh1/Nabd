@@ -9,6 +9,7 @@ include(Catch)
 
 add_executable(unit_tests
   analog_test.cpp
+  analog_time_test.cpp
   api_test.cpp
   blocks_test.cpp
   board.h

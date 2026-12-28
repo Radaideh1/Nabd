@@ -36,6 +36,9 @@ std::string format(double value, std::string_view unit, int digits, bool trim, d
   int power = 0;
   if (std::abs(value) <= nothing) value = 0;
   else power = std::clamp(static_cast<int>(std::floor(std::log10(std::abs(value)) / 3)) * 3, -12, 9);
+  // Capacitors are written as 1000 µF and not as 1 mF.
+  const bool largeCapacitor = unit == "F" && power == -3;
+  if (largeCapacitor) power = -6;
   std::string text;
   for (;; power += 3) {
     const double number = value / std::pow(10, power);
@@ -43,7 +46,7 @@ std::string format(double value, std::string_view unit, int digits, bool trim, d
     text = write(number, std::max(0, digits - whole));
     double rounded = 0;
     std::from_chars(text.data(), text.data() + text.size(), rounded);
-    if (std::abs(rounded) < 1000 || power == 9) break; // 999.99 became 1000: next prefix
+    if (std::abs(rounded) < 1000 || power == 9 || largeCapacitor) break; // 999.99 became 1000: next prefix
   }
   if (trim && text.find('.') != std::string::npos) {
     text.erase(text.find_last_not_of('0') + 1);

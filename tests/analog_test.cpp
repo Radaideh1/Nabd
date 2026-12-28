@@ -432,6 +432,9 @@ TEST_CASE("values are written so that they can be read again") {
   CHECK(formatValue(0.02, "A") == "20 mA");
   CHECK(formatValue(1e6, "Ω") == "1 MΩ");
   CHECK(formatValue(4.7e-6, "F") == "4.7 µF");
+  CHECK(formatValue(2.2e-3, "F") == "2200 µF");
+  CHECK(formatValue(0.5e-3, "F") == "500 µF");
+  CHECK(formatValue(1, "F") == "1 F");
   CHECK(formatValue(999.9999999, "Ω") == "1 kΩ");
   CHECK(formatReading(6, "V") == "6.000 V");
   CHECK(formatReading(0.00225, "A") == "2.250 mA");

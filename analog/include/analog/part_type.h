@@ -9,6 +9,13 @@
 
 namespace analog {
 
+// A voltage that repeats itself.
+struct Wave {
+  enum class Shape : std::uint8_t { Sine, Square }; // both start with their upper half
+  Shape shape = Shape::Sine;
+  double offset = 0, amplitude = 0, frequency = 1;
+};
+
 // Ideal elements that parts are made of. The solver knows only these, so a new
 // part does not change it. An end is a pin of the part or an inner node.
 class Builder {
@@ -17,6 +24,9 @@ public:
   virtual std::uint32_t innerNode() = 0;
   virtual void resistor(std::uint32_t a, std::uint32_t b, double ohms) = 0; // 0 ohms: the same as join()
   virtual void voltage(std::uint32_t plus, std::uint32_t minus, double volts) = 0;
+  virtual void voltage(std::uint32_t plus, std::uint32_t minus, const Wave &wave) = 0;
+  virtual void capacitor(std::uint32_t a, std::uint32_t b, double farads) = 0; // empty at the start
+  virtual void inductor(std::uint32_t a, std::uint32_t b, double henries) = 0; // without current at the start
   virtual void current(std::uint32_t from, std::uint32_t to, double amperes) = 0; // direction inside the part
   virtual void join(std::uint32_t a, std::uint32_t b) = 0;
   virtual void ground(std::uint32_t a) = 0;
@@ -27,6 +37,7 @@ struct Parameter {
   const char *name;
   const char *unit;
   double standard, low, high;
+  bool important = false; // worth showing on the drawing even with the standard value
 };
 
 // Instance of a part in a circuit.
