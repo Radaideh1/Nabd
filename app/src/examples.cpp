@@ -175,6 +175,39 @@ Document shiftRegister() {
   return d.doc;
 }
 
+Document counterWithDisplay() {
+  Drawing d;
+  const ItemId clock = d.add("clock", {0, 1}, "Clock"), reset = d.add("button", {0, 9}, "Reset");
+  const ItemId counter = d.add("counter4", {16, 0}), decoder = d.add("segdecoder", {34, -1}), display = d.add("segdisplay", {52, -1});
+  d.wire(clock, 0, counter, 1);
+  d.wire(reset, 0, counter, 2);
+  for (std::uint32_t i = 0; i < 4; ++i) d.wire(counter, 3 + i, decoder, i);
+  for (std::uint32_t i = 0; i < 7; ++i) d.wire(decoder, 4 + i, display, i);
+  return d.doc;
+}
+
+Document storedNumber() {
+  Drawing d;
+  static const char *const names[] = {"1", "2", "4", "8"};
+  const ItemId reg = d.add("register4", {24, 0}), display = d.add("hexdisplay", {42, 0}, "Stored");
+  for (std::uint32_t i = 0; i < 4; ++i) {
+    d.wire(d.add("switch", {0, -16 + 6 * static_cast<int>(i)}, names[i]), 0, reg, i);
+    d.wire(reg, 7 + i, display, i);
+  }
+  d.wire(d.add("button", {0, 9}, "Store"), 0, reg, 4);
+  return d.doc;
+}
+
+Document oneOfFour() {
+  Drawing d;
+  static const char *const names[] = {"0", "1", "2", "3"};
+  const ItemId low = d.add("switch", {0, -4}, "A0"), high = d.add("switch", {0, 4}, "A1"), decoder = d.add("decoder2", {18, 0});
+  d.wire(low, 0, decoder, 0);
+  d.wire(high, 0, decoder, 1);
+  for (std::uint32_t i = 0; i < 4; ++i) d.wire(decoder, 3 + i, d.add("led", {36, -9 + 6 * static_cast<int>(i)}, names[i]), 0);
+  return d.doc;
+}
+
 Document bus() {
   Drawing d;
   const ItemId a = d.add("switch", {0, 0}, "A"), sendA = d.add("switch", {0, 7}, "Send A");
@@ -193,27 +226,36 @@ Document bus() {
 } // namespace
 
 const std::vector<Example> &examples() {
+  static const char *const gates = QT_TRANSLATE_NOOP("Examples", "Gates");
+  static const char *const memory = QT_TRANSLATE_NOOP("Examples", "Memory");
+  static const char *const blocks = QT_TRANSLATE_NOOP("Examples", "Building blocks");
   static const std::vector<Example> all = {
-      {QT_TRANSLATE_NOOP("Examples", "Clock with enable"),
+      {gates, QT_TRANSLATE_NOOP("Examples", "Clock with enable"),
        QT_TRANSLATE_NOOP("Examples", "The AND gate lets the clock through only while Enable is on. Click Enable, then change the clock speed."), gatedClock},
-      {QT_TRANSLATE_NOOP("Examples", "Half adder"),
+      {gates, QT_TRANSLATE_NOOP("Examples", "Half adder"),
        QT_TRANSLATE_NOOP("Examples", "Adds two bits. Click A and B: 1 + 1 gives Sum 0 and Carry 1."), halfAdder},
-      {QT_TRANSLATE_NOOP("Examples", "Majority vote"),
+      {gates, QT_TRANSLATE_NOOP("Examples", "Majority vote"),
        QT_TRANSLATE_NOOP("Examples", "The light is on when at least two of the three switches are on."), majority},
-      {QT_TRANSLATE_NOOP("Examples", "2-to-1 multiplexer"),
+      {gates, QT_TRANSLATE_NOOP("Examples", "2-to-1 multiplexer"),
        QT_TRANSLATE_NOOP("Examples", "Select decides which input reaches the output: D0 when it is off, D1 when it is on."), multiplexer},
-      {QT_TRANSLATE_NOOP("Examples", "Full adder"),
+      {gates, QT_TRANSLATE_NOOP("Examples", "Full adder"),
        QT_TRANSLATE_NOOP("Examples", "Adds three bits. Chain several of them to add larger numbers."), fullAdder},
-      {QT_TRANSLATE_NOOP("Examples", "Set-reset latch"),
-       QT_TRANSLATE_NOOP("Examples", "Remembers one bit. It starts unknown (X): press Set or Reset, let go, and Q keeps its value."), latch},
-      {QT_TRANSLATE_NOOP("Examples", "Latch and flip-flop"),
-       QT_TRANSLATE_NOOP("Examples", "Click D at different moments: the latch follows D while the clock is 1, the flip-flop only looks when the clock rises."), latchAndFlipFlop},
-      {QT_TRANSLATE_NOOP("Examples", "3-bit counter"),
-       QT_TRANSLATE_NOOP("Examples", "Press Reset first, because flip-flops start unknown (X). Then it counts from 0 to 7: add up the numbers of the lights that are on."), counter},
-      {QT_TRANSLATE_NOOP("Examples", "4-bit shift register"),
-       QT_TRANSLATE_NOOP("Examples", "Press Reset, then click Data: its value moves one place to the right with every clock."), shiftRegister},
-      {QT_TRANSLATE_NOOP("Examples", "Shared bus"),
+      {gates, QT_TRANSLATE_NOOP("Examples", "Shared bus"),
        QT_TRANSLATE_NOOP("Examples", "Two senders share one wire. With no sender it is Z; with both sending different values it is X."), bus},
+      {memory, QT_TRANSLATE_NOOP("Examples", "Set-reset latch"),
+       QT_TRANSLATE_NOOP("Examples", "Remembers one bit. It starts unknown (X): press Set or Reset, let go, and Q keeps its value."), latch},
+      {memory, QT_TRANSLATE_NOOP("Examples", "Latch and flip-flop"),
+       QT_TRANSLATE_NOOP("Examples", "Click D at different moments: the latch follows D while the clock is 1, the flip-flop only looks when the clock rises."), latchAndFlipFlop},
+      {memory, QT_TRANSLATE_NOOP("Examples", "3-bit counter"),
+       QT_TRANSLATE_NOOP("Examples", "Press Reset first, because flip-flops start unknown (X). Then it counts from 0 to 7: add up the numbers of the lights that are on."), counter},
+      {memory, QT_TRANSLATE_NOOP("Examples", "4-bit shift register"),
+       QT_TRANSLATE_NOOP("Examples", "Press Reset, then click Data: its value moves one place to the right with every clock."), shiftRegister},
+      {blocks, QT_TRANSLATE_NOOP("Examples", "One of four"),
+       QT_TRANSLATE_NOOP("Examples", "A decoder reads A1 and A0 as a number from 0 to 3 and turns on the light with that number."), oneOfFour},
+      {blocks, QT_TRANSLATE_NOOP("Examples", "Stored number"),
+       QT_TRANSLATE_NOOP("Examples", "Set a number with the switches, then press Store. The display keeps it until you press Store again. 10 to 15 are shown as A to F."), storedNumber},
+      {blocks, QT_TRANSLATE_NOOP("Examples", "Counter with display"),
+       QT_TRANSLATE_NOOP("Examples", "Press Reset first. The counter counts from 0 to 15 (F), and the decoder chooses the segments of each digit."), counterWithDisplay},
   };
   return all;
 }

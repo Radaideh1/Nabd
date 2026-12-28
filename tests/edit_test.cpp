@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "core/basic_components.h"
-#include "core/sequential_components.h"
+#include "core/components.h"
 #include "document_check.h"
 #include "edit.h"
 #include "editor.h"
@@ -32,9 +31,8 @@ void branch(Document &doc, ItemId wireId, Point at, WireEnd to) {
 
 TEST_CASE("every component of the engine has a matching symbol", "[edit]") {
   core::Registry registry;
-  core::registerBasicComponents(registry);
-  core::registerSequentialComponents(registry);
-  CHECK(symbols().size() == 20);
+  core::registerComponents(registry);
+  CHECK(symbols().size() == 29);
   for (const Symbol &s : symbols()) {
     CAPTURE(s.type);
     const core::ComponentType &type = registry.get(s.type);

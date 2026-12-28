@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Project files, from random documents to the File menu of the real window.
-#include "core/basic_components.h"
-#include "core/sequential_components.h"
+#include "core/components.h"
 #include "document_check.h"
 #include "io/project_file.h"
 #include "symbols.h"
@@ -23,8 +22,7 @@ namespace {
 const core::Registry &registry() {
   static const core::Registry r = [] {
     core::Registry reg;
-    core::registerBasicComponents(reg);
-    core::registerSequentialComponents(reg);
+    core::registerComponents(reg);
     return reg;
   }();
   return r;

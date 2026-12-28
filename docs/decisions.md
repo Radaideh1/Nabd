@@ -245,3 +245,27 @@ function the same CI job passes.
   while the clock stayed unknown.
 - There are no setup and hold times: data that changes together with the clock is
   taken with its new value.
+
+## 34. Groups in the component list
+
+The list is a tree with one level of groups that open and close with a click. The
+state is remembered. The gates with 3 to 8 inputs are one group, closed at first,
+because 24 rows would hide what comes after them. A search opens the groups with
+results and puts everything back afterwards. The examples are grouped in the menu
+in the same way.
+
+## 35. Building blocks
+
+- Register, counter, multiplexers, decoders and displays come before buses. They
+  have one pin per bit, which works with the wires we have and shows a beginner
+  every signal. Buses change the file format and the editor, so they are a step of
+  their own.
+- Unknown inputs: the result is worked out for every value they may have and is
+  known only if all agree. The tests check this against all combinations.
+- The enable input is on while it is not connected, and reset is off, so a block
+  works with the fewest wires. This follows entry 33.
+- The carry of the counter includes its enable input. Counters are chained by
+  wiring C to the E of the next one, all on the same clock.
+- The digit display and the decoder show 10 to 15 as A to F.
+- Unknown segments are hatched and dark ones are outlines, so a display does not
+  depend on color alone.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Names, wide gates, examples and themes in the real window.
+#include "core/block_components.h"
 #include "document_check.h"
 #include "examples.h"
 #include "items.h"
@@ -9,7 +10,7 @@
 #include <QGraphicsSceneContextMenuEvent>
 #include <QInputDialog>
 #include <QLabel>
-#include <QListWidget>
+#include <QTreeWidget>
 #include <QMenu>
 #include <QTextBrowser>
 #include <QTimer>
@@ -112,7 +113,7 @@ TEST_CASE("components can be named", "[polish]") {
 
 TEST_CASE("a name stays readable and off the wires when turned", "[polish]") {
   Polish w;
-  for (const char *type : {"switch", "led", "and", "not", "tristate", "srlatch", "dff", "jkff"}) {
+  for (const char *type : {"switch", "led", "and", "not", "tristate", "srlatch", "dff", "jkff", "mux4", "counter4", "hexdisplay"}) {
     const ItemId id = w.drop(type, {0, 0});
     w.window.scene().setLabel(id, "Name");
     for (int turn = 0; turn < 4; ++turn) {
@@ -152,7 +153,7 @@ TEST_CASE("gates with more inputs come from the palette and work", "[polish]") {
 
   int y = -20;
   for (const char *type : {"and:3", "nor:4", "xor:6"}) w.window.scene().setLabel(w.drop(type, {0, y += 12}), type);
-  w.window.findChild<QListWidget *>()->scrollToBottom();
+  w.window.findChild<QTreeWidget *>()->scrollToBottom();
   w.screenshot("wide_gates");
   w.trigger("Select all");
   w.key(Qt::Key_Delete);
@@ -271,6 +272,50 @@ TEST_CASE("the examples do what they say", "[polish]") {
     period();
     CHECK(bits({"Q0", "Q1", "Q2", "Q3"}) == next);
   }
+
+  w.open("Counter with display");
+  const auto typed = [&](const std::string &type) {
+    for (const auto &[id, c] : w.doc().components)
+      if (c.type == type) return id;
+    throw std::runtime_error("no " + type);
+  };
+  const auto pins = [&](ItemId id, std::uint32_t count) { // as a number, or -1
+    int number = 0;
+    for (std::uint32_t i = 0; i < count; ++i) {
+      const Logic v = *sim.pinValue(id, i);
+      if (v != L0 && v != L1) return -1;
+      number |= (v == L1) << i;
+    }
+    return number;
+  };
+  CHECK(pins(typed("segdisplay"), 7) == -1);
+  press("Reset");
+  for (unsigned count = 0; count < 18; ++count) {
+    CHECK(pins(typed("segdisplay"), 7) == static_cast<int>(core::segmentsOf(count % 16)));
+    if (count == 5) w.screenshot("digit");
+    period();
+  }
+
+  w.open("Stored number");
+  const ItemId stored = typed("hexdisplay");
+  sim.advance(0.01);
+  CHECK(pins(stored, 4) == -1);
+  sim.toggle(w.named("1"));
+  sim.toggle(w.named("8"));
+  sim.advance(0.01);
+  CHECK(pins(stored, 4) == -1);
+  press("Store");
+  CHECK(pins(stored, 4) == 9);
+  w.screenshot("stored");
+  sim.toggle(w.named("2"));
+  sim.advance(0.01);
+  CHECK(pins(stored, 4) == 9);
+  press("Store");
+  CHECK(pins(stored, 4) == 11);
+
+  w.open("One of four");
+  for (int n = 0; n < 4; ++n)
+    for (int i = 0; i < 4; ++i) CHECK(w.gives({{"A0", bit(n, 0)}, {"A1", bit(n, 1)}}, std::to_string(i), i == n ? L1 : L0));
 
   w.open("Latch and flip-flop");
   period(); // the clock is low again after 1.0 s, high from 0.5 s

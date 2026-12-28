@@ -241,8 +241,11 @@ void MainWindow::createFileActions() {
   bar->addAction(add(tr("&New"), QKeySequence("Ctrl+N"), [this] { startNew(); }));
   bar->addAction(add(tr("&Open..."), QKeySequence("Ctrl+O"), [this] { open(); }));
   QMenu *list = menu->addMenu(tr("&Examples"));
+  QMenu *group = nullptr;
+  const char *groupName = nullptr;
   for (const Example &example : examples()) {
-    QAction *action = list->addAction(QCoreApplication::translate("Examples", example.name));
+    if (example.group != groupName) group = list->addMenu(QCoreApplication::translate("Examples", groupName = example.group));
+    QAction *action = group->addAction(QCoreApplication::translate("Examples", example.name));
     connect(action, &QAction::triggered, this, [this, &example] {
       if (mayLeave()) openExample(example);
     });

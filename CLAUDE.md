@@ -120,7 +120,7 @@ Feedback loops are legal (latches, ring oscillators). The engine must never hang
 
 Do them in order. Each one ends with a working, tested, committed state.
 
-**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop) implemented.
+**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays implemented.
 
 | # | Goal | Done when |
 |---|------|-----------|
@@ -131,7 +131,7 @@ Do them in order. Each one ends with a working, tested, committed state.
 | M4 | Save and load | Round-trip test passes |
 | M5 | Polish: themes, shortcuts, errors, example circuits | A new student can build a circuit without instructions |
 
-**After M5 (backlog, one item at a time, only when asked):** buses, registers, counters, mux and decoder, 7-segment display, 74xx ICs, timing diagram, truth table generator, K-map, circuit from boolean expression, user-made subcircuits, Arabic UI.
+**After M5 (backlog, one item at a time, only when asked):** buses, 74xx ICs, timing diagram, truth table generator, K-map, circuit from boolean expression, user-made subcircuits, Arabic UI.
 
 ## 7. Required tests for M1
 

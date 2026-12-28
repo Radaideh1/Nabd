@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QStringList>
 #include <QWidget>
 
 class QLineEdit;
-class QListWidget;
+class QTreeWidget;
+class QTreeWidgetItem;
 
 namespace app {
 
-// The list of components with a search field.
+// The components in groups that open and close, with a search field.
 class Palette : public QWidget {
   Q_OBJECT
 
@@ -28,10 +30,14 @@ protected:
 
 private:
   void filter(const QString &text);
-  void updateIcons();
+  void updateColors();
+  void saveCollapsed();
+  QTreeWidgetItem *section(const char *category);
 
   QLineEdit *search_;
-  QListWidget *list_;
+  QTreeWidget *tree_;
+  QStringList collapsed_; // groups that are closed while nothing is searched
+  bool searching_ = false;
 };
 
 } // namespace app

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "symbols.h"
 
-#include "core/basic_components.h"
+#include "core/components.h"
 
 #include <QPainterPath>
 #include <QTransform>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace app {
@@ -153,7 +154,7 @@ void drawText(QPainter &g, const char *text, QPointF center, int rotation, int s
   font.setPixelSize(size); // drawn at a tenth of the size: tiny fonts are inexact
   g.setFont(font);
   g.scale(0.1, 0.1);
-  g.drawText(QRectF(-15, -15, 30, 30), Qt::AlignCenter, QString::fromLatin1(text));
+  g.drawText(QRectF(-30, -15, 60, 30), Qt::AlignCenter, QString::fromLatin1(text));
   g.restore();
 }
 
@@ -184,6 +185,131 @@ void drawMemory(QPainter &g, const Params &p, const SymbolColors &colors, const 
     const double y = M == Memory::Jk ? 0 : 2; // the usual mark for "on the edge"
     g.drawPolyline(QPolygonF({{-3, y - 0.6}, {-2, y}, {-3, y + 0.6}}));
   }
+}
+
+template <Memory M>
+void memoryIcon(QPainter &g, const SymbolColors &colors) {
+  constexpr bool clocked = M == Memory::D || M == Memory::Jk || M == Memory::T;
+  for (const double y : {-1.2, 1.2}) line(g, -3, y, 3, y);
+  g.setBrush(colors.fill);
+  g.drawRect(QRectF(-2.1, -2.2, 4.2, 4.4));
+  if (clocked) g.drawPolyline(QPolygonF({{-2.1, 0.6}, {-1.2, 1.2}, {-2.1, 1.8}}));
+  drawText(g, M == Memory::SrLatch ? "SR" : M == Memory::Jk ? "JK" : M == Memory::T ? "T" : "D", {0.1, clocked ? -0.3 : 0}, 0, 20);
+}
+
+// Boxes with a named pin for every signal. The pins are listed as in core: the
+// inputs on the left and below, then the outputs on the right.
+struct Block {
+  const char *title; // null for a display
+  std::array<const char *, 9> left, below, right; // each ends with null
+};
+constexpr const char *kClockPin = ">";
+
+constexpr Block kMux2{"MUX", {"I0", "I1"}, {"S"}, {"Y"}};
+constexpr Block kMux4{"MUX", {"I0", "I1", "I2", "I3"}, {"S0", "S1"}, {"Y"}};
+constexpr Block kDecoder2{"DEC", {"A0", "A1"}, {"E"}, {"Y0", "Y1", "Y2", "Y3"}};
+constexpr Block kDecoder3{"DEC", {"A0", "A1", "A2"}, {"E"}, {"Y0", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7"}};
+constexpr Block kSegmentDecoder{"7SEG", {"D0", "D1", "D2", "D3"}, {}, {"a", "b", "c", "d", "e", "f", "g"}};
+constexpr Block kRegister{"REG", {"D0", "D1", "D2", "D3", kClockPin}, {"E", "R"}, {"Q0", "Q1", "Q2", "Q3"}};
+constexpr Block kCounter{"CTR", {"E", kClockPin}, {"R"}, {"Q0", "Q1", "Q2", "Q3", "C"}};
+constexpr Block kSegmentDisplay{nullptr, {"a", "b", "c", "d", "e", "f", "g"}, {}, {}};
+constexpr Block kHexDisplay{nullptr, {"D0", "D1", "D2", "D3"}, {}, {}};
+
+int count(const std::array<const char *, 9> &names) {
+  return static_cast<int>(std::find(names.begin(), names.end(), nullptr) - names.begin());
+}
+int halfHeight(const Block &b) { return std::max({count(b.left), count(b.right), 3}); }
+
+template <const Block &B> QRectF blockBody(const Params &) {
+  const double half = halfHeight(B);
+  return {-4, -half, 8, 2 * half};
+}
+
+template <const Block &B> std::vector<PinShape> blockPins(const Params &) {
+  std::vector<PinShape> pins;
+  const auto place = [](int i, int n) { return 2 * i - (n - 1); };
+  for (int i = 0, n = count(B.left); i < n; ++i) pins.push_back({{-5, place(i, n)}, kLeft});
+  for (int i = 0, n = count(B.below); i < n; ++i) pins.push_back({{place(i, n), halfHeight(B) + 1}, kDown});
+  for (int i = 0, n = count(B.right); i < n; ++i) pins.push_back({{5, place(i, n)}, kRight});
+  return pins;
+}
+
+template <const Block &B>
+void drawBlock(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
+  g.setBrush(colors.fill);
+  g.drawRect(blockBody<B>(p));
+  std::vector<const char *> names;
+  for (const auto *side : {&B.left, &B.below, &B.right}) names.insert(names.end(), side->begin(), side->begin() + count(*side));
+  const auto pins = blockPins<B>(p);
+  for (std::size_t i = 0; i < pins.size(); ++i) {
+    const Point end = pins[i].position - pins[i].direction;
+    line(g, pins[i].position.x, pins[i].position.y, end.x, end.y);
+    if (names[i] == kClockPin) g.drawPolyline(QPolygonF({{-4, end.y - 0.6}, {-3, static_cast<double>(end.y)}, {-4, end.y + 0.6}}));
+    else drawText(g, names[i], QPointF(end.x - 0.95 * pins[i].direction.x, end.y - 0.85 * pins[i].direction.y), state.rotation, 12);
+  }
+  if (B.title) drawText(g, B.title, {0, count(B.below) > 0 ? -0.6 : 0}, state.rotation, 14);
+}
+
+template <const Block &B> void blockIcon(QPainter &g, const SymbolColors &colors) {
+  for (const double y : {-1.0, 1.0}) line(g, -3.4, y, 3.4, y);
+  g.setBrush(colors.fill);
+  g.drawRect(QRectF(-2.5, -2, 5, 4));
+  drawText(g, B.title, {0, 0}, 0, 16);
+}
+
+// Lit segments are filled, unknown ones hatched and dark ones faint.
+void drawDigit(QPainter &g, const SymbolColors &colors, const QColor &lit, const std::array<std::optional<core::Logic>, 7> &segments, double size) {
+  // Ends of the segments a to g on a digit of 2 by 4.
+  static constexpr double kEnds[7][4] = {{-1, -2, 1, -2}, {1, -2, 1, 0}, {1, 0, 1, 2}, {-1, 2, 1, 2}, {-1, 0, -1, 2}, {-1, -2, -1, 0}, {-1, 0, 1, 0}};
+  g.save();
+  g.scale(size, size);
+  QPen pen = g.pen();
+  // Lit ones last, so that their outline is on top.
+  for (const bool lights : {false, true})
+    for (std::size_t i = 0; i < segments.size(); ++i) {
+      if ((segments[i] == core::Logic::One) != lights) continue;
+      const bool dark = !segments[i] || segments[i] == core::Logic::Zero;
+      QColor edge = colors.line;
+      if (dark) edge.setAlpha(70);
+      pen.setColor(edge);
+      pen.setWidthF(0.08);
+      g.setPen(pen);
+      g.setBrush(lights ? QBrush(lit) : dark ? QBrush(Qt::NoBrush) : QBrush(colors.line, Qt::Dense5Pattern));
+      const auto &e = kEnds[i];
+      const QPointF from(e[0], e[1]), to(e[2], e[3]), along = (to - from) / 2, across(along.y(), -along.x());
+      constexpr double t = 0.22, gap = 0.06;
+      const QPointF a = from + gap * along, b = to - gap * along;
+      g.drawPolygon(QPolygonF({a, a + t * (along + across), b - t * (along - across), b, b - t * (along + across), a + t * (along - across)}));
+    }
+  g.restore();
+}
+
+template <const Block &B>
+void drawDisplay(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
+  drawBlock<B>(g, p, colors, state);
+  std::array<std::optional<core::Logic>, 7> segments;
+  if (state.pins.size() == 7) {
+    std::copy(state.pins.begin(), state.pins.end(), segments.begin());
+  } else if (state.pins.size() == 4) {
+    unsigned digit = 0;
+    bool known = true;
+    for (std::size_t i = 0; i < 4; ++i) {
+      known = known && core::asInput(state.pins[i]) != core::Logic::X;
+      if (state.pins[i] == core::Logic::One) digit |= 1u << i;
+    }
+    for (std::size_t i = 0; i < 7; ++i) segments[i] = known ? core::fromBool((core::segmentsOf(digit) >> i & 1) != 0) : core::Logic::X;
+  }
+  g.translate(0.9, 0);
+  g.rotate(-90 * state.rotation); // stays readable
+  drawDigit(g, colors, state.lit, segments, 1.3);
+}
+
+void displayIcon(QPainter &g, const SymbolColors &colors) {
+  g.setBrush(colors.fill);
+  g.drawRect(QRectF(-1.9, -2.3, 3.8, 4.6));
+  std::array<std::optional<core::Logic>, 7> two;
+  for (std::size_t i = 0; i < 7; ++i) two[i] = core::fromBool((core::segmentsOf(2) >> i & 1) != 0);
+  drawDigit(g, colors, colors.line, two, 0.85);
 }
 
 template <bool One>
@@ -219,6 +345,8 @@ const std::vector<Symbol> &symbols() {
   static const char *const gates = QT_TRANSLATE_NOOP("Symbols", "Gates");
   static const char *const buffers = QT_TRANSLATE_NOOP("Symbols", "Buffers");
   static const char *const memory = QT_TRANSLATE_NOOP("Symbols", "Memory");
+  static const char *const counters = QT_TRANSLATE_NOOP("Symbols", "Registers and counters");
+  static const char *const selectors = QT_TRANSLATE_NOOP("Symbols", "Multiplexers and decoders");
   static const std::vector<Symbol> all = {
       {"switch", "Switch", in, "input toggle", false, sourcePins, sourceBody, drawSwitch},
       {"button", "Push button", in, "input press", false, sourcePins, sourceBody, drawButton},
@@ -226,6 +354,8 @@ const std::vector<Symbol> &symbols() {
       {"const0", "Constant 0", in, "input low ground zero", false, sourcePins, sourceBody, drawConstant<false>},
       {"const1", "Constant 1", in, "input high power one", false, sourcePins, sourceBody, drawConstant<true>},
       {"led", "LED", out, "output light lamp", false, ledPins, ledBody, drawLed},
+      {"hexdisplay", "Digit display", out, "output hexadecimal number 7-segment seven", false, blockPins<kHexDisplay>, blockBody<kHexDisplay>, drawDisplay<kHexDisplay>, displayIcon},
+      {"segdisplay", "7-segment display", out, "output digit seven number", false, blockPins<kSegmentDisplay>, blockBody<kSegmentDisplay>, drawDisplay<kSegmentDisplay>, displayIcon},
       {"and", "AND", gates, "gate", true, gatePins, gateBody, drawGate<Shape::And, false>},
       {"or", "OR", gates, "gate", true, gatePins, gateBody, drawGate<Shape::Or, false>},
       {"not", "NOT", gates, "gate inverter", false, singlePins, singleBody, drawTriangle<true>},
@@ -235,11 +365,18 @@ const std::vector<Symbol> &symbols() {
       {"xnor", "XNOR", gates, "gate exclusive", true, gatePins, gateBody, drawGate<Shape::Xor, true>},
       {"buffer", "Buffer", buffers, "gate driver", false, singlePins, singleBody, drawTriangle<false>},
       {"tristate", "Tri-state buffer", buffers, "gate driver bus enable three", false, tristatePins, singleBody, drawTristate},
-      {"srlatch", "SR latch", memory, "set reset bit store", false, latchPins, boxBody, drawMemory<Memory::SrLatch>},
-      {"dlatch", "D latch", memory, "data enable bit store", false, latchPins, boxBody, drawMemory<Memory::DLatch>},
-      {"dff", "D flip-flop", memory, "data clock edge register bit store", false, flipFlopPins, boxBody, drawMemory<Memory::D>},
-      {"jkff", "JK flip-flop", memory, "clock edge toggle bit store", false, jkPins, boxBody, drawMemory<Memory::Jk>},
-      {"tff", "T flip-flop", memory, "clock edge toggle counter bit store", false, flipFlopPins, boxBody, drawMemory<Memory::T>},
+      {"srlatch", "SR latch", memory, "set reset bit store", false, latchPins, boxBody, drawMemory<Memory::SrLatch>, memoryIcon<Memory::SrLatch>},
+      {"dlatch", "D latch", memory, "data enable bit store", false, latchPins, boxBody, drawMemory<Memory::DLatch>, memoryIcon<Memory::DLatch>},
+      {"dff", "D flip-flop", memory, "data clock edge register bit store", false, flipFlopPins, boxBody, drawMemory<Memory::D>, memoryIcon<Memory::D>},
+      {"jkff", "JK flip-flop", memory, "clock edge toggle bit store", false, jkPins, boxBody, drawMemory<Memory::Jk>, memoryIcon<Memory::Jk>},
+      {"tff", "T flip-flop", memory, "clock edge toggle counter bit store", false, flipFlopPins, boxBody, drawMemory<Memory::T>, memoryIcon<Memory::T>},
+      {"register4", "4-bit register", counters, "data store load clock", false, blockPins<kRegister>, blockBody<kRegister>, drawBlock<kRegister>, blockIcon<kRegister>},
+      {"counter4", "4-bit counter", counters, "count number clock", false, blockPins<kCounter>, blockBody<kCounter>, drawBlock<kCounter>, blockIcon<kCounter>},
+      {"mux2", "Multiplexer 2 to 1", selectors, "mux select data", false, blockPins<kMux2>, blockBody<kMux2>, drawBlock<kMux2>, blockIcon<kMux2>},
+      {"mux4", "Multiplexer 4 to 1", selectors, "mux select data", false, blockPins<kMux4>, blockBody<kMux4>, drawBlock<kMux4>, blockIcon<kMux4>},
+      {"decoder2", "Decoder 2 to 4", selectors, "demultiplexer demux address", false, blockPins<kDecoder2>, blockBody<kDecoder2>, drawBlock<kDecoder2>, blockIcon<kDecoder2>},
+      {"decoder3", "Decoder 3 to 8", selectors, "demultiplexer demux address", false, blockPins<kDecoder3>, blockBody<kDecoder3>, drawBlock<kDecoder3>, blockIcon<kDecoder3>},
+      {"segdecoder", "7-segment decoder", selectors, "digit display seven bcd hexadecimal", false, blockPins<kSegmentDecoder>, blockBody<kSegmentDecoder>, drawBlock<kSegmentDecoder>, blockIcon<kSegmentDecoder>},
   };
   return all;
 }
@@ -260,16 +397,6 @@ Variant findVariant(const std::string &text) {
     return {};
   variant.params.inputs = static_cast<std::uint32_t>(inputs);
   return variant;
-}
-
-const std::vector<WideGates> &wideGates() {
-  static const std::vector<WideGates> all = {
-      {QT_TRANSLATE_NOOP("Symbols", "Gates with 3 inputs"), 3},
-      {QT_TRANSLATE_NOOP("Symbols", "Gates with 4 inputs"), 4},
-      {QT_TRANSLATE_NOOP("Symbols", "Gates with 6 inputs"), 6},
-      {QT_TRANSLATE_NOOP("Symbols", "Gates with 8 inputs"), 8},
-  };
-  return all;
 }
 
 } // namespace app

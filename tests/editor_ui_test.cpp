@@ -3,7 +3,8 @@
 #include "ui_window.h"
 
 #include <QLineEdit>
-#include <QListWidget>
+#include <QSettings>
+#include <QTreeWidget>
 
 using namespace test_ui;
 
@@ -104,14 +105,14 @@ TEST_CASE("the palette finds and places components", "[ui]") {
   Window w;
   auto *palette = w.window.findChild<Palette *>();
   auto *search = palette->findChild<QLineEdit *>();
-  auto *list = palette->findChild<QListWidget *>();
+  auto *tree = palette->findChild<QTreeWidget *>();
   const auto visible = [&] {
     int count = 0;
-    for (int i = 0; i < list->count(); ++i)
-      count += !list->item(i)->isHidden() && !list->item(i)->data(Qt::UserRole).toString().isEmpty();
+    for (int i = 0; i < tree->topLevelItemCount(); ++i)
+      for (int row = 0; row < tree->topLevelItem(i)->childCount(); ++row) count += !tree->topLevelItem(i)->child(row)->isHidden();
     return count;
   };
-  CHECK(visible() == 20 + 4 * 6); // and six gates each with 3, 4, 6 and 8 inputs
+  CHECK(visible() == 29 + 4 * 6); // and six gates each with 3, 4, 6 and 8 inputs
   QTest::keyClicks(search, "or");
   QTest::keyClick(search, Qt::Key_Return);
   REQUIRE(w.doc().components.size() == 1);
@@ -126,6 +127,40 @@ TEST_CASE("the palette finds and places components", "[ui]") {
   CHECK(visible() == 0);
   QTest::keyClick(search, Qt::Key_Return);
   CHECK(w.doc().components.size() == 1);
+}
+
+TEST_CASE("the groups of the palette open and close", "[ui]") {
+  QSettings().remove("palette");
+  const auto title = [](Window &w, const QString &name) {
+    auto *tree = w.window.findChild<Palette *>()->findChild<QTreeWidget *>();
+    for (int i = 0; i < tree->topLevelItemCount(); ++i)
+      if (tree->topLevelItem(i)->text(0).startsWith(name + " (")) return tree->topLevelItem(i);
+    throw std::runtime_error("no such group");
+  };
+  {
+    Window w;
+    auto *tree = w.window.findChild<Palette *>()->findChild<QTreeWidget *>();
+    auto *search = w.window.findChild<Palette *>()->findChild<QLineEdit *>();
+    QTreeWidgetItem *gates = title(w, "Gates"), *wide = title(w, "Gates with more inputs");
+    CHECK(gates->isExpanded());
+    CHECK_FALSE(wide->isExpanded());
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(gates).center());
+    CHECK_FALSE(gates->isExpanded());
+    // A search opens the groups it needs, and only for its own time.
+    search->setText("nand");
+    CHECK(gates->isExpanded());
+    CHECK(wide->isExpanded());
+    CHECK(title(w, "Inputs")->isHidden());
+    search->clear();
+    CHECK_FALSE(gates->isExpanded());
+    CHECK_FALSE(wide->isExpanded());
+    CHECK(title(w, "Inputs")->isExpanded());
+    CHECK_FALSE(title(w, "Inputs")->isHidden());
+  }
+  Window again; // remembered
+  CHECK_FALSE(title(again, "Gates")->isExpanded());
+  CHECK(title(again, "Inputs")->isExpanded());
+  QSettings().remove("palette");
 }
 
 TEST_CASE("the wheel zooms and the middle button pans", "[ui]") {

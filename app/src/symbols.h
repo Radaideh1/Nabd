@@ -7,6 +7,7 @@
 #include <QString>
 
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace app {
@@ -24,6 +25,7 @@ struct SymbolState {
   // Position of a switch or button, or the value at the pin of an LED.
   std::optional<core::Logic> value;
   QColor lit; // fill of an LED or button that is on
+  std::span<const core::Logic> pins; // values, or empty while not simulated
 };
 
 struct PinShape {
@@ -40,6 +42,8 @@ struct Symbol {
   std::vector<PinShape> (*pins)(const core::Params &); // order as in core
   QRectF (*body)(const core::Params &);                // in grid steps
   void (*draw)(QPainter &, const core::Params &, const SymbolColors &, const SymbolState &); // in grid steps
+  // For the palette, about 7 by 5 grid steps. Null: use draw().
+  void (*icon)(QPainter &, const SymbolColors &) = nullptr;
 };
 
 const std::vector<Symbol> &symbols();              // in palette order
@@ -52,12 +56,6 @@ struct Variant {
   core::Params params;
 };
 Variant findVariant(const std::string &text);
-// Entries with more than two inputs, in palette order.
-struct WideGates {
-  const char *category;
-  std::uint32_t inputs;
-};
-const std::vector<WideGates> &wideGates();
 
 // Line width of symbols and wires, in grid steps.
 inline constexpr double kLineWidth = 0.18;

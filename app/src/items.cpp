@@ -128,7 +128,7 @@ void ComponentItem::paint(QPainter *g, const QStyleOptionGraphicsItem *option, Q
   g->scale(kGrid, kGrid);
   g->setPen(linePen(colors.line, kLineWidth));
   g->save();
-  SymbolState state{component_.rotation, position_, litColor()};
+  SymbolState state{component_.rotation, position_, litColor(), pins_};
   if (!state.value && !pins_.empty()) state.value = pins_[0];
   symbol->draw(*g, component_.params, colors, state);
   g->restore();
