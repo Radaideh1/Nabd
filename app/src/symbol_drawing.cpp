@@ -28,6 +28,22 @@ constexpr double kSliderHalf = 1.7;
 constexpr unsigned kSliderStep = 5; // percent
 } // namespace
 
+void drawPowerLight(QPainter &g, QPointF center, const SymbolState &state) {
+  g.save();
+  QPen pen = g.pen();
+  pen.setWidthF(kThin);
+  g.setPen(pen);
+  if (state.light > 0) {
+    g.setBrush(state.lit);
+    for (int i = 0; i < 4; ++i) { // not by color alone
+      const double x = i % 2 == 0 ? 1 : -1, y = i < 2 ? 1 : -1;
+      g.drawLine(center + QPointF(0.32 * x, 0.32 * y), center + QPointF(0.52 * x, 0.52 * y));
+    }
+  }
+  g.drawEllipse(center, 0.28, 0.28);
+  g.restore();
+}
+
 unsigned percentOf(const core::Params &p, const SymbolState &state, std::size_t slider) {
   return slider < state.numbers.size() ? state.numbers[slider] : slider < p.data.size() ? p.data[slider] : 50;
 }

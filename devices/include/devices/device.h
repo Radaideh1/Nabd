@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace devices {
 
@@ -22,6 +23,16 @@ struct World {
   std::span<const std::optional<double>> volts; // of its pins, counted from its ground
 };
 
+// What a display shows at this moment, dot by dot.
+struct Picture {
+  int width = 0, height = 0;         // in dots
+  int cellWidth = 0, cellHeight = 0; // of a letter, with a gap after it; 0 without gaps
+  std::vector<std::uint8_t> dots;    // line by line: 1 is on
+  double on = 1, off = 0;            // how clearly both kinds can be seen
+  bool lit = false;                  // there is light behind it
+  bool operator==(const Picture &) const = default;
+};
+
 // The inner life of a chip that has power. It is made when the power comes and
 // forgotten when it goes. The same calls at the same times always give the same.
 class Device {
@@ -33,6 +44,9 @@ public:
   virtual bool start(const World &, bool /*read*/) { return true; } // false: it does not answer now
   virtual bool write(const World &, std::uint8_t) { return true; }  // false: refused
   virtual std::uint8_t read(const World &) { return 0xFF; }
+
+  // Empty for all that is no display.
+  virtual std::optional<Picture> picture(const World &) const { return std::nullopt; }
 
   // --- Wires that it listens to and drives by itself ---
   enum class Line : std::uint8_t { Released, Low, High };

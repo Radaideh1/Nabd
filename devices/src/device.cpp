@@ -25,6 +25,9 @@ constexpr DeviceType kTypes[] = {
     {"mpu6050", 3.0, 5.5, 0, 1, 3, 2, kNone, makeMpu6050},
     {"ads1115", 2.0, 5.5, 0, 1, 3, 2, kNone, makeAds1115},
     {"ina219", 3.0, 5.5, 0, 1, 3, 2, kNone, makeIna219},
+    {"ssd1306", 3.0, 5.5, 0, 1, 3, 2, kNone, makeSsd1306},
+    {"lcd1602", 3.0, 5.5, 0, 1, 3, 2, kNone, makeLcd1602},
+    {"lcd2004", 3.0, 5.5, 0, 1, 3, 2, kNone, makeLcd2004},
 };
 
 } // namespace

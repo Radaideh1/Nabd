@@ -54,14 +54,14 @@ struct Bench {
     circuit.analogItems.push_back(static_cast<io::ItemId>(1000 + circuit.analogItems.size()));
     return circuit.analogParts.size() - 1;
   }
-  // GPIO numbers with their nets; -1 is ground, -2 is 3V3, -3 is EN.
+  // GPIO numbers with their nets; -1 is ground, -2 is 3V3, -3 is EN, -4 is 5V.
   io::ItemId board(const std::string &program, const std::vector<std::pair<int, std::uint32_t>> &wires, const char *name = "esp32") {
     const io::BoardType *type = io::findBoard(name);
     REQUIRE(type);
     const Supply supply = kSupplies.at(name);
     std::vector<std::uint32_t> nets(type->pins.size(), kOpen);
     for (const auto &[gpio, net] : wires)
-      nets.at(gpio == -1 ? supply.ground : gpio == -2 ? supply.volts3 : gpio == -3 ? type->enable : static_cast<std::size_t>(std::find(type->pins.begin(), type->pins.end(), gpio) - type->pins.begin())) = net;
+      nets.at(gpio == -1 ? supply.ground : gpio == -2 ? supply.volts3 : gpio == -3 ? type->enable : gpio == -4 ? supply.volts5 : static_cast<std::size_t>(std::find(type->pins.begin(), type->pins.end(), gpio) - type->pins.begin())) = net;
     const io::ItemId id = circuit.analogItems.at(part(name, nets));
     const mcu::Compiled result = mcu::compile(program, type->board);
     if (!result.errors.empty()) FAIL(result.errors[0].line << ": " << result.errors[0].text);

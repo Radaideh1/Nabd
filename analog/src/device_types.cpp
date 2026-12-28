@@ -26,6 +26,8 @@ constexpr Quantity kMorePressure[] = {kPressure};
 constexpr Quantity kMoreWeather[] = {kHumidity, kPressure};
 constexpr Quantity kMoreMotion[] = {{"Pitch", "°", -90, 90, false, 50, true}, {"Turn", "°/s", -250, 250, false, 50, true}};
 
+constexpr Quantity kContrast{"Contrast", "%", 0, 100, false, 50, true};
+
 constexpr const char *kAddressNote = "Two of them on the same wires need different addresses. On the real module a pin or a small bridge chooses it.";
 constexpr Parameter kBoschAddress[] = {{"Address: 0 for 0x76, 1 for 0x77", "", 0, 0, 1, false, kAddressNote}};
 constexpr Parameter kShtAddress[] = {{"Address: 0 for 0x44, 1 for 0x45", "", 0, 0, 1, false, kAddressNote}};
@@ -33,6 +35,9 @@ constexpr Parameter kLightAddress[] = {{"Address: 0 for 0x23, 1 for 0x5C", "", 0
 constexpr Parameter kMotionAddress[] = {{"Address: 0 for 0x68, 1 for 0x69", "", 0, 0, 1, false, kAddressNote}};
 constexpr Parameter kAdcAddress[] = {{"Address: 0x48 and this number, 0 to 3", "", 0, 0, 3, false, kAddressNote}};
 constexpr Parameter kMeterAddress[] = {{"Address: 0 to 3 for 0x40, 0x41, 0x44, 0x45", "", 0, 0, 3, false, kAddressNote}};
+
+constexpr Parameter kOledAddress[] = {{"Address: 0 for 0x3C, 1 for 0x3D", "", 0, 0, 1, false, kAddressNote}};
+constexpr Parameter kLcdAddress[] = {{"Address: 0 for 0x27, 1 for 0x3F", "", 0, 0, 1, false, kAddressNote}};
 
 constexpr Measure kOnBus[] = {{"Supply", 0, 1}, {"SCL", 2, 1}, {"SDA", 3, 1}, {"Current", 0}};
 constexpr Measure kOnWire[] = {{"Supply", 0, 2}, {"Data", 1, 2}, {"Current", 0}};
@@ -123,6 +128,9 @@ constexpr PartType kTypes[] = {
     {.id = "mpu6050", .pins = 4, .parameters = kMotionAddress, .build = buildModule<3900, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kRoll, .more = kMoreMotion, .needsSupply = true},
     {.id = "ads1115", .pins = 8, .parameters = kAdcAddress, .build = buildAds1115, .load = inputLoad, .measures = kInputs, .needsSupply = true},
     {.id = "ina219", .pins = 6, .parameters = kMeterAddress, .build = buildIna219, .load = shuntLoad, .measures = kShunt, .needsSupply = true},
+    {.id = "ssd1306", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
+    {.id = "lcd1602", .pins = 4, .parameters = kLcdAddress, .build = buildModule<17000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kContrast, .needsSupply = true},
+    {.id = "lcd2004", .pins = 4, .parameters = kLcdAddress, .build = buildModule<25000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kContrast, .needsSupply = true},
 };
 
 } // namespace

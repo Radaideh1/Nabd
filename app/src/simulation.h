@@ -70,6 +70,7 @@ public:
   double load(io::ItemId component) const;
   // Whether a sensor for programs has its supply; empty for all other parts.
   std::optional<bool> hasPower(io::ItemId component) const { return boards_.hasPower(component); }
+  std::optional<devices::Picture> picture(io::ItemId component) const { return boards_.picture(component, analog_.time()); } // of a display with power
   // More about how it looks, see SymbolState.
   void describe(io::ItemId component, std::string &chosen, bool &moved, double &turn, std::vector<double> &currents) const;
 

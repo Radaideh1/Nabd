@@ -115,7 +115,7 @@ void EditorScene::updateValues() {
     values.details = simulation_.details(id);
     values.faulty = simulation_.faulty(id);
     if (const auto *program = simulation_.program(id)) values.light = program->light, values.color = program->color;
-    if (simulation_.hasPower(id) == true) values.light = 1;
+    if (simulation_.hasPower(id) == true) values.light = 1, values.picture = simulation_.picture(id);
     item->setValues(std::move(values));
   }
 }

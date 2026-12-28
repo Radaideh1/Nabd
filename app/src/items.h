@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "devices/device.h"
 #include "edit.h"
 
 #include <QGraphicsItem>
@@ -39,6 +40,7 @@ struct ComponentValues {
   std::vector<double> currents = {};
   double light = 0;
   std::optional<QRgb> color = {};      // of that light, if it can have any
+  std::optional<devices::Picture> picture = {}; // of a display
   bool faulty = false;                 // it causes the fault that is reported
   bool operator==(const ComponentValues &) const = default;
 };

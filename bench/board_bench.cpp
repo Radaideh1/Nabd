@@ -27,6 +27,9 @@ constexpr Case kCases[] = {
     {"BME280 all the time", "#include <Adafruit_BME280.h>\nAdafruit_BME280 b; float t; void setup() { b.begin(0x76); } void loop() { t = b.readTemperature(); }", false, "bme280"},
     {"DHT22 every two seconds", "#include <DHT.h>\nDHT d(5, DHT22); float t; void setup() { d.begin(); } void loop() { t = d.readTemperature(); delay(2000); }", false, "dht22"},
     {"DS18B20 all the time", "#include <DallasTemperature.h>\nOneWire w(5); DallasTemperature s(&w); float t; void setup() { s.begin(); } void loop() { t = s.getTempCByIndex(0); }", false, "ds18b20"},
+    {"OLED all the time", "#include <Adafruit_SSD1306.h>\nAdafruit_SSD1306 d(128, 64); int n; void setup() { d.begin(SSD1306_SWITCHCAPVCC, 0x3C); d.setTextColor(WHITE); } "
+                          "void loop() { d.clearDisplay(); d.setCursor(0, 0); d.setTextSize(2); d.print(n++); d.setTextSize(1); d.println(\" a line of text\"); d.drawCircle(64, 40, 20, WHITE); d.fillRect(0, 50, 60, 10, WHITE); d.display(); }", false, "ssd1306"},
+    {"LCD all the time", "#include <LiquidCrystal_I2C.h>\nLiquidCrystal_I2C l(0x27, 16, 2); int n; void setup() { l.init(); } void loop() { l.setCursor(0, 0); l.print(n++); }", false, "lcd1602"},
 };
 
 } // namespace

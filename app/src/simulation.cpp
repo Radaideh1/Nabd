@@ -486,6 +486,7 @@ QString Simulation::details(io::ItemId component) const {
     const devices::DeviceType &type = *devices::findDeviceType(part->type->id);
     list.prepend(tr("No supply: it needs %1 to %2 V").arg(type.lowest).arg(type.highest));
   }
+  if (const auto shown = picture(component); shown && shown->on < 0.2) list.prepend(tr("Nothing can be seen: it needs 5 V and more contrast"));
   for (std::size_t i = 0; i < part->type->sliders(); ++i) {
     const analog::Quantity &q = part->type->quantityOf(i);
     list << (q.unit[0] == 0 ? QString("%1 %").arg(std::lround(part->setting * 100))

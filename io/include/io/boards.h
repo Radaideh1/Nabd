@@ -62,6 +62,8 @@ public:
 
   // Whether a sensor has the voltage that it needs; empty for all other parts.
   std::optional<bool> hasPower(ItemId item) const;
+  // What a display shows; empty without power and for all other parts.
+  std::optional<devices::Picture> picture(ItemId item, double now) const;
 
 private:
   struct Gadget { // a sensor

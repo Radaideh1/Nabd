@@ -115,6 +115,11 @@ std::optional<bool> Boards::hasPower(ItemId item) const {
   return it == devices_.end() ? std::nullopt : std::optional(it->device != nullptr);
 }
 
+std::optional<devices::Picture> Boards::picture(ItemId item, double now) const {
+  const auto it = std::find_if(devices_.begin(), devices_.end(), [item](const Gadget &g) { return g.item == item; });
+  return it == devices_.end() || !it->device ? std::nullopt : it->device->picture(it->world(now));
+}
+
 void Boards::drive(std::vector<analog::Part> &parts) const {
   using Mode = mcu::PinState::Mode;
   using Kind = analog::Drive::Kind;

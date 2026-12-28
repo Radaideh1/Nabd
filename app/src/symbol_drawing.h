@@ -17,6 +17,9 @@ inline constexpr double kThin = 0.12; // for lines inside a symbol
 // do not cover each other.
 inline int along(const SymbolState &state) { return state.rotation + state.rotation % 2; }
 
+// Of a module: on while it has its supply.
+void drawPowerLight(QPainter &g, QPointF center, const SymbolState &state);
+
 // A line with a knob, and what it stands for below.
 unsigned percentOf(const core::Params &p, const SymbolState &state, std::size_t slider = 0);
 void drawSlider(QPainter &g, const core::Params &p, const SymbolColors &colors, const SymbolState &state, QPointF center, std::size_t slider = 0);
@@ -31,6 +34,7 @@ void addSwitchSymbols(std::vector<Symbol> &all, const char *category);
 void addAnalogChipSymbols(std::vector<Symbol> &all);
 void addBoardSymbols(std::vector<Symbol> &all);
 void addModuleSymbols(std::vector<Symbol> &all);
+void addDisplaySymbols(std::vector<Symbol> &all);
 void addSensorSymbols(std::vector<Symbol> &all);
 void addOutputSymbols(std::vector<Symbol> &all);
 

@@ -12,6 +12,7 @@ add_library(app_ui STATIC
   src/curves.cpp src/curves.h
   src/data_dialog.cpp src/data_dialog.h
   src/device_symbols.cpp
+  src/display_symbols.cpp
   src/edit.cpp src/edit.h
   src/editor.cpp src/editor.h
   src/editor_scene.cpp src/editor_scene.h

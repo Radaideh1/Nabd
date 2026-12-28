@@ -4,6 +4,7 @@
 #include "board_panel.h"
 #include "examples.h"
 #include "items.h"
+#include "screen.h"
 #include "symbols.h"
 #include "ui_window.h"
 #include "value_dialog.h"
@@ -159,6 +160,93 @@ TEST_CASE("the spirit level finds both angles", "[modules]") {
   w.run(1.5);
   CHECK(w.monitor().endsWith("roll 45  pitch -18  turn 50 per second\n"));
   w.screenshot("module_level");
+}
+
+TEST_CASE("an OLED shows the weather", "[modules]") {
+  Lab w;
+  w.open("Weather on an OLED");
+  w.checkNoClashes();
+  const ItemId screen = w.find("ssd1306"), air = w.find("bme280");
+  w.run(1);
+  CHECK(w.sim.problem() == Problem::None);
+  auto picture = w.sim.picture(screen);
+  REQUIRE(picture);
+  const auto lit = [&](int x0, int y0, int x1, int y1) {
+    int count = 0;
+    for (int y = y0; y < y1; ++y)
+      for (int x = x0; x < x1; ++x) count += picture->dots[static_cast<std::size_t>(y * 128 + x)];
+    return count;
+  };
+  CHECK(lit(0, 10, 128, 11) == 128);
+  CHECK(lit(3, 57, 125, 58) == 60); // 49.99 % of 122: the BME280 counts in steps
+  w.screenshot("display_oled");
+  w.sim.chooseNumber(air, 100, 1);
+  w.run(0.5);
+  picture = w.sim.picture(screen);
+  CHECK(lit(3, 57, 125, 58) == 122);
+  CHECK(w.sim.numbers(screen).empty());
+  w.trigger("Dark");
+  w.screenshot("display_oled_dark");
+  w.trigger("Light");
+}
+
+TEST_CASE("an OLED draws a curve", "[modules]") {
+  Lab w;
+  w.open("Curve on an OLED");
+  w.checkNoClashes();
+  const ItemId knob = w.find("potentiometer", "Knob");
+  for (const unsigned percent : {20U, 80U, 50U, 100U, 0U, 60U}) {
+    w.sim.chooseNumber(knob, percent);
+    w.run(0.8);
+  }
+  CHECK(w.sim.problem() == Problem::None);
+  CHECK(w.sim.picture(w.find("ssd1306")));
+  w.screenshot("display_curve");
+}
+
+TEST_CASE("an LCD shows a thermometer", "[modules]") {
+  Lab w;
+  w.open("Thermometer on an LCD");
+  w.checkNoClashes();
+  const ItemId screen = w.find("lcd1602");
+  w.run(0.5);
+  w.screenshot("display_lcd_start");
+  w.run(2);
+  CHECK(w.sim.problem() == Problem::None);
+  REQUIRE(w.sim.picture(screen));
+  CHECK(w.sim.picture(screen)->lit);
+  CHECK(w.chosen(screen) == "Contrast 50 %");
+  w.screenshot("display_lcd");
+  w.sim.chooseNumber(screen, 100);
+  w.run(0.1);
+  w.screenshot("display_lcd_contrast");
+  w.sim.chooseNumber(screen, 0);
+  w.run(0.1);
+  CHECK(w.sim.picture(screen)->on < 0.4);
+}
+
+TEST_CASE("a large LCD shows four lines", "[modules]") {
+  Lab w;
+  w.open("Overview on a large LCD");
+  w.checkNoClashes();
+  w.run(2);
+  CHECK(w.sim.problem() == Problem::None);
+  // The degree sign is none of ASCII.
+  CHECK(test::lines(*w.sim.picture(w.find("lcd2004"))) == "Temperature 24.0 ?C |Humidity      50 %  |Pressure    1015 hPa|Running        1 s  |");
+  w.screenshot("display_lcd_large");
+}
+
+TEST_CASE("a display without power is dark and says what it needs", "[modules]") {
+  Lab w;
+  const ItemId screen = w.drop("lcd1602", {0, 0});
+  w.key(Qt::Key_Escape);
+  CHECK(!w.sim.picture(screen));
+  CHECK(w.sim.details(screen).contains("No supply: it needs 3 to 5.5 V"));
+  w.click({0, 3}); // on the slider or near it, but never on the glass
+  const std::vector<unsigned> before = w.sim.numbers(screen);
+  w.click({0, 0});
+  CHECK(w.sim.numbers(screen) == before);
+  w.screenshot("display_dark");
 }
 
 TEST_CASE("the energy meter measures the lamp", "[modules]") {

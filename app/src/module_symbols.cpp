@@ -85,20 +85,7 @@ template <const Module &M> void draw(QPainter &g, const Params &p, const SymbolC
     name += QStringLiteral("  ") + QString::fromLatin1(M.addresses[static_cast<std::size_t>(std::clamp(chosen, 0.0, static_cast<double>(M.addresses.size() - 1)))]);
   }
   drawText(g, name.toUtf8().constData(), {-0.4, M.top() + 0.95}, along(state), 11);
-  g.save();
-  QPen pen = g.pen();
-  pen.setWidthF(kThin);
-  g.setPen(pen);
-  const QPointF lamp(3.3, M.top() + 0.75);
-  if (state.light > 0) {
-    g.setBrush(state.lit);
-    for (int i = 0; i < 4; ++i) { // not by color alone
-      const double x = i % 2 == 0 ? 1 : -1, y = i < 2 ? 1 : -1;
-      g.drawLine(lamp + QPointF(0.32 * x, 0.32 * y), lamp + QPointF(0.52 * x, 0.52 * y));
-    }
-  }
-  g.drawEllipse(lamp, 0.28, 0.28);
-  g.restore();
+  drawPowerLight(g, {3.3, M.top() + 0.75}, state);
   for (int i = 0; i < M.sliders; ++i) drawSlider(g, p, colors, state, sliderCenter<M>(i), static_cast<std::size_t>(i));
 }
 

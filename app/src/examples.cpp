@@ -3,6 +3,7 @@
 
 #include "core/chips.h"
 #include "edit.h"
+#include "symbols.h"
 
 #include <QCoreApplication>
 
@@ -985,7 +986,9 @@ void path(Drawing &d, ItemId from, std::uint32_t fromPin, ItemId to, std::uint32
 // A module with VCC, GND, SCL and SDA right of a board at the origin. All of them
 // hang on the same four wires.
 ItemId addOnBus(Drawing &d, ItemId board, const char *type, int y, std::vector<double> values = {}) {
-  const ItemId id = d.addAnalog(type, {30, y}, 0, std::move(values));
+  // The pins of every module are in the same column.
+  const int x = 25 - findSymbol(type)->pins({})[0].position.x;
+  const ItemId id = d.addAnalog(type, {x, y}, 0, std::move(values));
   path(d, board, kSupplyPin, id, 0, {{20, 14}, {20, y - 3}});
   path(d, board, kGroundPin, id, 1, {{23, 12}, {23, y - 1}});
   path(d, board, kPin22, id, 2, {{14, -12}, {14, y + 1}});
@@ -1052,6 +1055,188 @@ void loop() {
 )");
   addOnBus(d, board, "bme280", -9);
   addOnBus(d, board, "bh1750", 5);
+  return d.doc;
+}
+
+// An LCD needs the 5 V, which are at the other side of the board.
+ItemId addLcd(Drawing &d, ItemId board, const char *type, int y) {
+  const int x = 25 - findSymbol(type)->pins({})[0].position.x;
+  const ItemId id = d.addAnalog(type, {x, y});
+  path(d, board, kFiveVoltPin, id, 0, {{-11, 14}, {-11, -18}, {20, -18}, {20, y - 3}});
+  path(d, board, kGroundPin, id, 1, {{23, 12}, {23, y - 1}});
+  path(d, board, kPin22, id, 2, {{14, -12}, {14, y + 1}});
+  path(d, board, kPin21, id, 3, {{17, -6}, {17, y + 3}});
+  return id;
+}
+
+Document weatherOnOled() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// The weather on an OLED. Everything is drawn first, then display() shows it.
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include <Adafruit_BME280.h>
+
+Adafruit_SSD1306 display(128, 64, &Wire, -1);
+Adafruit_BME280 air;
+
+void setup() {
+  Serial.begin(115200);
+  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+  display.setTextColor(SSD1306_WHITE);
+  if (!air.begin(0x76)) Serial.println("No BME280 at 0x76. Check its wires!");
+}
+
+void loop() {
+  float temperature = air.readTemperature();
+  float humidity = air.readHumidity();
+
+  display.clearDisplay();
+  display.setTextSize(1);
+  display.setCursor(0, 0);
+  display.print("Weather");
+  display.drawFastHLine(0, 10, 128, SSD1306_WHITE);
+
+  display.setTextSize(2);
+  display.setCursor(0, 18);
+  display.print(temperature, 1);
+  display.print((char)247);  // the degree sign
+  display.print("C");
+
+  display.setTextSize(1);
+  display.setCursor(0, 40);
+  display.printf("%.0f %%  %.0f hPa", humidity, air.readPressure() / 100);
+
+  // A bar for the humidity: 100 % fill it.
+  display.drawRoundRect(0, 52, 128, 12, 4, SSD1306_WHITE);
+  display.fillRect(3, 55, humidity * 122 / 100, 6, SSD1306_WHITE);
+  display.display();
+  delay(200);
+}
+)");
+  addOnBus(d, board, "ssd1306", -9);
+  addOnBus(d, board, "bme280", 7);
+  return d.doc;
+}
+
+Document curveOnOled() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Draws the voltage of the knob as a curve that moves to the left.
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+
+const int knob = 34;
+Adafruit_SSD1306 display(128, 64, &Wire, -1);
+float volts[128];  // the last ones, one for each column
+
+void setup() {
+  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+  display.setTextColor(SSD1306_WHITE);
+}
+
+int rowOf(float v) {
+  return 63 - v / 3.3 * 50;  // 0 V at the bottom, 3.3 V below the text
+}
+
+void loop() {
+  for (int x = 0; x < 127; x++) volts[x] = volts[x + 1];
+  volts[127] = analogReadMilliVolts(knob) / 1000.0;
+
+  display.clearDisplay();
+  display.setCursor(0, 0);
+  display.printf("%.2f V", volts[127]);
+  for (int x = 1; x < 128; x++) {
+    display.drawLine(x - 1, rowOf(volts[x - 1]), x, rowOf(volts[x]), SSD1306_WHITE);
+  }
+  display.display();
+  delay(30);
+}
+)");
+  addOnBus(d, board, "ssd1306", -3);
+  const ItemId knob = d.addAnalog("potentiometer", {-20, -8}, 1, {10'000}, "Knob");
+  d.wire(board, kPin34, knob, 2);
+  d.wire(board, kSupplyPin, knob, 0);
+  d.toGround(knob, 1, {-20, 0});
+  return d.doc;
+}
+
+Document thermometerOnLcd() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// A thermometer on an LCD, with letters that the program draws itself.
+#include <LiquidCrystal_I2C.h>
+#include <DHT.h>
+
+LiquidCrystal_I2C lcd(0x27, 16, 2);  // address, columns, rows
+DHT dht(4, DHT22);                   // its data pin is at GPIO 4
+
+// Eight rows with five dots each.
+uint8_t thermometer[8] = {0b00100, 0b01010, 0b01010, 0b01010, 0b01110, 0b11111, 0b11111, 0b01110};
+uint8_t drop[8] = {0b00100, 0b00100, 0b01010, 0b01010, 0b10001, 0b10001, 0b10001, 0b01110};
+
+void setup() {
+  lcd.init();
+  lcd.backlight();
+  lcd.createChar(1, thermometer);
+  lcd.createChar(2, drop);
+  lcd.print("Good morning!");
+  dht.begin();
+}
+
+void loop() {
+  delay(2000);  // the DHT22 needs two seconds for each measurement
+  lcd.setCursor(0, 0);
+  lcd.write(1);
+  lcd.printf(" %.1f ", dht.readTemperature());
+  lcd.print((char)223);  // the degree sign of an LCD
+  lcd.print("C        ");  // spaces cover what was there before
+  lcd.setCursor(0, 1);
+  lcd.write(2);
+  lcd.printf(" %.0f %%   ", dht.readHumidity());
+}
+)");
+  addLcd(d, board, "lcd1602", -4);
+  const ItemId sensor = d.addAnalog("dht22", {30, 9});
+  path(d, board, kSupplyPin, sensor, 0, {{20, 14}, {20, 7}});
+  path(d, board, kPin4, sensor, 1, {{11, 6}, {11, 9}});
+  path(d, board, kGroundPin, sensor, 2, {{23, 12}, {23, 11}});
+  return d.doc;
+}
+
+Document overviewOnLcd() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Four lines with 20 letters: a weather station at a glance.
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+#include <Adafruit_BME280.h>
+
+LiquidCrystal_I2C lcd(0x27, 20, 4);
+Adafruit_BME280 air;
+
+void setup() {
+  lcd.init();
+  lcd.backlight();
+  air.begin(0x76);
+}
+
+void loop() {
+  lcd.setCursor(0, 0);
+  lcd.printf("Temperature%5.1f %cC", air.readTemperature(), 223);
+  lcd.setCursor(0, 1);
+  lcd.printf("Humidity   %5.0f %%", air.readHumidity());
+  lcd.setCursor(0, 2);
+  lcd.printf("Pressure   %5.0f hPa", air.readPressure() / 100);
+  lcd.setCursor(0, 3);
+  lcd.printf("Running    %5lu s", millis() / 1000);
+  delay(500);
+}
+)");
+  addLcd(d, board, "lcd2004", -4);
+  const ItemId sensor = d.addAnalog("bme280", {30, 16});
+  path(d, board, kSupplyPin, sensor, 0, {{20, 14}, {20, 13}});
+  path(d, board, kGroundPin, sensor, 1, {{23, 12}, {23, 15}});
+  path(d, board, kPin22, sensor, 2, {{14, -12}, {14, 17}});
+  path(d, board, kPin21, sensor, 3, {{17, -6}, {17, 19}});
   return d.doc;
 }
 
@@ -1262,6 +1447,7 @@ const std::vector<Example> &examples() {
   static const char *const sensors = QT_TRANSLATE_NOOP("Examples", "Sensors and outputs");
   static const char *const boards = QT_TRANSLATE_NOOP("Examples", "Boards with a program");
   static const char *const modules = QT_TRANSLATE_NOOP("Examples", "Sensors with a program");
+  static const char *const displays = QT_TRANSLATE_NOOP("Examples", "Displays with a program");
   static const char *const series74 = QT_TRANSLATE_NOOP("Examples", "74 series");
   static const char *const series4000 = QT_TRANSLATE_NOOP("Examples", "4000 series");
   static const std::vector<Example> all = {
@@ -1373,6 +1559,14 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Click along Roll and Pitch. The program finds both angles from the direction of gravity."), spiritLevel},
       {modules, QT_TRANSLATE_NOOP("Examples", "Energy meter"),
        QT_TRANSLATE_NOOP("Examples", "Click the switch. The INA219 measures voltage and current of the lamp, and the program adds up the energy."), energyMeter},
+      {displays, QT_TRANSLATE_NOOP("Examples", "Weather on an OLED"),
+       QT_TRANSLATE_NOOP("Examples", "Click the sliders of the BME280 and watch the display. Both share the wires SDA and SCL."), weatherOnOled},
+      {displays, QT_TRANSLATE_NOOP("Examples", "Curve on an OLED"),
+       QT_TRANSLATE_NOOP("Examples", "Click along the knob: the display draws its voltage like an oscilloscope."), curveOnOled},
+      {displays, QT_TRANSLATE_NOOP("Examples", "Thermometer on an LCD"),
+       QT_TRANSLATE_NOOP("Examples", "The first signs of both lines are drawn by the program. Turn the contrast down and up to see what happens."), thermometerOnLcd},
+      {displays, QT_TRANSLATE_NOOP("Examples", "Overview on a large LCD"),
+       QT_TRANSLATE_NOOP("Examples", "Four lines show all values at the same time. An LCD needs 5 V, the sensor gets 3.3 V."), overviewOnLcd},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),
