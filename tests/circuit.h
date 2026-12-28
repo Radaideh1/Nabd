@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "core/basic_components.h"
-#include "core/sequential_components.h"
+#include "core/components.h"
 #include "core/simulator.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -26,8 +25,7 @@ inline constexpr Logic kAll[] = {L0, L1, LZ, LX};
 inline const Registry &registry() {
   static const Registry r = [] {
     Registry reg;
-    registerBasicComponents(reg);
-    registerSequentialComponents(reg);
+    registerComponents(reg);
     return reg;
   }();
   return r;
@@ -71,6 +69,5 @@ inline void settle(Simulator &sim) {
   REQUIRE(sim.settle(1'000'000).status == SettleStatus::Settled);
 }
 
-inline Logic fromBool(bool b) { return b ? L1 : L0; }
 
 } // namespace test

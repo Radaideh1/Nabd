@@ -9,6 +9,7 @@ include(Catch)
 
 add_executable(unit_tests
   api_test.cpp
+  blocks_test.cpp
   circuit_test.cpp
   circuits_test.cpp
   gates_test.cpp

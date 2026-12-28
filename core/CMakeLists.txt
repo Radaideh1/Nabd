@@ -1,6 +1,7 @@
 # Simulation engine. Standard library only: never link Qt here.
 add_library(core STATIC
   src/basic_components.cpp
+  src/block_components.cpp
   src/event_queue.cpp
   src/netlist.cpp
   src/registry.cpp

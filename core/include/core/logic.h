@@ -25,4 +25,9 @@ constexpr Logic invert(Logic v) noexcept {
   return Logic::X;
 }
 
+constexpr Logic fromBool(bool b) noexcept { return b ? Logic::One : Logic::Zero; }
+
+// The result when either of two things may have happened.
+constexpr Logic either(Logic a, Logic b) noexcept { return a == b ? a : Logic::X; }
+
 } // namespace core
