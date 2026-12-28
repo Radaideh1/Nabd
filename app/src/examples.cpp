@@ -41,6 +41,8 @@ struct Drawing {
     edit::setLabel(doc, id, label);
     return id;
   }
+  // A ground symbol below a pin.
+  void toGround(ItemId from, std::uint32_t pin, Point at) { wire(from, pin, addAnalog("ground", at), 0); }
   void wire(ItemId from, std::uint32_t fromPin, ItemId to, std::uint32_t toPin) {
     const WireEnd a = WireEnd::ofPin(from, fromPin), b = WireEnd::ofPin(to, toPin);
     edit::addWire(doc, a, b, edit::route(doc, edit::routeEnd(doc, a), edit::routeEnd(doc, b)));
@@ -724,12 +726,172 @@ Document blinker() {
 
 } // namespace
 
+// --- Sensors and outputs ---
+
+Document nightLight() {
+  Drawing d;
+  const ItemId supply = d.addAnalog("vsource", {0, 12}, 0, {5});
+  const ItemId r2 = d.addAnalog("resistor", {10, 5}, 1, {10'000}), r3 = d.addAnalog("resistor", {10, 19}, 1, {10'000});
+  const ItemId r1 = d.addAnalog("resistor", {22, 5}, 1, {10'000}), eye = d.addAnalog("photoresistor", {22, 19}, 1, {}, "Eye");
+  const ItemId compare = d.addAnalog("comparator", {32, 12}), up = d.addAnalog("resistor", {40, 5}, 1, {1000});
+  const ItemId rb = d.addAnalog("resistor", {45, 12}, 0, {1000}), t = d.addAnalog("npn", {53, 12}), diode = d.addAnalog("diode", {50, 2}, 3);
+  const ItemId relay = d.addAnalog("relay", {61, 2}), lamp = d.addAnalog("lamp", {72, -8}, 0, {}, "Lamp"), mains = d.addAnalog("battery", {80, 2}, 0, {12, 0});
+  d.wire(supply, 0, r2, 0);
+  d.wire(r2, 0, r1, 0);
+  d.wire(r1, 0, compare, 3);
+  d.wire(r1, 0, up, 0);
+  d.wire(up, 0, diode, 1);
+  d.wire(diode, 1, relay, 0);
+  d.wire(r2, 1, r3, 0);
+  d.wire(r1, 1, eye, 0);
+  d.wire(compare, 1, r2, 1);
+  d.wire(compare, 0, eye, 0);
+  d.wire(compare, 2, rb, 0);
+  d.wire(up, 1, rb, 0);
+  d.wire(rb, 1, t, 0);
+  d.wire(relay, 1, t, 1);
+  d.wire(diode, 0, t, 1);
+  d.wire(relay, 3, lamp, 0);
+  d.wire(lamp, 1, mains, 0);
+  d.wire(relay, 2, mains, 1);
+  d.toGround(supply, 1, {0, 19});
+  d.toGround(r3, 1, {10, 26});
+  d.toGround(eye, 1, {22, 26});
+  d.toGround(compare, 4, {32, 20});
+  d.toGround(t, 2, {54, 19});
+  d.toGround(mains, 1, {80, 10});
+  return d.doc;
+}
+
+Document coolingFan() {
+  Drawing d;
+  const ItemId supply = d.addAnalog("vsource", {-4, 12}, 0, {12});
+  const ItemId knob = d.addAnalog("potentiometer", {10, 12}, 3, {10'000}, "Limit");
+  const ItemId r1 = d.addAnalog("resistor", {22, 3}, 1, {10'000}), heat = d.addAnalog("ntc", {22, 19}, 1, {}, "Heat");
+  const ItemId compare = d.addAnalog("comparator", {34, 11}), up = d.addAnalog("resistor", {42, 3}, 1, {10'000});
+  const ItemId t = d.addAnalog("nmos", {50, 11}, 0, {2, 1, 5}), fan = d.addAnalog("fan", {51, 2}, 1), diode = d.addAnalog("diode", {59, 2}, 3);
+  d.wire(supply, 0, knob, 1);
+  d.wire(supply, 0, r1, 0);
+  d.wire(r1, 0, compare, 3);
+  d.wire(r1, 0, up, 0);
+  d.wire(up, 0, fan, 0);
+  d.wire(fan, 0, diode, 1);
+  d.wire(r1, 1, heat, 0);
+  d.wire(compare, 1, heat, 0);
+  d.wire(knob, 2, compare, 0);
+  d.wire(compare, 2, t, 0);
+  d.wire(up, 1, t, 0);
+  d.wire(fan, 1, t, 1);
+  d.wire(diode, 0, t, 1);
+  d.toGround(supply, 1, {-4, 20});
+  d.toGround(knob, 0, {10, 20});
+  d.toGround(heat, 1, {22, 26});
+  d.toGround(compare, 4, {34, 19});
+  d.toGround(t, 2, {51, 19});
+  return d.doc;
+}
+
+Document alarm() {
+  Drawing d;
+  const ItemId supply = d.addAnalog("vsource", {0, 12}, 0, {5}), motion = d.addAnalog("motion", {12, 12}, 0, {}, "Room");
+  const ItemId door = d.addAnalog("reed", {22, 2}, 1, {}, "Door"), down = d.addAnalog("resistor", {22, 20}, 1, {10'000});
+  const ItemId closed = d.add("not", {32, 12}), any = d.add("or", {44, 14}), armed = d.add("switch", {44, 24}, "Armed"), gate = d.add("and", {58, 16});
+  const ItemId rb = d.addAnalog("resistor", {68, 16}, 0, {1000}), t = d.addAnalog("npn", {76, 16}), sound = d.addAnalog("buzzer", {77, 6}, 1);
+  d.wire(supply, 0, door, 0);
+  d.wire(supply, 0, motion, 0);
+  d.wire(door, 0, sound, 0);
+  d.wire(door, 1, down, 0);
+  d.wire(door, 1, closed, 0);
+  d.wire(closed, 1, any, 0);
+  d.wire(motion, 1, any, 1);
+  d.wire(any, 2, gate, 0);
+  d.wire(armed, 0, gate, 1);
+  d.wire(gate, 2, rb, 0);
+  d.wire(rb, 1, t, 0);
+  d.wire(sound, 1, t, 1);
+  d.toGround(supply, 1, {0, 20});
+  d.toGround(motion, 2, {12, 20});
+  d.toGround(down, 1, {22, 27});
+  d.toGround(t, 2, {77, 23});
+  return d.doc;
+}
+
+Document fuseMelts() {
+  Drawing d;
+  const ItemId battery = d.addAnalog("battery", {0, 10}, 0, {9, 0.5}), fuse = d.addAnalog("fuse", {10, 2}), current = d.addAnalog("ammeter", {21, 2});
+  const ItemId lamp = d.addAnalog("lamp", {30, 10}, 1, {9, 2}), more = d.addAnalog("pushcontact", {42, 6}, 1, {}, "More"), r = d.addAnalog("resistor", {42, 14}, 1, {10});
+  d.wire(battery, 0, fuse, 0);
+  d.wire(fuse, 1, current, 0);
+  d.wire(current, 1, lamp, 0);
+  d.wire(current, 1, more, 0);
+  d.wire(more, 1, r, 0);
+  d.wire(battery, 1, lamp, 1);
+  d.wire(lamp, 1, r, 1);
+  d.toGround(battery, 1, {0, 21});
+  return d.doc;
+}
+
+Document fiveVolts() {
+  Drawing d;
+  const ItemId source = d.addAnalog("sine", {0, 10}, 0, {12, 50, 0}), bridge = d.addAnalog("bridge", {12, 10});
+  const ItemId c = d.addAnalog("capacitor", {24, 16}, 1, {1e-3}), before = d.addAnalog("voltmeter", {34, 16}, 1, {}, "Before");
+  const ItemId chip = d.addAnalog("reg7805", {44, 10}), after = d.addAnalog("voltmeter", {54, 16}, 1, {}, "After"), load = d.addAnalog("resistor", {64, 16}, 1, {50}, "Load");
+  d.wire(source, 0, bridge, 0);
+  d.wire(source, 1, bridge, 1);
+  d.wire(bridge, 2, c, 0);
+  d.wire(c, 0, before, 0);
+  d.wire(before, 0, chip, 0);
+  d.wire(chip, 1, after, 0);
+  d.wire(after, 0, load, 0);
+  d.wire(c, 1, before, 1);
+  d.wire(before, 1, chip, 2);
+  d.wire(chip, 2, after, 1);
+  d.wire(after, 1, load, 1);
+  d.wire(bridge, 3, c, 1);
+  d.toGround(chip, 2, {44, 26});
+  return d.doc;
+}
+
+Document colorMixer() {
+  Drawing d;
+  const ItemId supply = d.addAnalog("vsource", {0, 12}, 0, {5}), light = d.addAnalog("rgbled", {44, 12});
+  const char *const names[] = {"Red", "Green", "Blue"};
+  for (int i = 0; i < 3; ++i) {
+    const ItemId knob = d.addAnalog("potentiometer", {14, 2 + 10 * i}, 2, {2000}, names[i]), r = d.addAnalog("resistor", {28, 2 + 10 * i}, 0, {i == 0 ? 150.0 : 100.0});
+    d.wire(supply, 0, knob, 1);
+    d.wire(knob, 2, r, 0);
+    d.wire(r, 1, light, static_cast<std::uint32_t>(i));
+  }
+  d.toGround(light, 3, {50, 18});
+  d.toGround(supply, 1, {0, 20});
+  return d.doc;
+}
+
+Document motorSwitch() {
+  Drawing d;
+  const ItemId battery = d.addAnalog("battery", {0, 10}, 0, {6, 0}), button = d.addAnalog("pushcontact", {10, 14}, 0, {}, "Go");
+  const ItemId down = d.addAnalog("resistor", {17, 20}, 1, {10'000}), t = d.addAnalog("nmos", {26, 14}, 0, {2, 1, 5});
+  const ItemId motor = d.addAnalog("motor", {27, 4}, 1, {}, "Wheel"), diode = d.addAnalog("diode", {37, 4}, 3);
+  d.wire(battery, 0, motor, 0);
+  d.wire(battery, 0, button, 0);
+  d.wire(motor, 0, diode, 1);
+  d.wire(button, 1, t, 0);
+  d.wire(down, 0, t, 0);
+  d.wire(motor, 1, t, 1);
+  d.wire(diode, 0, t, 1);
+  d.toGround(battery, 1, {0, 27});
+  d.toGround(down, 1, {17, 27});
+  d.toGround(t, 2, {27, 27});
+  return d.doc;
+}
+
 const std::vector<Example> &examples() {
   static const char *const gates = QT_TRANSLATE_NOOP("Examples", "Gates");
   static const char *const memory = QT_TRANSLATE_NOOP("Examples", "Memory");
   static const char *const blocks = QT_TRANSLATE_NOOP("Examples", "Building blocks");
   static const char *const analog = QT_TRANSLATE_NOOP("Examples", "Analog");
   static const char *const mixed = QT_TRANSLATE_NOOP("Examples", "Digital with analog");
+  static const char *const sensors = QT_TRANSLATE_NOOP("Examples", "Sensors and outputs");
   static const char *const series74 = QT_TRANSLATE_NOOP("Examples", "74 series");
   static const char *const series4000 = QT_TRANSLATE_NOOP("Examples", "4000 series");
   static const std::vector<Example> all = {
@@ -807,6 +969,20 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Click along the potentiometer. Above 3 V the gate reads 1, below 2 V it reads 0, and in between it keeps what it had."), voltageToLevel},
       {mixed, QT_TRANSLATE_NOOP("Examples", "Oscillator with one gate"),
        QT_TRANSLATE_NOOP("Examples", "The gate charges C through R until it reads 1, then empties it until it reads 0. Double-click C and try 47u."), gateOscillator},
+      {sensors, QT_TRANSLATE_NOOP("Examples", "Night light"),
+       QT_TRANSLATE_NOOP("Examples", "Click the slider of the light sensor. Below 10 lx the comparator lets the transistor pull the relay, and the lamp of the other circuit goes on."), nightLight},
+      {sensors, QT_TRANSLATE_NOOP("Examples", "Fan that starts when it is warm"),
+       QT_TRANSLATE_NOOP("Examples", "Click the slider of the thermistor. The potentiometer sets the temperature at which the fan starts."), coolingFan},
+      {sensors, QT_TRANSLATE_NOOP("Examples", "Alarm"),
+       QT_TRANSLATE_NOOP("Examples", "Click Armed. Now a person in the room, or a door that opens and takes its magnet away, starts the buzzer."), alarm},
+      {sensors, QT_TRANSLATE_NOOP("Examples", "Fuse"),
+       QT_TRANSLATE_NOOP("Examples", "The lamp needs 0.2 A. Hold More: the fuse gets more than twice its current and melts. Reset puts in a new one."), fuseMelts},
+      {sensors, QT_TRANSLATE_NOOP("Examples", "5 V from an alternating voltage"),
+       QT_TRANSLATE_NOOP("Examples", "Rectifier, capacitor and regulator. Before goes up and down, After stays at 5 V. Double-click the capacitor and try 220u."), fiveVolts},
+      {sensors, QT_TRANSLATE_NOOP("Examples", "Color mixer"),
+       QT_TRANSLATE_NOOP("Examples", "Click along the three potentiometers and mix the light of the RGB LED. The further to the left, the brighter."), colorMixer},
+      {sensors, QT_TRANSLATE_NOOP("Examples", "Motor with a transistor"),
+       QT_TRANSLATE_NOOP("Examples", "Hold Go. The slider of the motor is its load: the more, the slower it turns. The diode takes the current when the transistor blocks."), motorSwitch},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),

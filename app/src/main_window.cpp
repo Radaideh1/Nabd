@@ -223,7 +223,9 @@ void MainWindow::openExample(const Example &example) {
   const auto text = [](const char *source) { return QCoreApplication::translate("Examples", source); };
   showDocument(example.build());
   // Curves are what such a circuit is about; others need the room.
-  if (const bool wanted = simulation_.changesWithTime(); wanted != curvesDock_->isVisible()) {
+  const auto &components = editor_.document().components;
+  const bool meters = std::any_of(components.begin(), components.end(), [](const auto &item) { return item.second.type == "voltmeter" || item.second.type == "ammeter"; });
+  if (const bool wanted = meters && simulation_.changesWithTime(); wanted != curvesDock_->isVisible()) {
     curvesDock_->setVisible(wanted);
     if (wanted) curvesDock_->raise();
     QTimer::singleShot(0, this, [this] { view_->fitCircuit(); }); // when the area has its new size
