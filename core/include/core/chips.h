@@ -7,17 +7,17 @@
 
 namespace core {
 
-// Integrated circuits of the 74 series in their DIP package: 7400, 7402, 7404,
-// 7408, 7432, 7474, 7476, 7486, 7447, 74138, 74153, 74161, 74164 and 74193.
-// Pins and function follow the data sheets of Texas Instruments.
+// Integrated circuits in their DIP package: the 74 series and the CMOS chips of
+// the 4000 series. Pins and function follow the data sheets of Texas
+// Instruments; the list is at the end of chips.cpp.
 //
 // Control inputs have their usual value while they are not connected, so that
-// nothing is cleared, loaded or disabled. The chips also work without VCC and
-// GND, but with the wrong value there all outputs are X.
+// nothing is cleared, loaded or disabled. The chips also work without supply,
+// but with the wrong value at VCC (VDD) or GND (VSS) all outputs are X.
 void registerChips(Registry &registry);
 
 struct ChipPin {
-  const char *name;
+  const char *name;    // "NC" for a pin that does nothing
   bool activeLow;      // drawn with a line above the name
   bool output;
   std::uint32_t index; // number of the pin in the engine
