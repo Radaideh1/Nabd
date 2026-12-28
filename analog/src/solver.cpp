@@ -277,6 +277,7 @@ struct Simulator::State {
   double tryStep(double length, std::size_t system);
   void takeStores(const Area &area, double length);
   std::optional<std::int64_t> nextEdge();
+  bool leaves(const Limit &limit); // in the step just tried
   void publish();
 };
 
@@ -710,6 +711,14 @@ double Simulator::State::tryStep(double length, std::size_t system) {
   return worst;
 }
 
+bool Simulator::State::leaves(const Limit &limit) {
+  const Node node = wires->find(limit.net + 1);
+  const auto outside = [&limit](double volts) { return volts < limit.lowest || volts > limit.highest; };
+  if (!voltage[node] || outside(*voltage[node])) return false;
+  const auto area = std::find_if(areas.begin(), areas.end(), [node](const Area &a) { return a.solved && a.changes && std::find(a.nodes.begin(), a.nodes.end(), node) != a.nodes.end(); });
+  return area != areas.end() && outside(area->x[column[node]]);
+}
+
 void Simulator::State::publish() {
   const auto known = [this](Node n) { return voltage[wires->find(n)]; };
   for (const Area &area : areas) {
@@ -801,7 +810,10 @@ double Simulator::time() const { return state_->time(); }
 bool Simulator::changesWithTime() const { return state_->changes; }
 const Solution &Simulator::solution() const { return state_->solution; }
 
-bool Simulator::step(double until) {
+bool Simulator::step(double until, std::span<const Limit> limits) { return step(until, false, limits); }
+bool Simulator::stepExactly(double until) { return step(until, true, {}); }
+
+bool Simulator::step(double until, bool exactly, std::span<const Limit> limits) {
   State &s = *state_;
   if (!s.changes) {
     if (!(until > s.time())) return false;
@@ -823,11 +835,19 @@ bool Simulator::step(double until) {
   for (;;) {
     const std::int64_t units = std::int64_t{1} << s.level;
     const double length = static_cast<double>(units) * s.shortest;
-    if (s.time() + length > until + s.shortest / 2) return false; // but for rounding
+    if (s.time() + length > until + s.shortest / 2) { // but for rounding
+      if (!exactly || s.level == 0) return false;
+      --s.level;
+      continue;
+    }
     const double error = s.tryStep(length, kFirstLevel + static_cast<std::size_t>(s.level));
     if (error > 1 && s.level > 0) {
       // The error grows with the square of the length.
       s.level = std::max(0, s.level - (error > 16 ? 3 : error > 4 ? 2 : 1));
+      continue;
+    }
+    if (s.level > 0 && std::any_of(limits.begin(), limits.end(), [&s](const Limit &limit) { return s.leaves(limit); })) {
+      --s.level;
       continue;
     }
     for (const Area &area : s.areas)

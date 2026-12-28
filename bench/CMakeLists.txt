@@ -9,3 +9,8 @@ add_executable(analog_bench analog_bench.cpp)
 target_link_libraries(analog_bench PRIVATE analog)
 enable_warnings(analog_bench)
 add_test(NAME analog_bench COMMAND analog_bench)
+
+add_executable(mixed_bench mixed_bench.cpp)
+target_link_libraries(mixed_bench PRIVATE io)
+enable_warnings(mixed_bench)
+add_test(NAME mixed_bench COMMAND mixed_bench)

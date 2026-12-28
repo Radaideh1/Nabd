@@ -119,6 +119,19 @@ template <std::size_t Limit> double pinLoad(const Part &p, const PartResult &r) 
   return most / p.values[Limit];
 }
 
+// 50 ohms are between those of the 74HC series and of the pins of small
+// microcontrollers. 40 mA are the most that such a pin stands.
+template <int Ohms> void buildLogic(const Part &p, Builder &b) {
+  if (p.setting == kReleased) return;
+  const std::uint32_t ground = b.innerNode(), level = b.innerNode();
+  b.ground(ground);
+  b.voltage(level, ground, kLogicVolts * p.setting);
+  b.resistor(0, level, Ohms);
+}
+double logicLoad(const Part &, const PartResult &r) { return r.currents.empty() ? 0 : std::abs(r.currents[0]) / 0.04; }
+constexpr PartType kLogicOutput{"", 1, {}, buildLogic<50>, Setting::None, nullptr, "", logicLoad};
+constexpr PartType kLogicPull{"", 1, {}, buildLogic<10'000>};
+
 constexpr PartType kTypes[] = {
     {"ground", 1, {}, buildGround},
     {"resistor", 2, kResistance, buildResistor},
@@ -160,6 +173,9 @@ std::optional<double> PartResult::power() const {
   }
   return sum;
 }
+
+const PartType &logicOutput() { return kLogicOutput; }
+const PartType &logicPull() { return kLogicPull; }
 
 std::span<const PartType> partTypes() { return kTypes; }
 

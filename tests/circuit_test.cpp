@@ -132,14 +132,16 @@ TEST_CASE("analog parts are kept apart from the digital circuit") {
   CHECK(c.analogPartOf(first + 1) == 1u);
   CHECK_FALSE(c.analogPartOf(first + 3));
   CHECK_FALSE(c.partOf(first));
-  CHECK(c.mixedItems().empty());
+  CHECK(c.sharedNets().empty());
   io::buildNetlist(c, registry());
   CHECK(io::hasJoinedOutputs(c, registry()) == io::hasJoinedOutputs(before, registry()));
 
   // A wire to a digital part.
   const io::ItemId digital = doc.components.begin()->first;
   doc.wires[first + 4] = {WireEnd::ofPin(first + 1, 1), WireEnd::ofPin(digital, 0), {}};
-  CHECK(io::findCircuit(doc, registry()).mixedItems() == std::vector<io::ItemId>{first + 1});
+  const io::Circuit both = io::findCircuit(doc, registry());
+  REQUIRE(both.sharedNets().size() == 1);
+  CHECK(both.sharedNets()[0] == both.analogParts[1].nets[1]);
 
   // The two sorts of types never share a name.
   for (const analog::PartType &type : analog::partTypes()) CHECK_FALSE(registry().find(type.id));

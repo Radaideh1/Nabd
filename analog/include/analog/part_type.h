@@ -112,6 +112,12 @@ struct PartType {
 };
 
 std::span<const PartType> partTypes();
+// Not in partTypes(), because nobody draws them: a digital output and a digital
+// pull resistor, seen from the analog side. The setting is 0 or 1 for the level,
+// and kReleased while the output does not drive.
+inline constexpr double kLogicVolts = 5, kReleased = 2;
+const PartType &logicOutput();
+const PartType &logicPull();
 const PartType *findPartType(std::string_view id); // null if unknown
 
 } // namespace analog

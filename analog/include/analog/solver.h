@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <span>
 
 namespace analog {
 
@@ -25,6 +26,12 @@ struct Solution {
   std::vector<std::optional<double>> voltages; // for each net; empty if not determined
   std::vector<PartResult> parts;
   std::vector<Fault> faults;
+};
+
+// A net and the voltages between which nothing special happens on it.
+struct Limit {
+  std::uint32_t net;
+  double lowest, highest;
 };
 
 // Follows a circuit through time, by modified nodal analysis. It starts at
@@ -56,11 +63,17 @@ public:
   // Does one step, unless it would go beyond `until`; returns false then. The
   // steps do not depend on `until`. Where a voltage jumps, there are two steps
   // at one time: the values before and after.
-  bool step(double until);
+  // A step on which a net leaves its limits is made as short as possible, so
+  // that it ends right after that moment.
+  bool step(double until, std::span<const Limit> limits = {});
+  // The same, but ends exactly at `until`, with shorter steps if necessary:
+  // for the moment at which setCircuit() changes something.
+  bool stepExactly(double until);
   const Solution &solution() const; // at time()
 
 private:
   struct State;
+  bool step(double until, bool exactly, std::span<const Limit> limits);
   std::unique_ptr<State> state_;
 };
 

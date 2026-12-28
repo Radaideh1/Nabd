@@ -30,8 +30,8 @@ struct Circuit {
   std::vector<analog::Part> analogParts;
   std::vector<ItemId> analogItems; // the same order
 
-  // Nets from digitalNets on belong to analog parts only. An analog part on a
-  // net below that touches a digital circuit, which cannot be simulated yet.
+  // Nets from digitalNets on belong to analog parts only. On a net below that
+  // with an analog part both engines meet, see bridge.h.
   std::uint32_t digitalNets = 0;
   std::uint32_t netCount = 0;
   std::map<ItemId, std::uint32_t> wireNets;
@@ -40,8 +40,8 @@ struct Circuit {
   // Number of the digital part, which is also its core::ComponentId.
   std::optional<std::uint32_t> partOf(ItemId item) const;
   std::optional<std::size_t> analogPartOf(ItemId item) const;
-  // Analog parts that are wired to digital ones.
-  std::vector<ItemId> mixedItems() const;
+  // Nets with analog and digital parts, in rising order.
+  std::vector<std::uint32_t> sharedNets() const;
 };
 
 // Throws std::invalid_argument for an unknown type.

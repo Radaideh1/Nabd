@@ -9,7 +9,7 @@
 namespace core {
 
 Simulator::Simulator(Netlist netlist)
-    : netlist_(std::move(netlist)), nets_(netlist_.netCount_), netChangedAt_(netlist_.netCount_),
+    : netlist_(std::move(netlist)), nets_(netlist_.netCount_), netChangedAt_(netlist_.netCount_), held_(netlist_.netCount_),
       outputs_(netlist_.outputNets_.size()), pending_(netlist_.outputNets_.size()),
       state_(netlist_.stateWords_),
       queue_(netlist_.outputNets_.size() + netlist_.components_.size()),
@@ -33,8 +33,10 @@ void Simulator::reset() {
   std::fill(state_.begin(), state_.end(), 0);
   std::fill(netChangedAt_.begin(), netChangedAt_.end(), 0);
   std::fill(outputs_.begin(), outputs_.end(), Logic::X);
-  std::fill(nets_.begin(), nets_.end(), Logic::Z);
-  for (const std::uint32_t net : netlist_.outputNets_) nets_[net] = Logic::X;
+  for (std::uint32_t net = 0; net < nets_.size(); ++net)
+    if (!held_[net]) nets_[net] = Logic::Z;
+  for (const std::uint32_t net : netlist_.outputNets_)
+    if (!held_[net]) nets_[net] = Logic::X;
   // Evaluated once, at time 0, when the simulation is next run.
   for (std::uint32_t c = 0; c < netlist_.components_.size(); ++c) markComponent(c);
 }
@@ -48,6 +50,28 @@ void Simulator::setNumber(ComponentId component, std::uint32_t value) {
   if (external_[c] == value) return;
   external_[c] = value;
   markComponent(c);
+}
+
+void Simulator::hold(NetId id, Logic value) {
+  const auto net = static_cast<std::uint32_t>(id);
+  if (held_.at(net) && nets_[net] == value) return;
+  held_[net] = 1;
+  if (nets_[net] == value) return;
+  nets_[net] = value;
+  netChangedAt_[net] = totalEvents_;
+  if (watched_[net]) changes_.push_back({now_, id, value});
+  for (std::uint32_t i = netlist_.readerStart_[net]; i < netlist_.readerStart_[net + 1]; ++i) markComponent(netlist_.readers_[i]);
+}
+
+Logic Simulator::driven(ComponentId component, std::uint32_t output) const {
+  const Netlist::Component &c = netlist_.components_.at(static_cast<std::uint32_t>(component));
+  if (output >= c.outputs) throw std::out_of_range("driven: no such output");
+  return outputs_[c.firstOutput + output];
+}
+
+std::optional<Tick> Simulator::nextEvent() const noexcept {
+  if (!markedComponents_.empty()) return now_;
+  return queue_.empty() ? std::nullopt : std::optional(queue_.nextTime());
 }
 
 void Simulator::watch(const std::vector<NetId> &nets) {
@@ -144,6 +168,7 @@ std::uint64_t Simulator::step() noexcept {
 
   for (const std::uint32_t net : markedNets_) {
     netMarked_[net] = 0;
+    if (held_[net]) continue;
     Logic value = Logic::Z;
     for (std::uint32_t i = netlist_.driverStart_[net]; i < netlist_.driverStart_[net + 1]; ++i)
       value = resolve(value, outputs_[netlist_.drivers_[i]]);

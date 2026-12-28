@@ -45,12 +45,12 @@ std::optional<std::size_t> Circuit::analogPartOf(ItemId item) const {
   return static_cast<std::size_t>(it - analogItems.begin());
 }
 
-std::vector<ItemId> Circuit::mixedItems() const {
-  std::vector<ItemId> items;
-  for (std::size_t i = 0; i < analogParts.size(); ++i)
-    if (std::any_of(analogParts[i].nets.begin(), analogParts[i].nets.end(), [this](std::uint32_t net) { return net < digitalNets; }))
-      items.push_back(analogItems[i]);
-  return items;
+std::vector<std::uint32_t> Circuit::sharedNets() const {
+  std::set<std::uint32_t> nets;
+  for (const analog::Part &part : analogParts)
+    for (const std::uint32_t net : part.nets)
+      if (net < digitalNets) nets.insert(net);
+  return {nets.begin(), nets.end()};
 }
 
 std::uint32_t pinCount(const Component &component, const core::Registry &registry) {

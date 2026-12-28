@@ -4,6 +4,7 @@
 #include "core/event_queue.h"
 #include "core/netlist.h"
 
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -52,6 +53,14 @@ public:
   // The same for a component that takes a number, such as a key pad.
   void setNumber(ComponentId component, std::uint32_t number);
 
+  // From now on the net has this value and not that of its outputs. For a net
+  // that is part of a circuit outside of this engine. A reset keeps the value.
+  void hold(NetId net, Logic value);
+  // What an output drives, also on a net that is held.
+  Logic driven(ComponentId component, std::uint32_t output) const;
+  // When there is something to do next: now() after an input was changed.
+  std::optional<Tick> nextEvent() const noexcept;
+
   // Processes everything up to and including `time` (at most kMaxTime).
   RunResult runUntil(Tick time, std::uint64_t eventBudget);
 
@@ -91,6 +100,7 @@ private:
 
   std::vector<Logic> nets_;
   std::vector<std::uint64_t> netChangedAt_; // totalEvents_ at the last change
+  std::vector<std::uint8_t> held_;          // flag for each net
   std::vector<Logic> outputs_;              // value each output drives now
   std::vector<Logic> pending_;              // valid while the slot is queued
   std::vector<std::uint32_t> external_;
