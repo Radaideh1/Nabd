@@ -48,7 +48,7 @@ TEST_CASE("mistakes in a program are explained with their line", "[mcu]") {
   CHECK(errorOf("void setup() { }\n}\nvoid loop() { }") == "2: There is one } too many, or a { is missing before.");
   CHECK(errorOf("digitalWrite(2, HIGH);\nvoid setup() { }\nvoid loop() { }").starts_with("1: digitalWrite cannot stand here."));
   CHECK(errorOf("#include <WiFi.h>\nvoid setup() { }\nvoid loop() { }").starts_with("1: "));
-  CHECK(inSetup("Wire.begin();") == "2: Wire is not available in the simulator yet.");
+  CHECK(inSetup("Wire.begin();") == "2: Wire needs its library. Write at the top: #include <Wire.h>");
   CHECK(inSetup("Serial.prinln(5);") == "2: Serial has no function prinln in the simulator.");
   CHECK(inSetup("Serial.print(\"open);").starts_with("2: "));
   CHECK(inSetup("int x = 09;").starts_with("2: "));
@@ -70,13 +70,14 @@ TEST_CASE("no text makes the translation hang or crash", "[mcu]") {
   const std::string sources[] = {
       "#define N 5\nstruct P { int x; String s; };\nP all[N] = {{1, \"a\"}};\nint sum(int *a, int n = 3) { int s = 0; for (int i = 0; i < n; i++) s += a[i]; return s; }\nvoid setup() { Serial.begin(9600); int v[] = {1, 2, 3}; Serial.println(sum(v) ? \"yes\" : \"no\"); }\nvoid loop() { static byte b = 0; switch (b++) { case 1: delay(1); break; default: tone(4, 440, 5); } all[1].s += String(b); }",
       "enum class M { A, B = 4 };\nM m = M::B;\nfloat f(float x) { return x * x - 1.5e-3f; }\nvoid setup() { do { m = M::A; } while (m == M::B); char t[8]; sprintf(t, \"%d\", 5); Serial.printf(\"%s %f\", t, f(2)); }\nvoid loop() { analogWrite(5, analogRead(34) / 16); if (digitalRead(4) == LOW && millis() > 5) ESP.restart(); }",
+      "class A { public: enum E { X, Y }; A(int n = 2) : n_(n) { made++; } void add(int k) { n_ += k; } void add(float k) { n_ -= k; } int get() const { return this->n_; } static int made; private: int n_ = 1; String s_ = \"a\"; };\nint A::made = 0;\ntypedef struct { A a; A b[2]; } Two;\nTwo two;\nA list[2] = {1, A(3)};\nvoid setup() { A a(4), *p = &a; p->add(1); a.add(1.5f); A::E e = A::Y; Serial.print(a.get() + two.b[1].get() + e); }\nvoid loop() { static A s = list[1]; s.add(2); delay(3); }",
   };
-  const std::string pieces[] = {"(", ")", "{", "}", "[", "]", ";", ",", "*", "&", "=", "==", "+", "-", "?", ":", "::", ".", "->", "\"", "'", "int ", "String ", "struct ", "0", "1e", "#define X X\n", "#if ", "\n", "x", "return ", "case ", "/*", "//", "\\", "<", ">>=", "%", "auto ", "const ", "sizeof"};
+  const std::string pieces[] = {"(", ")", "{", "}", "[", "]", ";", ",", "*", "&", "=", "==", "+", "-", "?", ":", "::", ".", "->", "\"", "'", "int ", "String ", "struct ", "0", "1e", "#define X X\n", "#if ", "\n", "x", "return ", "case ", "/*", "//", "\\", "<", ">>=", "%", "auto ", "const ", "sizeof", "class ", "this", "~", "public: ", "static ", "A", "typedef ", "void "};
   for (const std::string &source : sources) CHECK(errorOf(source) == "");
   std::mt19937 random(11);
   int good = 0;
-  for (int n = 0; n < 6000; ++n) {
-    std::string text = sources[n % 2];
+  for (int n = 0; n < 9000; ++n) {
+    std::string text = sources[n % 3];
     for (unsigned k = random() % 3 + 1; k > 0; --k) {
       const std::size_t at = random() % text.size();
       switch (random() % 8) {

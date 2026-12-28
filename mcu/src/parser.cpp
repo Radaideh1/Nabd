@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "parser.h"
+#include "arduino.h"
 
 #include <algorithm>
 #include <map>
@@ -22,9 +23,9 @@ const std::map<std::string, std::string, std::less<>> kSimpleTypes{
     {"word", "unsigned short"}, {"int8_t", "signed char"}, {"uint8_t", "unsigned char"}, {"int16_t", "short"}, {"uint16_t", "unsigned short"}, {"int32_t", "int"},
     {"uint32_t", "unsigned int"}, {"int64_t", "long long"}, {"uint64_t", "unsigned long long"}, {"size_t", "unsigned int"}, {"auto", "auto"}, {"gpio_num_t", "int"}};
 const std::set<std::string, std::less<>> kTypeWords{"int", "char", "short", "long", "unsigned", "signed"};
-const std::set<std::string, std::less<>> kIgnored{"IRAM_ATTR", "ICACHE_RAM_ATTR", "ARDUINO_ISR_ATTR", "RTC_DATA_ATTR", "PROGMEM", "inline", "register", "extern", "volatile", "DRAM_ATTR"};
+const std::set<std::string, std::less<>> kIgnored{"IRAM_ATTR", "ICACHE_RAM_ATTR", "ARDUINO_ISR_ATTR", "RTC_DATA_ATTR", "PROGMEM", "inline", "register", "extern", "volatile", "DRAM_ATTR", "explicit", "virtual"};
 const std::set<std::string, std::less<>> kKeywords{"if", "else", "while", "do", "for", "switch", "case", "default", "break", "continue", "return", "goto", "struct", "class", "enum", "union", "typedef", "using",
-                                                  "namespace", "template", "new", "delete", "operator", "const", "constexpr", "static", "sizeof", "true", "false", "this", "public", "private", "try", "catch", "throw", "virtual", "asm"};
+                                                  "namespace", "template", "new", "delete", "operator", "const", "constexpr", "static", "sizeof", "true", "false", "this", "public", "private", "try", "catch", "throw", "protected", "friend", "asm"};
 
 class Parser {
 public:
@@ -96,7 +97,8 @@ private:
     if (now(ahead).kind != TKind::Name) return false;
     const std::string &name = now(ahead).text;
     if (name == "struct" || name == "enum") return true;
-    return (kSimpleTypes.contains(name) || kTypeWords.contains(name) || types_.contains(name)) && !now(ahead + 1).is("::");
+    if (now(ahead + 1).is("::")) return types_.contains(name + "::" + now(ahead + 2).text);
+    return (kSimpleTypes.contains(name) || kTypeWords.contains(name) || types_.contains(name));
   }
 
   // Without * and &, which belong to each variable.
@@ -124,8 +126,15 @@ private:
         const auto it = kSimpleTypes.find(name);
         word = it != kSimpleTypes.end() ? it->second : name;
         ++at_;
+        while (now().is("::") && types_.contains(word + "::" + now(1).text)) word += "::" + now(1).text, at_ += 2;
         while (acceptName("const")) result.isConst = true;
-        result.name = word;
+        if (const auto alias = aliases_.find(word); alias != aliases_.end()) {
+          const bool isConst = result.isConst;
+          result = alias->second;
+          result.isConst = result.isConst || isConst;
+        } else {
+          result.name = word;
+        }
         return result;
       } else {
         break;
@@ -151,17 +160,29 @@ private:
 
   void topLevel() {
     const Token &t = now();
-    if (t.isName("typedef") || t.isName("using") || t.isName("template") || t.isName("namespace") || t.isName("union")) fail(t.line, t.text + " is not supported in the simulator yet.");
+    if (t.isName("typedef") || t.isName("using")) return otherName();
+    if (t.isName("template") || t.isName("namespace") || t.isName("union")) fail(t.line, t.text + " is not supported in the simulator yet.");
     if (t.is("}")) fail(t.line, "There is one } too many, or a { is missing before.");
     if (t.isName("class")) return structure();
+    if (t.kind == TKind::Name && classes_.contains(t.text) && now(1).is("::")) {
+      if (now(2).is("~")) fail(t.line, kNoDestructor);
+      if (now(2).isName(t.text) && now(3).is("(")) {
+        const std::string owner = t.text;
+        at_ += 3;
+        return keep(function(t.line, {}, owner, owner));
+      }
+    }
     if (t.isName("struct") && (now(1).is("{") || now(2).is("{") || now(2).is(":"))) return structure();
     if (t.isName("enum")) {
       std::size_t ahead = 1;
       while (now(ahead).kind == TKind::Name || now(ahead).is(":")) ++ahead;
-      if (now(ahead).is("{")) return enumeration();
+      if (now(ahead).is("{")) {
+        const TypeName base = enumeration("");
+        return void(accept(";") || (variablesOf(base, "enum"), true));
+      }
     }
     if (!startsType()) {
-      if (t.kind == TKind::Name && !kKeywords.contains(t.text) && now(1).kind == TKind::Name) fail(t.line, "The type " + t.text + " is unknown.");
+      if (t.kind == TKind::Name && !kKeywords.contains(t.text) && now(1).kind == TKind::Name) unknownType(t);
       if (t.kind == TKind::Name) fail(t.line, t.text + " cannot stand here. Instructions belong inside of a function such as setup() or loop().");
       fail(t.line, shown(t) + " cannot stand here, outside of a function.");
     }
@@ -171,15 +192,81 @@ private:
     TypeName first = base;
     pointers(first);
     const int line = now().line;
-    const std::string name = newName("a variable or function");
+    std::string owner;
+    if (now().kind == TKind::Name && classes_.contains(now().text) && now(1).is("::")) owner = now().text, at_ += 2;
+    if (now().isName("operator")) fail(line, "operator is not supported in the simulator yet.");
+    std::string name = newName("a variable or function");
     // int x(5); is a variable, int f(int a) and int f() are functions.
-    if (now().is("(") && (now(1).is(")") || startsType(1))) return function(line, std::move(first), name);
+    if (now().is("(") && (now(1).is(")") || (startsType(1) && !now(2).is("(")))) return keep(function(line, std::move(first), name, owner));
+    if (!owner.empty()) name = owner + "::" + name;
     variables(tree_.variables, base, std::move(first), name, line, isStatic);
     expect(";", "this variable");
   }
 
-  void function(int line, TypeName result, const std::string &name) {
+  void keep(Function f) {
+    add(Tree::Item::Kind::Function, tree_.functions.size());
+    tree_.functions.push_back(std::move(f));
+  }
+
+  [[noreturn]] void unknownType(const Token &t) const {
+    const std::string_view header = headerOf(t.text);
+    fail(t.line, "The type " + t.text + " is unknown." + (header.empty() ? "" : " It needs its library. Write at the top: #include <" + std::string(header) + ">"));
+  }
+
+  // typedef struct { ... } Name;   typedef int Name;   using Name = int;
+  void otherName() {
+    const int line = now().line;
+    if (acceptName("using")) {
+      const std::string name = newName("a type");
+      expect("=", "using");
+      if (!startsType()) unknownType(now());
+      TypeName type_ = type();
+      pointers(type_);
+      types_.insert(name);
+      aliases_[name] = type_;
+      return expect(";", "using");
+    }
+    ++at_;
+    const bool isStruct = now().isName("struct");
+    if ((isStruct || now().isName("enum")) && (now(1).is("{") || now(2).is("{"))) {
+      // The name at the end is the one that everybody uses.
+      std::size_t end = at_;
+      int open = 0;
+      for (; t_[end].kind != TKind::End; ++end) {
+        if (t_[end].is("{")) ++open;
+        if (t_[end].is("}") && --open == 0) break;
+      }
+      const Token after = t_[std::min(end + 1, t_.size() - 1)];
+      if (after.kind != TKind::Name) fail(after.line, "The name of this type is missing after its }.");
+      if (isStruct) {
+        structure(after.text);
+      } else {
+        TypeName base = enumeration("");
+        types_.insert(after.text);
+        aliases_[after.text] = base;
+      }
+      ++at_; // the name
+      return expect(";", "this typedef");
+    }
+    if (!startsType()) unknownType(now());
+    TypeName base = type();
+    pointers(base);
+    const std::string name = newName("a type");
+    if (accept("[")) {
+      if (now().kind != TKind::Whole || now().whole < 1 || now().whole > 65536) fail(line, "This typedef needs a number in its [ ].");
+      base.array = static_cast<std::uint32_t>(now().whole);
+      ++at_;
+      expect("]", "this typedef");
+    }
+    types_.insert(name);
+    aliases_[name] = base;
+    expect(";", "this typedef");
+  }
+
+  // After the name. The same for functions of a class; a constructor has the name of its class.
+  Function function(int line, TypeName result, const std::string &name, const std::string &owner) {
     Function f{line, std::move(result), name, {}, nullptr};
+    f.owner = owner;
     expect("(", "this function");
     if (now().isName("void") && now(1).is(")")) ++at_;
     while (!now().is(")")) {
@@ -202,12 +289,28 @@ private:
     }
     expect(")", "this function");
     skipIgnored();
+    if (!owner.empty())
+      while (acceptName("const") || acceptName("override") || acceptName("noexcept")) {}
+    if (f.isConstructor() && accept(":")) {
+      do {
+        Function::Start start{now().line, newName("a field"), {}};
+        if (now().kind != TKind::Sign || (now().text != "(" && now().text != "{")) fail(now().line, "The field " + start.field + " needs its value in ( ).");
+        const std::string_view end = now().is("(") ? ")" : "}";
+        ++at_;
+        while (!now().is(end)) {
+          start.values.push_back(assignment());
+          if (!accept(",")) break;
+        }
+        expect(end, "the value of " + start.field);
+        f.starts.push_back(std::move(start));
+      } while (accept(","));
+      if (!now().is("{")) fail(lineBefore(), "A { is missing after the values of the fields.");
+    }
     if (!accept(";")) {
       if (!now().is("{")) fail(lineBefore(), "A { is missing after the head of the function " + name + ".");
       f.body = block("the function " + name);
     }
-    add(Tree::Item::Kind::Function, tree_.functions.size());
-    tree_.functions.push_back(std::move(f));
+    return f;
   }
 
   void sizes(Variable &v) {
@@ -228,7 +331,8 @@ private:
         v.start = make(EKind::Cast, line);
         v.start->type = v.type;
         arguments(*v.start);
-        if (v.type.name != "String" && v.start->parts.size() == 1 && v.sizes.empty()) v.start = std::move(v.start->parts[0]);
+        const bool isObject = v.type.name == "String" || (classes_.contains(v.type.name) && v.type.pointers == 0);
+        if (!isObject && v.start->parts.size() == 1 && v.sizes.empty()) v.start = std::move(v.start->parts[0]);
       }
       if (&list == &tree_.variables) add(Tree::Item::Kind::Variable, list.size());
       list.push_back(std::move(v));
@@ -240,55 +344,93 @@ private:
     }
   }
 
-  void structure() {
+  // `chosen`: the name that a typedef gives it at its end, which is still to come.
+  void structure(const std::string &chosen = {}) {
+    const Deeper deeper(*this);
     const int line = now().line;
+    bool isPrivate = now().isName("class");
     ++at_;
-    Structure s{line, now().is("{") ? "" : newName("a struct"), {}};
+    std::string tag = now().is("{") ? "" : newName("a struct");
+    if (!chosen.empty()) tag = chosen;
+    Structure s{line, std::move(tag), {}};
     if (s.name.empty()) fail(line, "A struct needs a name.");
-    if (now().is(":")) fail(line, "A struct that is made from another one is not supported in the simulator yet.");
+    if (now().is(":")) fail(line, "A class that is made from another one is not supported in the simulator yet.");
     if (types_.contains(s.name)) fail(line, s.name + " is defined twice.");
     types_.insert(s.name);
+    classes_.insert(s.name);
     expect("{", "this struct");
+    std::vector<Function> functions;
+    const auto take = [&](Function f, bool isStatic) {
+      f.isInside = true;
+      f.isStatic = isStatic;
+      f.isPrivate = isPrivate;
+      functions.push_back(std::move(f));
+    };
     while (!accept("}")) {
       if (now().kind == TKind::End) expect("}", "the struct " + s.name);
-      if ((now().isName("public") || now().isName("private")) && now(1).is(":")) {
+      if ((now().isName("public") || now().isName("private") || now().isName("protected")) && now(1).is(":")) {
+        isPrivate = !now().isName("public");
         at_ += 2;
         continue;
       }
-      const std::string later = "Functions inside of a struct or class are not supported in the simulator yet.";
-      if ((now().isName(s.name) && now(1).is("(")) || now().is("~")) fail(now().line, later);
-      if (!startsType()) fail(now().line, "A type is missing before " + shown(now()) + ".");
-      const TypeName base = type();
+      if (accept(";")) continue;
+      for (const char *word : {"friend", "template", "typedef", "using", "union", "class"})
+        if (now().isName(word)) fail(now().line, std::string(word) + " inside of a class is not supported in the simulator yet.");
+      if (now().isName("struct") && now(2).is("{")) fail(now().line, "A struct inside of another one is not supported in the simulator yet. Put it before.");
+      skipIgnored();
+      if (now().is("~")) fail(now().line, kNoDestructor);
+      if (now().isName(s.name) && now(1).is("(")) {
+        const int at = now().line;
+        ++at_;
+        s.hasConstructor = true;
+        take(function(at, {}, s.name, s.name), false);
+        continue;
+      }
+      bool isStatic = false;
+      TypeName base;
+      if (now().isName("enum") && (now(1).is("{") || now(2).is("{") || now(3).is("{"))) {
+        base = enumeration(s.name);
+        if (accept(";")) continue;
+      } else {
+        if (!startsType()) {
+          if (now().kind == TKind::Name && !kKeywords.contains(now().text) && now(1).kind == TKind::Name) unknownType(now());
+          fail(now().line, "A type is missing before " + shown(now()) + ".");
+        }
+        base = type(&isStatic);
+      }
       TypeName first = base;
       pointers(first);
       const int fieldLine = now().line;
+      if (now().isName("operator")) fail(fieldLine, "operator is not supported in the simulator yet.");
       const std::string name = newName("a field");
-      if (now().is("(")) fail(fieldLine, later);
-      variables(s.fields, base, std::move(first), name, fieldLine, false);
+      if (now().is("(")) {
+        take(function(fieldLine, std::move(first), name, s.name), isStatic);
+        continue;
+      }
+      const std::size_t before = s.fields.size();
+      variables(s.fields, base, std::move(first), name, fieldLine, isStatic);
+      for (std::size_t i = before; i < s.fields.size(); ++i) s.fields[i].isPrivate = isPrivate;
       expect(";", "this field");
     }
-    const std::string name = s.name;
+    TypeName base;
+    base.name = s.name;
     add(Tree::Item::Kind::Structure, tree_.structures.size());
     tree_.structures.push_back(std::move(s));
-    if (now().is(";")) return void(++at_);
-    TypeName base;
-    base.name = name;
-    TypeName first = base;
-    pointers(first);
-    const int variableLine = now().line;
-    if (now().kind != TKind::Name) fail(lineBefore(), "A semicolon ; is missing after the } of the struct " + name + ".");
-    const std::string variable = newName("a variable");
-    variables(tree_.variables, base, std::move(first), variable, variableLine, false);
-    expect(";", "this variable");
+    for (Function &f : functions) keep(std::move(f));
+    if (chosen.empty() && !accept(";")) variablesOf(base, "struct " + base.name);
   }
 
-  void enumeration() {
-    Enumeration e{now().line, "", false, {}};
+  // Up to its }. The rest can be variables of this type.
+  TypeName enumeration(const std::string &owner) {
+    Enumeration e{now().line, "", owner, false, {}};
     ++at_;
     if (acceptName("class") || acceptName("struct")) e.isClass = true;
     if (now().kind == TKind::Name) e.name = newName("an enum");
     if (accept(":")) type();
-    if (!e.name.empty()) types_.insert(e.name);
+    if (!e.name.empty()) {
+      types_.insert(e.name);
+      if (!owner.empty()) types_.insert(owner + "::" + e.name);
+    }
     expect("{", "this enum");
     while (!now().is("}")) {
       std::string name = newName("a value");
@@ -297,16 +439,21 @@ private:
       if (!accept(",")) break;
     }
     expect("}", "this enum");
-    const std::string name = e.name;
+    TypeName base;
+    base.name = e.name.empty() ? "int" : e.name;
     add(Tree::Item::Kind::Enumeration, tree_.enumerations.size());
     tree_.enumerations.push_back(std::move(e));
-    if (accept(";")) return;
-    TypeName base;
-    base.name = name.empty() ? "int" : name;
+    return base;
+  }
+
+  // struct A { ... } a, b;
+  void variablesOf(const TypeName &base, const std::string &what) {
+    TypeName first = base;
+    pointers(first);
     const int line = now().line;
-    if (now().kind != TKind::Name) fail(lineBefore(), "A semicolon ; is missing after the } of the enum.");
-    const std::string variable = newName("a variable");
-    variables(tree_.variables, base, base, variable, line, false);
+    if (now().kind != TKind::Name) fail(lineBefore(), "A semicolon ; is missing after the } of the " + what + ".");
+    const std::string name = newName("a variable");
+    variables(tree_.variables, base, std::move(first), name, line, false);
     expect(";", "this variable");
   }
 
@@ -415,6 +562,7 @@ private:
         expect(";", "this variable");
         return s;
       }
+      if (now(1).kind == TKind::Name && !kKeywords.contains(t.text) && !headerOf(t.text).empty()) unknownType(t);
       if (now(1).kind == TKind::Name && !kKeywords.contains(t.text)) fail(line, "The type " + t.text + " is unknown, or a sign is missing between " + t.text + " and " + now(1).text + ".");
     }
     auto s = makeStatement(SKind::Value, line);
@@ -591,6 +739,18 @@ private:
   ExpressionPtr primary() {
     const Token &t = now();
     const int line = t.line;
+    if (t.isName("static_cast") || t.isName("reinterpret_cast") || t.isName("const_cast")) {
+      ++at_;
+      expect("<", "this conversion");
+      ExpressionPtr e = make(EKind::Cast, line);
+      e->type = type();
+      pointers(e->type);
+      expect(">", "this conversion");
+      expect("(", "this conversion");
+      add(*e, expression());
+      expect(")", "this conversion");
+      return e;
+    }
     switch (t.kind) {
     case TKind::Whole:
     case TKind::Real: {
@@ -618,7 +778,7 @@ private:
       if (startsType() && (now(1).is("(") || now(1).is("{") || kTypeWords.contains(t.text))) { // int(x)
         ExpressionPtr e = make(EKind::Cast, line);
         e->type = type();
-        if (types_.contains(e->type.name) && now().is("{")) {
+        if (now().is("{")) {
           add(*e, list_());
           return e;
         }
@@ -626,14 +786,16 @@ private:
         arguments(*e);
         return e;
       }
-      if (kKeywords.contains(t.text) && t.text != "true" && t.text != "false") fail(line, t.text + " cannot stand here.");
-      ++at_;
-      if (now().is("::")) {
-        ++at_;
-        if (now().kind != TKind::Name) fail(line, "A name is missing after ::");
-        return make(EKind::Name, line, t.text + "::" + t_[at_++].text);
+      if (kKeywords.contains(t.text) && t.text != "true" && t.text != "false" && t.text != "this") fail(line, t.text + " cannot stand here.");
+      {
+        std::string name = t_[at_++].text;
+        for (int count = 0; now().is("::") && count < 3; ++count) {
+          ++at_;
+          if (now().kind != TKind::Name) fail(line, "A name is missing after ::");
+          name += "::" + t_[at_++].text;
+        }
+        return make(EKind::Name, line, name);
       }
-      return make(EKind::Name, line, t.text);
     case TKind::Sign:
       if (accept("(")) {
         ExpressionPtr e = expression();
@@ -664,7 +826,11 @@ private:
   std::vector<Token> t_;
   std::size_t at_ = 0;
   int depth_ = 0;
-  std::set<std::string, std::less<>> types_; // structs and enums so far
+  static constexpr const char *kNoDestructor = "A function that ends an object, with ~, is not supported in the simulator yet.";
+
+  std::set<std::string, std::less<>> types_; // structs, enums and typedefs so far
+  std::set<std::string, std::less<>> classes_; // of those the structs and classes
+  std::map<std::string, TypeName, std::less<>> aliases_; // what a typedef stands for
   Tree tree_;
 };
 

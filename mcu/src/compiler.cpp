@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "arduino.h"
 #include "ast.h"
 #include "code.h"
 #include "lexer.h"
@@ -39,15 +40,32 @@ struct Type {
   bool isRecord() const { return kind == Kind::Record; }
   bool holdsText() const;
 };
+struct Symbol {
+  const Type *type = nullptr;
+  bool isStatic = false;    // in memory for all of the time, else in the frame
+  bool isReference = false; // the memory holds an address
+  bool isConst = false;
+  std::uint32_t address = 0;
+  std::optional<std::int64_t> constant = {};
+  // Of a class: a field lies at `address` in each object.
+  bool isField = false, isPrivate = false;
+  const Record *owner = nullptr;
+};
 struct Record {
   std::string name;
   struct Field {
     std::string name;
     const Type *type;
     std::uint32_t offset;
+    const Variable *source;
   };
   std::vector<Field> fields;
+  std::map<std::string, Symbol, std::less<>> members; // the same fields by their names
   std::uint32_t size = 0, alignment = 1;
+  bool isComplete = false;
+  bool hasConstructor = false;
+  bool mustStart = false;    // a new one is not only made of zeros
+  std::uint32_t starter = 0; // the function that starts one without a constructor
 };
 
 std::uint32_t Type::size() const {
@@ -69,21 +87,13 @@ struct Value {
     Stack,      // the value itself
     Place,      // its address is on the stack
     Local, Static, // at `address`, nothing is on the stack
+    Member,     // of the object whose function this is, `address` behind its start; nothing is on the stack
     Letter,     // of a String: the address of the String and the index are on the stack
   };
   const Type *type;
   Where where = Where::Stack;
   std::uint32_t address = 0;
   bool isConst = false;
-};
-
-struct Symbol {
-  const Type *type = nullptr;
-  bool isStatic = false;    // in memory for all of the time, else in the frame
-  bool isReference = false; // the memory holds an address
-  bool isConst = false;
-  std::uint32_t address = 0;
-  std::optional<std::int64_t> constant = {};
 };
 
 struct Signature {
@@ -93,10 +103,13 @@ struct Signature {
   const Function *function; // the one with a body, if there is one
   std::uint32_t number;
   const Function *head; // with the values for parameters that are left out
+  const Record *owner = nullptr;
+  bool isStatic = false, isPrivate = false;
+  bool hasThis() const { return owner && !isStatic; }
 };
 
 // The numbers of the letters that have to be changed from one word to the other.
-std::size_t distance(std::string_view a, std::string_view b) {
+std::size_t apart(std::string_view a, std::string_view b) {
   std::vector<std::size_t> row(b.size() + 1);
   for (std::size_t i = 0; i <= b.size(); ++i) row[i] = i;
   for (std::size_t i = 1; i <= a.size(); ++i) {
@@ -114,22 +127,35 @@ public:
     program_->memory.assign(8, 0); // the empty text, which nobody can change
     scopes_.emplace_back();
     collect();
-    if (!functions_.contains("setup") || !functions_.at("setup").function) fail(0, "The program has no function setup(). It needs: void setup() { }");
-    if (!functions_.contains("loop") || !functions_.at("loop").function) fail(0, "The program has no function loop(). It needs: void loop() { }");
+    const Signature *setup = plain("setup"), *loop = plain("loop");
+    if (!setup || !setup->function) fail(0, "The program has no function setup(). It needs: void setup() { }");
+    if (!loop || !loop->function) fail(0, "The program has no function loop(). It needs: void loop() { }");
 
     begin(0);
+    for (const auto &[owner, v] : staticFields_) {
+      owner_ = owner;
+      const Symbol s = scopes_[0].at(owner->name + "::" + v->name);
+      line_ = v->line;
+      if (v->start) fill({s.type, Value::Where::Static, s.address}, *v->start);
+      else init({s.type, Value::Where::Static, s.address}, v->line);
+    }
+    owner_ = nullptr;
     for (const Tree::Item &item : tree_.items)
       if (item.kind == Tree::Item::Kind::Variable) global(tree_.variables[item.index]);
-    emit(Op::Call, 0, Form::None, static_cast<std::int32_t>(functions_.at("setup").number));
+    emit(Op::Call, 0, Form::None, static_cast<std::int32_t>(setup->number));
     const std::size_t again = here();
-    emit(Op::Call, 0, Form::None, static_cast<std::int32_t>(functions_.at("loop").number));
+    emit(Op::Call, 0, Form::None, static_cast<std::int32_t>(loop->number));
     emit(Op::Repeat, 0);
     jumpTo(emit(Op::Jump, 0), again);
     finish();
-    for (const auto &[name, f] : functions_) {
-      if (f.function) function(f);
-      else if (used_.contains(name)) fail(f.line, "The function " + name + " is announced, but it is written nowhere.");
-    }
+    for (const auto &[name, all] : functions_)
+      for (const Signature &f : all)
+        if (f.function) function(f);
+    for (const auto &[name, r] : records_)
+      if (r.starter != 0) starter(r);
+    for (const auto &[name, all] : functions_)
+      for (const Signature &f : all)
+        if (!f.function && used_.contains(f.number)) fail(f.line, "The function " + name + " is announced, but it is written nowhere.");
     // Texts come last, in a part that cannot be changed.
     align(program_->memory, 4);
     program_->firstText = kFirstAddress + static_cast<std::uint32_t>(program_->memory.size());
@@ -191,6 +217,7 @@ private:
     else if (enums_.contains(name.name)) type = whole();
     else fail(line, name.name == "auto" ? "auto is only possible for a variable with a value." : "The type " + name.name + " is unknown here.");
     for (int i = 0; i < name.pointers; ++i) type = pointerTo(type);
+    if (name.array > 0) type = make({Type::Kind::Array, Form::None, type, name.array});
     return type;
   }
 
@@ -227,82 +254,139 @@ private:
   }
 
   void structure(const Structure &s) {
-    Record r;
+    Record &r = records_[s.name]; // a pointer to it can be one of its fields
     r.name = s.name;
+    r.hasConstructor = r.mustStart = s.hasConstructor;
+    owner_ = &r;
     for (const Variable &v : s.fields) {
-      if (v.start) fail(v.line, "Values for the fields of a struct are not supported in the simulator yet. Give them when a variable is made.");
+      line_ = v.line;
       const Type *type = sized(v, resolve(v.type, v.line));
       if (type->kind == Type::Kind::Void || v.type.isReference) fail(v.line, "The field " + v.name + " cannot have this type.");
-      if (std::any_of(r.fields.begin(), r.fields.end(), [&](const Record::Field &f) { return f.name == v.name; })) fail(v.line, "The field " + v.name + " exists twice.");
+      const Type *inside = type;
+      while (inside->kind == Type::Kind::Array) inside = inside->of;
+      if (inside->isRecord() && !inside->record->isComplete) fail(v.line, "The field " + v.name + " cannot be of the type that it belongs to. A pointer to it can.");
+      if (r.members.contains(v.name) || scopes_[0].contains(s.name + "::" + v.name)) fail(v.line, "The field " + v.name + " exists twice.");
+      Symbol symbol;
+      symbol.type = type;
+      symbol.isConst = v.type.isConst && v.type.pointers == 0;
+      symbol.isPrivate = v.isPrivate;
+      symbol.owner = &r;
+      if (v.isStatic) {
+        symbol.isStatic = true;
+        findConstantOf(v, symbol);
+        if (!symbol.constant) {
+          symbol.address = reserveStatic(type);
+          staticFields_.emplace_back(&r, &v);
+        }
+        scopes_[0].emplace(s.name + "::" + v.name, symbol);
+        continue;
+      }
       const std::uint32_t a = type->alignment();
       const std::uint32_t offset = (r.size + a - 1) / a * a;
-      r.fields.push_back({v.name, type, offset});
+      symbol.isField = true;
+      symbol.address = offset;
+      r.members.emplace(v.name, symbol);
+      r.fields.push_back({v.name, type, offset, &v});
       r.size = checkedSize(std::uint64_t{offset} + type->size(), v.line);
       r.alignment = std::max(r.alignment, a);
+      if (v.start || (inside->isRecord() && inside->record->mustStart)) r.mustStart = true;
     }
+    owner_ = nullptr;
     r.size = std::max(1U, (r.size + r.alignment - 1) / r.alignment * r.alignment);
-    records_.emplace(s.name, std::move(r));
+    r.isComplete = true;
+    if (r.mustStart && !r.hasConstructor) r.starter = ++numbers_;
   }
 
   void enumeration(const Enumeration &e) {
-    if (!e.name.empty()) enums_.insert(e.name);
+    const std::string owner = e.owner.empty() ? "" : e.owner + "::";
+    if (!e.name.empty()) enums_.insert(e.name), enums_.insert(owner + e.name);
     std::int64_t next = 0;
+    std::map<std::string, std::int64_t> own; // B = A + 1
     for (const auto &[name, value] : e.values) {
-      if (value) next = wholeConstant(*value, "The value of " + name);
+      if (value) {
+        std::swap(own, early_);
+        for (const auto &entry : own) early_.insert(entry);
+        next = wholeConstant(*value, "The value of " + name);
+        std::swap(own, early_);
+      }
       Symbol s;
       s.type = whole();
       s.isConst = true;
       s.constant = fit(next, Form::I32);
-      if (!e.isClass) add(name, s, e.line);
-      if (!e.name.empty()) scopes_[0][e.name + "::" + name] = s;
+      own[name] = *s.constant;
+      if (!e.isClass) add(owner + name, s, e.line);
+      if (!e.name.empty()) scopes_[0][owner + e.name + "::" + name] = s;
       if (next < INT64_MAX) ++next;
     }
   }
 
   void announce(const Function &f) {
-    Signature s{f.line, resolve(f.result, f.line), {}, f.body ? &f : nullptr, 0, &f};
+    const std::string name = f.owner.empty() ? f.name : f.owner + "::" + f.name;
+    const auto r = records_.find(f.owner);
+    Signature s{f.line, f.isConstructor() ? nothing() : resolve(f.result, f.line), {}, f.body ? &f : nullptr, 0, &f, r == records_.end() ? nullptr : &r->second, f.isStatic, f.isPrivate};
     if (f.result.isReference) fail(f.line, "A function that returns a reference is not supported in the simulator yet.");
+    if (s.result->kind == Type::Kind::Array) fail(f.line, "A function cannot return an array.");
     for (const Variable &p : f.parameters) {
-      s.types.push_back(resolve(p.type, p.line));
-      if (s.types.back()->kind == Type::Kind::Void) fail(p.line, "A parameter cannot be void.");
+      const Type *type = resolve(p.type, p.line);
+      s.types.push_back(type->kind == Type::Kind::Array ? pointerTo(type->of) : type);
+      if (type->kind == Type::Kind::Void) fail(p.line, "A parameter cannot be void.");
     }
-    if (findFunction(f.name)) fail(f.line, "The name " + f.name + " belongs to a function of Arduino. Choose another one.");
-    const auto it = functions_.find(f.name);
-    if (it == functions_.end()) {
-      s.number = static_cast<std::uint32_t>(functions_.size()) + 1;
-      functions_.emplace(f.name, std::move(s));
-      return;
+    if (f.owner.empty() && findFunction(f.name)) fail(f.line, "The name " + f.name + " belongs to a function of Arduino. Choose another one.");
+    if (s.owner && (s.owner->members.contains(f.name) || scopes_[0].contains(name))) fail(f.line, "The class " + f.owner + " has a field and a function with the name " + f.name + ".");
+    std::vector<Signature> &all = functions_[name];
+    const auto old = std::find_if(all.begin(), all.end(), [&](const Signature &o) { return o.types == s.types; });
+    if (old == all.end()) {
+      if (!f.owner.empty() && !f.isInside) fail(f.line, (f.isConstructor() ? "The class " + f.owner + " has no constructor with these parameters." : "The class " + f.owner + " has no function " + f.name + " with these parameters.") + " It must be announced inside of the class.");
+      s.number = ++numbers_;
+      return all.push_back(std::move(s));
     }
-    Signature &old = it->second;
-    if (old.types != s.types || old.result != s.result) fail(f.line, "Two functions have the name " + f.name + ". That is not supported in the simulator yet.");
-    if (old.function && s.function) fail(f.line, "The function " + f.name + " is written twice, first on line " + std::to_string(old.line) + ".");
-    if (s.function) old.function = s.function, old.line = f.line;
-    if (std::any_of(f.parameters.begin(), f.parameters.end(), [](const Variable &p) { return p.start != nullptr; })) old.head = &f;
+    if (old->result != s.result) fail(f.line, "Two functions have the name " + f.name + " and the same parameters, but another result.");
+    if (old->function && s.function) fail(f.line, "The function " + f.name + " is written twice" + (old->line > 0 ? ", first on line " + std::to_string(old->line) : "") + ".");
+    if (s.function) old->function = s.function, old->line = f.line;
+    if (std::any_of(f.parameters.begin(), f.parameters.end(), [](const Variable &p) { return p.start != nullptr; })) old->head = &f;
+  }
+
+  // The one without parameters, or null.
+  const Signature *plain(const std::string &name) const {
+    const auto it = functions_.find(name);
+    if (it == functions_.end()) return nullptr;
+    const auto f = std::find_if(it->second.begin(), it->second.end(), [](const Signature &s) { return s.types.empty() && !s.hasThis(); });
+    return f == it->second.end() ? nullptr : &*f;
   }
 
   void add(const std::string &name, Symbol symbol, int line) {
     if (scopes_.size() == 1 && functions_.contains(name)) fail(line, name + " is already the name of a function.");
     if (!scopes_.back().emplace(name, std::move(symbol)).second) fail(line, "The name " + name + " is used twice here.");
   }
+  // What is nearer hides the rest: variables of the function, then the class, then the program.
   const Symbol *find(const std::string &name) const {
-    for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope)
-      if (const auto it = scope->find(name); it != scope->end()) return &it->second;
-    return nullptr;
+    for (std::size_t i = scopes_.size(); i-- > 1;)
+      if (const auto it = scopes_[i].find(name); it != scopes_[i].end()) return &it->second;
+    if (owner_) {
+      if (const auto it = owner_->members.find(name); it != owner_->members.end()) return &it->second;
+      if (const auto it = scopes_[0].find(owner_->name + "::" + name); it != scopes_[0].end()) return &it->second;
+    }
+    const auto it = scopes_[0].find(name);
+    return it == scopes_[0].end() ? nullptr : &it->second;
   }
 
   [[noreturn]] void unknown(const std::string &name, int line) const {
-    for (const char *later : {"WiFi", "WiFiClient", "WebServer", "Wire", "SPI", "Servo", "Serial1", "Serial2", "EEPROM", "Preferences", "HTTPClient", "PubSubClient", "touchRead", "hallRead", "xTaskCreate", "malloc", "free", "shiftOut", "shiftIn", "esp_deep_sleep_start"})
+    if (const std::string_view header = headerOf(name); !header.empty()) fail(line, name + " needs its library. Write at the top: #include <" + std::string(header) + ">");
+    for (const char *later : {"WiFi", "WiFiClient", "WebServer", "SPI", "Servo", "Serial1", "Serial2", "EEPROM", "Preferences", "HTTPClient", "PubSubClient", "touchRead", "hallRead", "xTaskCreate", "malloc", "free", "shiftOut", "shiftIn", "esp_deep_sleep_start"})
       if (name == later) fail(line, name + " is not available in the simulator yet.");
     std::string best;
     std::size_t least = name.size() < 4 ? 1 : 2;
     const auto compare = [&](std::string_view other) {
-      if (const std::size_t d = distance(name, other); d < least || (d == least && best.empty())) least = d, best = other;
+      if (other.find("::") != std::string_view::npos) return;
+      if (const std::size_t d = apart(name, other); d < least || (d == least && best.empty())) least = d, best = other;
     };
     for (const char *f : {"pinMode", "digitalWrite", "digitalRead", "analogRead", "analogWrite", "delay", "delayMicroseconds", "millis", "micros", "tone", "noTone", "map", "constrain", "random", "Serial", "HIGH", "LOW", "INPUT", "OUTPUT", "INPUT_PULLUP",
                           "INPUT_PULLDOWN", "LED_BUILTIN", "true", "false", "attachInterrupt", "digitalPinToInterrupt", "ledcSetup", "ledcAttachPin", "ledcWrite", "ledcAttach", "dacWrite", "pulseIn"})
       compare(f);
     for (const auto &scope : scopes_)
       for (const auto &entry : scope) compare(entry.first);
+    if (owner_)
+      for (const auto &entry : owner_->members) compare(entry.first);
     for (const auto &entry : functions_) compare(entry.first);
     fail(line, name + " is unknown here." + (best.empty() ? " Is it written correctly, and is it made before this line?" : " Do you mean " + best + "?"));
   }
@@ -468,6 +552,10 @@ private:
     switch (v.where) {
     case Value::Where::Local: emit(Op::Local, 1, Form::None, static_cast<std::int32_t>(v.address)); break;
     case Value::Where::Static: emit(Op::Whole, 1, Form::None, static_cast<std::int32_t>(v.address)); break;
+    case Value::Where::Member:
+      emit(Op::LoadLocal, 1, Form::Address, static_cast<std::int32_t>(this_));
+      if (v.address) emit(Op::Offset, 0, Form::None, static_cast<std::int32_t>(v.address));
+      break;
     case Value::Where::Place: break;
     default: fail(line, "This has no place in the memory. Only a variable has one.");
     }
@@ -491,7 +579,7 @@ private:
     const Form form = v.type->memoryForm();
     if (v.where == Value::Where::Local) emit(Op::LoadLocal, 1, form, static_cast<std::int32_t>(v.address));
     else if (v.where == Value::Where::Static) emit(Op::LoadStatic, 1, form, static_cast<std::int32_t>(v.address));
-    else emit(Op::Load, 0, form);
+    else pushAddress(v, line), emit(Op::Load, 0, form);
     return v.type;
   }
 
@@ -504,6 +592,11 @@ private:
     }
     if (to.where == Value::Where::Place) return void(emit(keep ? Op::StoreKeep : Op::Store, keep ? -1 : -2, form));
     if (keep) emit(Op::Duplicate, 1);
+    if (to.where == Value::Where::Member) {
+      pushAddress(to, line_);
+      emit(Op::Swap, 0);
+      return void(emit(Op::Store, -2, form));
+    }
     emit(to.where == Value::Where::Local ? Op::StoreLocal : Op::StoreStatic, -1, form, static_cast<std::int32_t>(to.address));
   }
 
@@ -705,6 +798,29 @@ private:
 
   // --- Expressions ---
 
+  // Something is compiled only to see its type. What is inside of each other
+  // more often than this would take too long.
+  struct Guess {
+    explicit Guess(Compiler &c, int line) : count(c.guesses_) {
+      if (++count > 8) fail(line, "This line is too complicated. Use variables for its parts.");
+    }
+    ~Guess() { --count; }
+    Guess(const Guess &) = delete;
+    Guess &operator=(const Guess &) = delete;
+    int &count;
+  };
+  template <typename Run> const Type *typeOnly(Run run) {
+    const std::size_t code = here(), constants = program_->constants.size(), kinds = program_->kinds.size();
+    const int depth = depth_, line = line_;
+    const std::uint32_t frame = frame_;
+    const Type *type = run();
+    for (auto &[content, uses] : texts_)
+      while (!uses.empty() && uses.back() >= code) uses.pop_back();
+    program_->code.resize(code), program_->lines.resize(code), program_->constants.resize(constants), program_->kinds.resize(kinds);
+    depth_ = depth, line_ = line, frame_ = frame;
+    return type;
+  }
+
   // `wanted`: its value is used.
   Value expression(const Expression &e, bool wanted = true) {
     const int before = std::exchange(line_, e.line);
@@ -739,13 +855,7 @@ private:
     case EKind::Cast: return cast(e);
     case EKind::SizeOfType: pushWhole(resolve(e.type, e.line)->size()); return stacked(simple(Form::U32));
     case EKind::SizeOfValue: {
-      // Compiled for its type only.
-      const std::size_t code = here(), constants = program_->constants.size();
-      const int depth = depth_;
-      const Type *type = expression(*e.parts[0]).type;
-      for (auto &[content, uses] : texts_) std::erase_if(uses, [code](std::size_t use) { return use >= code; });
-      program_->code.resize(code), program_->lines.resize(code), program_->constants.resize(constants);
-      depth_ = depth;
+      const Type *type = typeOnly([&] { return expression(*e.parts[0]).type; });
       pushWhole(e.parts[0]->kind == EKind::Text ? static_cast<std::int64_t>(e.parts[0]->text.size()) + 1 : type->size());
       return stacked(simple(Form::U32));
     }
@@ -757,7 +867,12 @@ private:
 
   Value name(const Expression &e) {
     if (const Symbol *s = find(e.text)) {
+      checkPrivate(*s, e);
       if (s->constant) return pushWhole(*s->constant), stacked(s->type);
+      if (s->isField) {
+        if (!hasThis_) fail(e.line, e.text + " belongs to an object, which a static function does not have.");
+        return {s->type, Value::Where::Member, s->address, s->isConst};
+      }
       Value v{s->type, s->isStatic ? Value::Where::Static : Value::Where::Local, s->address, s->isConst};
       if (s->isReference) {
         emit(s->isStatic ? Op::LoadStatic : Op::LoadLocal, 1, Form::Address, static_cast<std::int32_t>(s->address));
@@ -765,7 +880,12 @@ private:
       }
       return v;
     }
-    if (functions_.contains(e.text) || findFunction(e.text)) fail(e.line, "The function " + e.text + " needs brackets: " + e.text + "()");
+    if (e.text == "this") {
+      if (!hasThis_) fail(e.line, "this is only possible in a function of a class.");
+      emit(Op::LoadLocal, 1, Form::Address, static_cast<std::int32_t>(this_));
+      return stacked(pointerTo(make({Type::Kind::Record, Form::None, nullptr, 0, owner_})));
+    }
+    if (functions_.contains(e.text) || findFunction(e.text) || (owner_ && functions_.contains(owner_->name + "::" + e.text))) fail(e.line, "The function " + e.text + " needs brackets: " + e.text + "()");
     if (const auto v = named(e.text)) {
       pushWhole(*v);
       return stacked(simple(e.text == "true" || e.text == "false" ? Form::Bool : *v > INT32_MAX ? Form::U32 : Form::I32));
@@ -779,6 +899,10 @@ private:
       return stacked(simple(Form::Bool));
     }
     unknown(e.text, e.line);
+  }
+
+  void checkPrivate(const Symbol &s, const Expression &e) const {
+    if (s.isPrivate && s.owner != owner_) fail(e.line, e.text.substr(e.text.rfind(':') + 1) + " is private: only the functions of " + s.owner->name + " can use it.");
   }
 
   Value unary(const Expression &e) {
@@ -863,6 +987,7 @@ private:
       pushAddress(to, e.line);
       if (source.kind == EKind::List) {
         const std::uint32_t frame = frame_, at = reserve(to.type);
+        clear({to.type, Value::Where::Local, at});
         fill({to.type, Value::Where::Local, at}, source);
         emit(Op::Local, 1, Form::None, static_cast<std::int32_t>(at));
         frame_ = frame;
@@ -888,17 +1013,8 @@ private:
   const Type *choice(const Expression &e) {
     test(*e.parts[0]);
     // Which type both sides become is known only after the second one.
-    const auto typeOf = [this](const Expression &part) {
-      const std::size_t code = here(), constants = program_->constants.size();
-      const int depth = depth_;
-      const Type *type = value(part);
-      for (auto &[content, uses] : texts_) std::erase_if(uses, [code](std::size_t use) { return use >= code; });
-      program_->code.resize(code), program_->lines.resize(code), program_->constants.resize(constants);
-      depth_ = depth;
-      return type;
-    };
-    if (++choices_ > 6) fail(e.line, "Too many ? : inside of each other.");
-    const Type *a = typeOf(*e.parts[1]), *b = typeOf(*e.parts[2]);
+    const Guess guess(*this, e.line);
+    const Type *a = typeOnly([&] { return value(*e.parts[1]); }), *b = typeOnly([&] { return value(*e.parts[2]); });
     const Type *result = a == b ? a : a->isNumber() && b->isNumber() ? simple(common(a->form, b->form)) : a->kind == Type::Kind::Text || b->kind == Type::Kind::Text ? text() : a;
     const std::size_t no = emit(Op::JumpIfZero, -1);
     valueAs(*e.parts[1], result);
@@ -906,11 +1022,11 @@ private:
     jumpHere(no);
     valueAs(*e.parts[2], result);
     jumpHere(end);
-    --choices_;
     return result;
   }
 
-  Value member(const Expression &e) {
+  // The left side of . or ->, which must be a struct.
+  Value object(const Expression &e) {
     Value v = expression(*e.parts[0]);
     if (e.arrow || (v.type->kind == Type::Kind::Pointer && v.type->of->isRecord())) {
       if (!e.arrow) fail(e.line, "This is a pointer: write -> and not a point.");
@@ -918,19 +1034,37 @@ private:
       if (t->kind != Type::Kind::Pointer || !t->of->isRecord()) fail(e.line, "-> needs a pointer to a struct.");
       v = {t->of, Value::Where::Place};
     }
+    return v;
+  }
+
+  Value member(const Expression &e) {
+    Value v = object(e);
     if (!v.type->isRecord()) fail(e.line, shown(v.type) + " has nothing with the name " + e.text + ".");
-    for (const Record::Field &f : v.type->record->fields) {
-      if (f.name != e.text) continue;
+    const Record &r = *v.type->record;
+    if (const auto f = r.members.find(e.text); f != r.members.end()) {
+      checkPrivate(f->second, e);
       if (v.where == Value::Where::Place || v.where == Value::Where::Stack) {
         v.where = Value::Where::Place;
-        if (f.offset) emit(Op::Offset, 0, Form::None, static_cast<std::int32_t>(f.offset));
+        if (f->second.address) emit(Op::Offset, 0, Form::None, static_cast<std::int32_t>(f->second.address));
       } else {
-        v.address += f.offset;
+        v.address += f->second.address;
       }
-      v.type = f.type;
+      v.type = f->second.type;
+      v.isConst = v.isConst || f->second.isConst;
       return v;
     }
-    fail(e.line, "The struct " + v.type->record->name + " has no field " + e.text + ".");
+    if (const auto s = scopes_[0].find(r.name + "::" + e.text); s != scopes_[0].end()) { // static
+      checkPrivate(s->second, e);
+      if (v.where == Value::Where::Place || v.where == Value::Where::Stack) emit(Op::Drop, -1);
+      if (s->second.constant) return pushWhole(*s->second.constant), stacked(s->second.type);
+      return {s->second.type, Value::Where::Static, s->second.address, s->second.isConst};
+    }
+    if (functions_.contains(r.name + "::" + e.text)) fail(e.line, "The function " + e.text + " needs brackets: " + e.text + "()");
+    std::string best;
+    std::size_t least = 3;
+    for (const auto &[name, field] : r.members)
+      if (const std::size_t d = apart(e.text, name); d < least) least = d, best = name;
+    fail(e.line, "The struct " + r.name + " has no field " + e.text + "." + (best.empty() ? "" : " Do you mean " + best + "?"));
   }
 
   Value index(const Expression &e) {
@@ -965,13 +1099,13 @@ private:
       asText(value(*e.parts[0]), e.line, e.parts.size() == 2 ? e.parts[1].get() : nullptr);
       return stacked(text());
     }
-    if (e.parts.size() != 1) fail(e.line, "This conversion needs one value.");
     if (to->isRecord()) {
-      if (e.parts[0]->kind != EKind::List) fail(e.line, "This conversion is not possible.");
-      const std::uint32_t at = reserve(to);
-      fill({to, Value::Where::Local, at}, *e.parts[0]);
-      return {to, Value::Where::Local, at};
+      const Value made{to, Value::Where::Local, reserve(to)};
+      clear(made);
+      fill(made, e);
+      return made;
     }
+    if (e.parts.size() != 1) fail(e.line, "This conversion needs one value.");
     const Type *from = value(*e.parts[0]);
     if (to->kind == Type::Kind::Void) {
       if (from->kind != Type::Kind::Void) emit(Op::Drop, -1);
@@ -984,11 +1118,11 @@ private:
 
   // --- Calls ---
 
-  void checkCount(const Expression &e, const std::string &name, std::size_t least, std::size_t most) {
-    const std::size_t given = e.parts.size() - 1;
+  void checkCount(const Expression &e, const std::string &name, std::size_t least, std::size_t most) { checkCount(e.line, name, e.parts.size() - 1, least, most); }
+  void checkCount(int line, const std::string &name, std::size_t given, std::size_t least, std::size_t most) {
     if (given >= least && given <= most) return;
     const std::string wanted = least == most ? std::to_string(least) : std::to_string(least) + " to " + std::to_string(most);
-    fail(e.line, name + "() needs " + (most == 0 ? std::string("no value") : wanted + (most == 1 ? " value" : " values")) + ", but " + (given == 0 ? std::string("none is") : std::to_string(given) + (given == 1 ? " is" : " are")) + " given.");
+    fail(line, name + "() needs " + (most == 0 ? std::string("no value") : wanted + (most == 1 ? " value" : " values")) + ", but " + (given == 0 ? std::string("none is") : std::to_string(given) + (given == 1 ? " is" : " are")) + " given.");
   }
 
   Value call(const Expression &e) {
@@ -997,7 +1131,22 @@ private:
     if (what.kind != EKind::Name) fail(e.line, "Only a function can be called with ( ).");
     const std::string &name = what.text;
     if (const Symbol *s = find(name); s && scopes_.size() > 1) fail(e.line, name + " is a variable and not a function.");
-    if (const auto it = functions_.find(name); it != functions_.end()) return own(e, name, it->second);
+    if (owner_)
+      if (const auto it = functions_.find(owner_->name + "::" + name); it != functions_.end() && name != owner_->name) {
+        const Arguments given = argumentsOf(e);
+        const Signature &f = chosen(name, it->second, given, e.line);
+        if (f.hasThis()) {
+          if (!hasThis_) fail(e.line, name + "() belongs to an object, which a static function does not have.");
+          emit(Op::LoadLocal, 1, Form::Address, static_cast<std::int32_t>(this_));
+        }
+        return own(f, name, given, e.line);
+      }
+    if (const auto it = functions_.find(name); it != functions_.end()) {
+      const Arguments given = argumentsOf(e);
+      const Signature &f = chosen(name, it->second, given, e.line);
+      if (f.hasThis()) fail(e.line, name.substr(name.rfind(':') + 1) + "() needs an object: write the name of a variable and a point before it.");
+      return own(f, name, given, e.line);
+    }
     if (name == "F" || name == "digitalPinToInterrupt" || name == "PSTR") return checkCount(e, name, 1, 1), expression(*e.parts[1]);
     if (const auto v = inlined(e, name)) return *v;
     if (const LibraryFunction *f = findFunction(name)) return libraryCall(e, *f, name, 0);
@@ -1005,37 +1154,78 @@ private:
     unknown(name, e.line);
   }
 
-  Value own(const Expression &e, const std::string &name, const Signature &f) {
-    used_.insert(name);
+  using Arguments = std::vector<const Expression *>;
+  static Arguments argumentsOf(const Expression &e) {
+    Arguments all;
+    for (std::size_t i = 1; i < e.parts.size(); ++i) all.push_back(e.parts[i].get());
+    return all;
+  }
+  static std::size_t least(const Signature &f) { // of the values that must be given
+    std::size_t count = f.head->parameters.size();
+    while (count > 0 && f.head->parameters[count - 1].start) --count;
+    return count;
+  }
+
+  // How badly a value fits; empty if it does not at all.
+  std::optional<int> misfit(const Type *from, const Type *to, const Variable &parameter) const {
+    if (from == to) return 0;
+    if (parameter.type.isReference && !parameter.type.isConst) return std::nullopt;
+    if (from->isNumber() && to->isNumber()) return isReal(from->form) == isReal(to->form) ? sizeOf(from->form) <= sizeOf(to->form) ? 1 : 2 : 4;
+    if (to->kind == Type::Kind::Text) return isLetters(from) ? std::optional(3) : from->isNumber() && from->form == Form::Char ? std::optional(5) : std::nullopt;
+    if (to->kind == Type::Kind::Pointer && from->kind == Type::Kind::Pointer) {
+      if (from->of == to->of) return 0;
+      if (from->of->kind == Type::Kind::Void || to->of->kind == Type::Kind::Void || (to->of->isNumber() && sizeOf(to->of->form) == 1)) return 3;
+      return std::nullopt;
+    }
+    if (to->isNumber() && to->form == Form::Bool && from->kind == Type::Kind::Pointer) return 6;
+    return std::nullopt;
+  }
+
+  // Of several functions with one name the one that fits the values best.
+  const Signature &chosen(const std::string &name, const std::vector<Signature> &all, const Arguments &given, int line) {
+    if (all.size() == 1) return all[0];
+    std::vector<const Signature *> possible;
+    for (const Signature &f : all)
+      if (given.size() >= least(f) && given.size() <= f.types.size()) possible.push_back(&f);
+    if (possible.size() == 1) return *possible[0];
+    const std::string shownName = name.substr(name.rfind(':') + 1);
+    if (possible.empty()) fail(line, "There is no " + shownName + "() for " + (given.empty() ? std::string("no value") : std::to_string(given.size()) + (given.size() == 1 ? " value" : " values")) + ".");
+    const Guess guess(*this, line);
+    std::vector<const Type *> types;
+    for (const Expression *e : given) types.push_back(e->kind == EKind::List || isNull(*e) ? nullptr : typeOnly([&] { return value(*e); }));
+    const Signature *best = nullptr;
+    int least = 0;
+    for (const Signature *f : possible) {
+      int sum = 0;
+      bool fits = true;
+      for (std::size_t i = 0; i < given.size() && fits; ++i) {
+        const auto m = !types[i] ? std::optional(f->types[i]->isNumber() ? 0 : 1) : misfit(types[i], f->types[i], f->head->parameters[i]);
+        fits = m.has_value();
+        sum += m.value_or(0);
+      }
+      if (fits && (!best || sum < least)) best = f, least = sum;
+    }
+    if (!best) fail(line, "None of the functions " + shownName + "() fits these values.");
+    return *best;
+  }
+
+  // The object is on the stack already, if the function has one.
+  Value own(const Signature &f, const std::string &fullName, const Arguments &arguments, int line) {
+    const std::string name = fullName.substr(fullName.rfind(':') + 1);
+    if (f.isPrivate && f.owner != owner_) fail(line, name + "() is private: only the functions of " + f.owner->name + " can use it.");
+    used_.insert(f.number);
     const auto &parameters = f.head->parameters;
-    std::size_t least = parameters.size();
-    while (least > 0 && parameters[least - 1].start) --least;
-    checkCount(e, name, least, parameters.size());
+    checkCount(line, name, arguments.size(), least(f), parameters.size());
     for (std::size_t i = 0; i < parameters.size(); ++i) {
-      const Expression &given = i + 1 < e.parts.size() ? *e.parts[i + 1] : *parameters[i].start;
-      if (!parameters[i].type.isReference) {
-        if (f.types[i]->isRecord()) {
-          if (given.kind == EKind::List) fail(given.line, "Make a variable first and give that one to the function.");
-          if (const Type *t = value(given); t != f.types[i]) fail(given.line, name + "() needs " + shown(f.types[i]) + ", but this is " + shown(t) + ".");
-        } else {
-          valueAs(given, f.types[i], (name + "()").c_str());
-        }
-        continue;
-      }
-      const Value v = expression(given);
-      if (v.where != Value::Where::Stack && v.where != Value::Where::Letter && v.type == f.types[i]) {
-        if (v.isConst && !parameters[i].type.isConst) fail(given.line, name + "() would change this, but it is const.");
-        pushAddress(v, given.line);
-      } else {
-        if (!parameters[i].type.isConst) fail(given.line, name + "() changes this value, so it needs a variable of the same type here.");
-        convert(load(v, given.line), f.types[i], given.line, (name + "()").c_str());
-        const std::uint32_t at = reserve(f.types[i]); // a variable without a name, until the function ends
-        emit(Op::StoreLocal, -1, f.types[i]->memoryForm(), static_cast<std::int32_t>(at));
-        emit(Op::Local, 1, Form::None, static_cast<std::int32_t>(at));
-      }
+      const bool left = i >= arguments.size();
+      const Expression &given = left ? *parameters[i].start : *arguments[i];
+      const Record *const caller = owner_;
+      if (left) owner_ = f.owner; // where the names of this value belong
+      argument(f, i, given, name);
+      owner_ = caller;
     }
     const bool result = f.result->kind != Type::Kind::Void;
-    emit(Op::Call, (result ? 1 : 0) - static_cast<int>(parameters.size()), Form::None, static_cast<std::int32_t>(f.number));
+    emit(Op::Call, (result ? 1 : 0) - static_cast<int>(parameters.size()) - (f.hasThis() ? 1 : 0), Form::None, static_cast<std::int32_t>(f.number));
     if (!f.result->isRecord()) return stacked(f.result);
     // It still lies in the frame of the function, where the next call would overwrite it.
     const std::uint32_t from = reserve(simple(Form::Address)), at = reserve(f.result);
@@ -1044,6 +1234,28 @@ private:
     emit(Op::LoadLocal, 1, Form::Address, static_cast<std::int32_t>(from));
     emit(Op::Copy, -2, Form::None, static_cast<std::int32_t>(f.result->size()));
     return {f.result, Value::Where::Local, at};
+  }
+
+  void argument(const Signature &f, std::size_t i, const Expression &given, const std::string &name) {
+    const Variable &parameter = f.head->parameters[i];
+    const Type *type = f.types[i];
+    if (given.kind == EKind::List && type->isRecord()) fail(given.line, "Write " + type->record->name + " before this list, or make a variable first.");
+    if (!parameter.type.isReference) {
+      if (!type->isRecord()) return void(valueAs(given, type, (name + "()").c_str()));
+      if (const Type *t = value(given); t != type) fail(given.line, name + "() needs " + shown(type) + ", but this is " + shown(t) + ".");
+      return;
+    }
+    const Value v = expression(given);
+    if (v.where != Value::Where::Stack && v.where != Value::Where::Letter && v.type == type) {
+      if (v.isConst && !parameter.type.isConst) fail(given.line, name + "() would change this, but it is const.");
+      return pushAddress(v, given.line);
+    }
+    if (v.type == type && type->isRecord()) return; // its address
+    if (!parameter.type.isConst) fail(given.line, name + "() changes this value, so it needs a variable of the same type here.");
+    convert(load(v, given.line), type, given.line, (name + "()").c_str());
+    const std::uint32_t at = reserve(type); // a variable without a name, until the function ends
+    emit(Op::StoreLocal, -1, type->memoryForm(), static_cast<std::int32_t>(at));
+    emit(Op::Local, 1, Form::None, static_cast<std::int32_t>(at));
   }
 
   // Those that Arduino makes with macros or templates, for numbers of every type.
@@ -1161,12 +1373,13 @@ private:
         break;
       case 'f': {
         const auto it = a.kind == EKind::Name ? functions_.find(a.text) : functions_.end();
+        const Signature *f0 = it == functions_.end() ? nullptr : plain(a.text);
         if (it == functions_.end()) fail(a.line, a.kind == EKind::Call ? what + " needs only the name of the function, without ( )." : what + " needs the name of a function here.");
-        if (!it->second.types.empty() || it->second.result->kind != Type::Kind::Void) fail(a.line, "The function " + a.text + " must be void and without parameters to be used here.");
-        used_.insert(a.text);
-        if (program_->procedures.size() <= it->second.number) program_->procedures.resize(it->second.number + 1);
-        program_->procedures[it->second.number].handlesInterrupts = true;
-        pushWhole(it->second.number);
+        if (!f0 || f0->result->kind != Type::Kind::Void) fail(a.line, "The function " + a.text + " must be void and without parameters to be used here.");
+        used_.insert(f0->number);
+        if (program_->procedures.size() <= f0->number) program_->procedures.resize(f0->number + 1);
+        program_->procedures[f0->number].handlesInterrupts = true;
+        pushWhole(f0->number);
         break;
       }
       default: break;
@@ -1206,6 +1419,27 @@ private:
     }
   }
 
+  Value ofClass(const Expression &e, const std::string &name, const Value &v) {
+    const Record &r = *v.type->record;
+    const std::string full = r.name + "::" + name;
+    const auto it = functions_.find(full);
+    if (it == functions_.end() || name == r.name) {
+      if (r.members.contains(name)) fail(e.line, name + " is a field of " + r.name + " and not a function. Write it without ( ).");
+      std::string best;
+      std::size_t least = std::max<std::size_t>(3, name.size() / 2);
+      for (const auto &[other, all] : functions_)
+        if (other.starts_with(r.name + "::") && other != r.name + "::" + r.name && !all[0].isPrivate)
+          if (const std::size_t d = apart(name, other.substr(r.name.size() + 2)); d < least) least = d, best = other.substr(r.name.size() + 2);
+      fail(e.line, r.name + " has no function " + name + "()" + (best.empty() ? "." : ". Do you mean " + best + "()?"));
+    }
+    const Arguments given = argumentsOf(e);
+    const Signature &f = chosen(full, it->second, given, e.line);
+    const bool there = v.where == Value::Where::Place || v.where == Value::Where::Stack;
+    if (f.hasThis() && !there) pushAddress(v, e.line);
+    if (!f.hasThis() && there) emit(Op::Drop, -1);
+    return own(f, full, given, e.line);
+  }
+
   Value method(const Expression &e, const Expression &what) {
     const Expression &object = *what.parts[0];
     const std::string &name = what.text;
@@ -1226,7 +1460,8 @@ private:
       }
       if (!named(object.text)) unknown(object.text, e.line);
     }
-    const Value v = expression(object);
+    const Value v = this->object(what);
+    if (v.type->isRecord()) return ofClass(e, name, v);
     if (v.type->kind != Type::Kind::Text) fail(e.line, shown(v.type) + " has no function " + name + "().");
     if (name == "c_str") return checkCount(e, name, 0, 0), load(v, e.line), stacked(letters());
     if (name == "isEmpty") {
@@ -1298,6 +1533,33 @@ private:
     if (v.where == Value::Where::Place || v.where == Value::Where::Letter || (v.where == Value::Where::Stack && v.type->kind != Type::Kind::Void)) emit(Op::Drop, -1);
   }
 
+  static bool mustStart(const Type *t) {
+    while (t->kind == Type::Kind::Array) t = t->of;
+    return t->isRecord() && t->record->mustStart;
+  }
+
+  // A new variable without a value. Its memory is 0 already.
+  void init(const Value &v, int line) {
+    if (!mustStart(v.type)) return;
+    if (v.type->kind == Type::Kind::Array) {
+      for (std::uint32_t i = 0; i < v.type->count; ++i) init({v.type->of, v.where, v.address + i * v.type->of->size()}, line);
+      return;
+    }
+    if (v.type->record->hasConstructor) return construct(v, {}, line);
+    pushAddress(v, line);
+    emit(Op::Call, -1, Form::None, static_cast<std::int32_t>(v.type->record->starter));
+  }
+
+  void construct(const Value &v, const Arguments &given, int line) {
+    const std::string &name = v.type->record->name;
+    const std::vector<Signature> &all = functions_.at(name + "::" + name);
+    const bool anyFits = std::any_of(all.begin(), all.end(), [&](const Signature &f) { return given.size() >= least(f) && given.size() <= f.types.size(); });
+    if (!anyFits && given.empty()) fail(line, "A " + name + " needs values: write them in ( ) after the name of the variable.");
+    const Signature &f = chosen(name, all, given, line);
+    pushAddress(v, line);
+    own(f, name, given, line);
+  }
+
   // Gives a new variable its first value. Its memory is 0 before.
   void fill(const Value &to, const Expression &from) {
     line_ = from.line;
@@ -1313,11 +1575,30 @@ private:
       }
       if (from.kind != EKind::List) fail(from.line, "An array needs its first values in { }.");
       if (from.parts.size() > to.type->count) fail(from.line, "These are " + std::to_string(from.parts.size()) + " values, but the array has only " + std::to_string(to.type->count) + " places.");
-      for (std::size_t i = 0; i < from.parts.size(); ++i) fill({of, to.where, to.address + static_cast<std::uint32_t>(i) * of->size()}, *from.parts[i]);
+      const auto element = [&](std::size_t i) { return Value{of, to.where, to.address + static_cast<std::uint32_t>(i) * of->size()}; };
+      for (std::size_t i = 0; i < from.parts.size(); ++i) fill(element(i), *from.parts[i]);
+      if (mustStart(of))
+        for (std::size_t i = from.parts.size(); i < to.type->count; ++i) init(element(i), from.line);
       return;
+    }
+    if (to.type->isRecord() && from.kind == EKind::Cast && resolve(from.type, from.line) == to.type) { // X x = X(1, 2) or X x(1, 2)
+      if (from.parts.size() == 1 && from.parts[0]->kind == EKind::List) return fill(to, *from.parts[0]);
+      Arguments given;
+      for (const ExpressionPtr &part : from.parts) given.push_back(part.get());
+      const bool copy = given.size() == 1 && typeOnly([&] { return value(*given[0]); }) == to.type;
+      if (copy) return fill(to, *given[0]);
+      if (to.type->record->hasConstructor) return construct(to, given, from.line);
+      if (!given.empty()) fail(from.line, "The struct " + to.type->record->name + " has no constructor. Write its values in { }.");
+      return init(to, from.line);
     }
     if (from.kind == EKind::List) {
       if (to.type->isRecord()) {
+        if (to.type->record->hasConstructor) {
+          Arguments given;
+          for (const ExpressionPtr &part : from.parts) given.push_back(part.get());
+          return construct(to, given, from.line);
+        }
+        init(to, from.line);
         const auto &fields = to.type->record->fields;
         if (from.parts.size() > fields.size()) fail(from.line, "These are more values than the struct " + to.type->record->name + " has fields.");
         for (std::size_t i = 0; i < from.parts.size(); ++i) fill({fields[i].type, to.where, to.address + fields[i].offset}, *from.parts[i]);
@@ -1328,6 +1609,7 @@ private:
       return;
     }
     if (to.type->isRecord()) {
+      if (to.type->record->hasConstructor && typeOnly([&] { return value(from); }) != to.type) return construct(to, {&from}, from.line); // X x = 5
       pushAddress(to, from.line);
       if (const Type *t = value(from); t != to.type) fail(from.line, "This place needs " + shown(to.type) + ", but this is " + shown(t) + ".");
       emit(Op::Copy, -2, Form::None, static_cast<std::int32_t>(to.type->size()));
@@ -1350,12 +1632,7 @@ private:
   const Type *typeOf(const Variable &v) {
     if (v.type.name != "auto") return sized(v, resolve(v.type, v.line));
     if (!v.start || !v.sizes.empty()) fail(v.line, "auto needs a value, from which it takes the type.");
-    const std::size_t code = here(), constants = program_->constants.size();
-    const Type *type = value(*v.start);
-    for (auto &[content, uses] : texts_) std::erase_if(uses, [code](std::size_t use) { return use >= code; });
-    program_->code.resize(code), program_->lines.resize(code), program_->constants.resize(constants);
-    depth_ = 0;
-    return type;
+    return typeOnly([&] { return value(*v.start); });
   }
 
   void checkVariable(const Variable &v, const Type *type) {
@@ -1376,10 +1653,24 @@ private:
     checkVariable(v, s.type);
     s.isStatic = true;
     s.isConst = v.type.isConst && v.type.pointers == 0;
+    if (const std::size_t colon = v.name.find("::"); colon != std::string::npos) return staticField(v, v.name.substr(0, colon));
     findConstantOf(v, s);
     s.address = reserveStatic(s.type);
     add(v.name, s, v.line);
     if (v.start) fill({s.type, Value::Where::Static, s.address}, *v.start);
+    else init({s.type, Value::Where::Static, s.address}, v.line);
+  }
+
+  // int Counter::count = 0;
+  void staticField(const Variable &v, const std::string &owner) {
+    const auto it = scopes_[0].find(v.name);
+    if (it == scopes_[0].end()) fail(v.line, "The class " + owner + " has no static field " + v.name.substr(owner.size() + 2) + ".");
+    const Symbol s = it->second;
+    if (s.type != typeOf(v)) fail(v.line, v.name + " has another type inside of the class.");
+    if (s.constant || !v.start) return;
+    owner_ = &records_.at(owner);
+    fill({s.type, Value::Where::Static, s.address}, *v.start);
+    owner_ = nullptr;
   }
 
   void local(const Variable &v) {
@@ -1404,11 +1695,13 @@ private:
       s.isStatic = true;
       s.address = reserveStatic(s.type);
       add(v.name, s, v.line);
-      if (!v.start) return;
+      if (!v.start && !mustStart(s.type)) return;
       const std::uint32_t done = reserveStatic(simple(Form::Bool));
       emit(Op::LoadStatic, 1, Form::Bool, static_cast<std::int32_t>(done));
       const std::size_t skip = emit(Op::JumpIfNot, -1);
-      fill({s.type, Value::Where::Static, s.address}, *v.start);
+      const Value place{s.type, Value::Where::Static, s.address};
+      if (v.start) fill(place, *v.start);
+      else init(place, v.line);
       pushWhole(1);
       emit(Op::StoreStatic, -1, Form::Bool, static_cast<std::int32_t>(done));
       return jumpHere(skip);
@@ -1419,6 +1712,7 @@ private:
     if (!v.start || s.type->memoryForm() == Form::None) clear(place);
     // Its own name is not known in its first value.
     if (v.start) fill(place, *v.start);
+    else init(place, v.line);
     add(v.name, s, v.line);
   }
 
@@ -1653,6 +1947,8 @@ private:
     result_ = f.result;
     scopes_.emplace_back();
     std::vector<Procedure::Parameter> parameters;
+    owner_ = f.owner;
+    if (f.hasThis()) parameters.push_back(startThis());
     for (std::size_t i = 0; i < source.parameters.size(); ++i) {
       const Variable &p = source.parameters[i];
       Symbol s;
@@ -1663,13 +1959,65 @@ private:
       parameters.push_back({s.address, s.isReference ? Form::Address : s.type->memoryForm(), s.isReference ? 4 : s.type->size()});
       if (!p.name.empty()) add(p.name, s, p.line);
     }
+    if (source.isConstructor()) startFields(*f.owner, source.starts);
     for (const StatementPtr &inner : source.body->inner) statement(*inner);
     if (f.result->kind != Type::Kind::Void && !returns(*source.body)) fail(source.line, "The function " + source.name + " can end without return, but it has to give a value.");
     if (f.result->kind == Type::Kind::Void) emit(Op::Return, 0);
     scopes_.pop_back();
     finish();
+    owner_ = nullptr;
+    hasThis_ = false;
     program_->procedures[f.number].parameters = std::move(parameters);
     program_->procedures[f.number].name = source.name;
+  }
+
+  // The object is a parameter before all others: its address.
+  Procedure::Parameter startThis() {
+    this_ = reserve(simple(Form::Address));
+    hasThis_ = true;
+    return {this_, Form::Address, 4};
+  }
+
+  // The first values of the fields of a new object, in their order.
+  void startFields(const Record &r, const std::vector<Function::Start> &starts) {
+    for (const Function::Start &s : starts) {
+      if (!r.members.contains(s.field)) fail(s.line, s.field == r.name ? "A constructor that calls another one is not supported in the simulator yet." : "The class " + r.name + " has no field " + s.field + ".");
+      if (std::count_if(starts.begin(), starts.end(), [&](const Function::Start &o) { return o.field == s.field; }) > 1) fail(s.line, "The field " + s.field + " gets its value twice.");
+    }
+    for (const Record::Field &f : r.fields) {
+      const Value place{f.type, Value::Where::Member, f.offset};
+      const std::uint32_t frame = frame_;
+      const auto start = std::find_if(starts.begin(), starts.end(), [&](const Function::Start &s) { return s.field == f.name; });
+      if (start == starts.end()) {
+        line_ = f.source->line;
+        if (f.source->start) fill(place, *f.source->start);
+        else init(place, f.source->line);
+      } else {
+        line_ = start->line;
+        Arguments given;
+        for (const ExpressionPtr &value : start->values) given.push_back(value.get());
+        if (f.type->isRecord() && f.type->record->hasConstructor && !(given.size() == 1 && typeOnly([&] { return value(*given[0]); }) == f.type)) construct(place, given, start->line);
+        else if (given.size() == 1) fill(place, *given[0]);
+        else if (!given.empty()) fail(start->line, "The field " + f.name + " needs one value.");
+      }
+      frame_ = frame;
+    }
+  }
+
+  void starter(const Record &r) {
+    begin(r.starter);
+    result_ = nothing();
+    scopes_.emplace_back();
+    owner_ = &r;
+    const Procedure::Parameter object = startThis();
+    startFields(r, {});
+    emit(Op::Return, 0);
+    scopes_.pop_back();
+    finish();
+    owner_ = nullptr;
+    hasThis_ = false;
+    program_->procedures[r.starter].parameters = {object};
+    program_->procedures[r.starter].name = r.name;
   }
 
   const Tree &tree_;
@@ -1678,8 +2026,10 @@ private:
   std::deque<Type> types_; // their addresses stay
   std::map<std::string, Record> records_;
   std::set<std::string> enums_;
-  std::map<std::string, Signature> functions_;
-  std::set<std::string> used_;
+  std::map<std::string, std::vector<Signature>> functions_; // those of a class as Class::name
+  std::uint32_t numbers_ = 0; // of functions so far
+  std::set<std::uint32_t> used_;
+  std::vector<std::pair<const Record *, const Variable *>> staticFields_;
   std::map<std::string, std::int64_t> early_; // const numbers, while the structs are read
   std::vector<std::map<std::string, Symbol>> scopes_;
   std::map<std::string, std::vector<std::size_t>> texts_; // and the instructions that need their address
@@ -1687,9 +2037,12 @@ private:
   // Of the function that is being translated.
   std::uint32_t number_ = 0;
   const Type *result_ = nullptr;
+  const Record *owner_ = nullptr; // the class that it belongs to
+  bool hasThis_ = false;
+  std::uint32_t this_ = 0; // where the address of the object is in the frame
   std::uint32_t frame_ = 0, largest_ = 0;
   int depth_ = 0, deepest_ = 0;
-  int choices_ = 0;
+  int guesses_ = 0;
   std::vector<Loop> loops_;
   int line_ = 0;
 };

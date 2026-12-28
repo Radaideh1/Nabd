@@ -18,6 +18,7 @@ struct TypeName {
   bool isConst = false;
   int pointers = 0;
   bool isReference = false;
+  std::uint32_t array = 0; // of a typedef with [ ]: how many
 };
 
 struct Expression {
@@ -56,6 +57,7 @@ struct Variable {
   std::vector<ExpressionPtr> sizes; // of an array; null for []
   ExpressionPtr start;              // null without a value
   bool isStatic = false;
+  bool isPrivate = false; // of a field
 };
 
 struct Statement;
@@ -76,17 +78,31 @@ struct Function {
   std::string name;
   std::vector<Variable> parameters;
   StatementPtr body; // null: only announced
+
+  // Of one that belongs to a class.
+  std::string owner = {};
+  bool isInside = false; // written in the { } of the class
+  bool isStatic = false, isPrivate = false;
+  struct Start { // Name(int a) : field(a) { }
+    int line;
+    std::string field;
+    std::vector<ExpressionPtr> values;
+  };
+  std::vector<Start> starts = {};
+  bool isConstructor() const { return !owner.empty() && name == owner; }
 };
 
 struct Structure {
   int line;
   std::string name;
   std::vector<Variable> fields;
+  bool hasConstructor = false;
 };
 
 struct Enumeration {
   int line;
   std::string name; // can be empty
+  std::string owner; // the class around it
   bool isClass;
   std::vector<std::pair<std::string, ExpressionPtr>> values;
 };

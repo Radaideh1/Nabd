@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lexer.h"
+#include "arduino.h"
 
 #include <algorithm>
 #include <charconv>
@@ -213,7 +214,7 @@ private:
 
 class Preprocessor {
 public:
-  Preprocessor(std::string_view source, const Board &board) : lexer_(source) {
+  Preprocessor(std::string_view source, const Board &board) : source_(source) {
     Token one;
     one.kind = Kind::Whole;
     one.whole = 1;
@@ -223,13 +224,28 @@ public:
   }
 
   std::vector<Token> run() {
+    Lexer lexer(source_);
+    read(lexer, false);
+    Token end;
+    end.line = out_.empty() || out_.back().line == 0 ? lexer.line() : out_.back().line;
+    out_.push_back(end);
+    return std::move(out_);
+  }
+
+private:
+  // The program, or one of our own libraries. Their lines have the number 0, so
+  // that a message names the line of the program that led there.
+  void read(Lexer &lexer, bool isLibrary) {
+    const std::size_t conditions = conditions_.size();
     std::vector<Token> pending; // lines without #, in which a macro can go over several
     const auto flush = [&] {
       expand(pending, out_, {}, 0);
       pending.clear();
     };
-    while (!lexer_.atEnd()) {
-      std::vector<Token> line = lexer_.nextLine();
+    while (!lexer.atEnd()) {
+      std::vector<Token> line = lexer.nextLine();
+      if (isLibrary)
+        for (Token &t : line) t.line = 0;
       if (!line.empty() && line[0].is("#")) {
         flush();
         directive(line);
@@ -238,14 +254,9 @@ public:
       }
     }
     flush();
-    if (!conditions_.empty()) fail(conditions_.back().line, "This #if has no #endif.");
-    Token end;
-    end.line = out_.empty() ? lexer_.line() : out_.back().line;
-    out_.push_back(end);
-    return std::move(out_);
+    if (conditions_.size() > conditions) fail(conditions_.back().line, "This #if has no #endif.");
   }
 
-private:
   struct Condition {
     int line;
     bool on, done; // done: one of its branches was taken, or none can be
@@ -288,8 +299,14 @@ private:
     if (line.size() >= 3 && line[2].kind == Kind::Text) name = line[2].text;
     else
       for (std::size_t i = 3; i < line.size() && !line[i].is(">"); ++i) name += line[i].text;
-    if (std::find(std::begin(kHeaders), std::end(kHeaders), name) == std::end(kHeaders))
-      fail(line[0].line, "The library " + name + " is not available in the simulator yet.");
+    if (const std::optional<std::string_view> source = arduinoSource(name)) {
+      if (!included_.insert(name).second) return;
+      Lexer lexer(*source);
+      return read(lexer, true);
+    }
+    if (std::find(std::begin(kHeaders), std::end(kHeaders), name) != std::end(kHeaders)) return;
+    if (line.size() >= 3 && line[2].kind == Kind::Text && name.ends_with(".h") && !name.starts_with("Adafruit")) fail(line[0].line, "The file " + name + " is not available in the simulator. A program must be in one file.");
+    fail(line[0].line, "The library " + name + " is not available in the simulator yet.");
   }
 
   void define(const std::vector<Token> &line, const std::string &name) {
@@ -412,7 +429,8 @@ private:
     return left;
   }
 
-  Lexer lexer_;
+  std::string_view source_;
+  std::set<std::string, std::less<>> included_;
   std::map<std::string, Macro> macros_;
   std::vector<Condition> conditions_;
   std::vector<Token> out_;
