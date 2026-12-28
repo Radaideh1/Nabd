@@ -15,7 +15,11 @@ Pins, symbols and texts are our own work.
 | Blocks | multiplexers, decoders, 7-segment decoder |
 | 74 series | 117 chips |
 | 4000 series | 67 chips |
-| Analog parts | ground, resistor, potentiometer, capacitor, inductor, switch in a line |
+| Analog parts | ground, resistor, potentiometer, capacitor, inductor |
+| Analog switches | switch and push button in a line, changeover switch, relay, fuse |
+| Analog chips | op-amp, comparator, optocoupler, ULN2003, regulators 7805, 7812, AMS1117 and LM317 |
+| Sensors | photo resistor, photo diode, photo transistor, NTC, PTC, LM35, TMP36, soil moisture, water level, rain, gas, force, flex, microphone, reed switch, Hall sensor, tilt, vibration, touch, motion |
+| Lamps, motors and sound | lamp, RGB LED, buzzer, DC motor, fan, water pump, solenoid |
 | Analog diodes | diode, Schottky diode, Zener diode, LED with two pins, bridge rectifier |
 | Analog transistors | NPN and PNP transistor, N-channel and P-channel MOSFET |
 | Analog sources | battery, voltage source, current source, sine source, square wave source |
@@ -38,29 +42,25 @@ The parts for sensors, boards, displays and networks and their order are in [iot
 |---|---|
 | 4006, 4505, 4519, 4531, 4731, 7439, 74199 | No pinout that we are sure of. A chip with wrong pins would teach something wrong. Each one can be added when we have its data sheet |
 | ASCII key, 4x4 matrix switch | The matrix needs contacts that conduct in both directions |
-| Stepper and DC motor, car, rocket, window | Animations; possible with the present engine |
+| Stepper motor, car, rocket, window | Animations; possible with the present engine |
 | 4051 to 4053, 4066 | Analog switches: signals pass in both directions |
 | Bus with several bits as one wire | Changes the editor and the file format |
 
 ## Analog parts still missing
 
-The analog engine (folder `analog/`) follows circuits through time. The next
-steps are agreed in `CLAUDE.md`: analog and digital parts in one circuit comes next.
-
-What is not part of these steps, by how many students need it:
+By how many students need it:
 
 | Order | Parts | Used by |
 |---|---|---|
-| 1 | fuse, lamp, push button and changeover switch | all fields of engineering, physics |
-| 2 | frequency response, transformer, crystal | communications, power |
-| 3 | Darlington pairs, JFETs | electronics |
-| 4 | ideal op-amp, comparator, controlled sources, voltage reference and regulator | electronics, control, biomedical |
-| 5 | 555 timer, A/D and D/A converter, opto isolator, relay: here both engines meet | mechatronics, embedded systems |
-| 6 | DC and stepper motor, buzzer, speaker, photo diode, photo transistor, photo resistor | mechatronics, IoT |
-| 7 | SCR, triac, diac, IGBT, unijunction transistor | power electronics |
-| 8 | function blocks: integrator, differentiator, summer, gain, limiter, multiplier, divider, transfer function, slew rate | control |
-| 9 | PLL, VCO, modulators, variable gain amplifiers, analog multiplexers, named amplifiers and references (AD620, AD633, REFxx ...) | communications, instrumentation |
-| 10 | MESFETs, vacuum tubes, tunnel and Shockley diodes, coupled cores | few courses |
+| 1 | frequency response, transformer, crystal | communications, power |
+| 2 | Darlington pairs, JFETs | electronics |
+| 3 | controlled sources, voltage reference | electronics, control, biomedical |
+| 4 | 555 timer, A/D and D/A converter: here both engines meet | mechatronics, embedded systems |
+| 5 | stepper motor (step I7), speaker | mechatronics, IoT |
+| 6 | SCR, triac, diac, IGBT, unijunction transistor | power electronics |
+| 7 | function blocks: integrator, differentiator, summer, gain, limiter, multiplier, divider, transfer function, slew rate | control |
+| 8 | PLL, VCO, modulators, variable gain amplifiers, analog multiplexers, named amplifiers and references (AD620, AD633, REFxx ...) | communications, instrumentation |
+| 9 | MESFETs, vacuum tubes, tunnel and Shockley diodes, coupled cores | few courses |
 
 Only for drawing, without any function in a simulation: connectors (DB, IDC, SIP,
 jacks, AC plugs), antennas, cables, warning signs, resistor packs as a package. They

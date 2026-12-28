@@ -554,3 +554,43 @@ rise more than once, so all bits become X and not only the lowest.
   engines in one circuit, so that was the first step. The list of parts is in `docs/iot.md`.
 - The network of the later steps is simulated inside the program. It works without the
   internet, needs no accounts and always gives the same result.
+
+## 55. Two new ideal elements for sensors, relays and chips
+
+- A current that is steered by a voltage somewhere else (`Builder::transfer`). Op-amps, optocouplers, motors and
+  sensors with an output are made of it, together with the elements that were there.
+- A contact that closes above one voltage and opens below a lower one (`Builder::contact`). It moves between two
+  steps, never within one, and the step before ends right after the voltage was passed. So a relay that
+  switches itself off buzzes and does not hang the program.
+- The slider of a sensor has a quantity with a unit and limits (lux, °C, ppm ...), and may be logarithmic. The solver
+  knows only the percent, the window shows the value.
+- A push button in a line goes back when it is let go, but is held for at least one slice of time, so that a
+  quick click is not lost. Its position is not saved.
+
+## 56. Models of sensors, outputs and analog chips
+
+General teaching models. What they leave out:
+
+- **Sensors** follow the usual equations (power law for light, gas and force; the B equation for NTC; 10 mV for each
+  degree for LM35 and TMP36). They react at once. A gas sensor needs no time to heat up.
+- **Op-amp** and **comparator**: gain of a million, 40 and 20 mA at most, output between the supplies. No slew rate,
+  no bandwidth, no input current. An output of a comparator is an open collector and needs a pull-up resistor.
+- **Relay**: pulls at 70 % of its voltage and lets go at 20 %. The coil has an inductance, so that a diode is needed
+  beside it.
+- **Fuse**: warms with the square of the current. It melts above 1.22 times its current, at twice the
+  current after 50 ms. Reset puts in a new one.
+- **DC motor**: resistance, inductance, and a voltage that grows with the speed. The slider is the load at the shaft, which
+  grows with the speed too. Fan and pump are motors with a fixed load. The drawing never turns faster than 3 times a second, so that the eye can follow.
+- **Regulators**: need a higher voltage at the input (2 V more, or 1.1 V for the AMS1117). They do not warm up.
+- **Optocoupler**: the current at the output is a share of that at the input. The sides are insulated from each
+  other, so each may have its own ground.
+- The buzzer sounds by itself and is shown, not heard. A passive one needs a program and comes with step I3. The sound level
+  module was left out: the microphone and a comparator do the same.
+
+## 57. Programs for the boards are written in Visual Studio Code
+
+- Decided by the project owner on 2026-12-28. CircuitLab gets no editor for code. An editor of our own would cost a lot of
+  work and stay worse than the one that students use anyway.
+- A board in the circuit points to a file (`.ino`). CircuitLab opens it in Visual Studio Code, watches it and takes
+  it over after each saving. It works with any other editor too.
+- What executes the program is still open, see `docs/iot.md`.

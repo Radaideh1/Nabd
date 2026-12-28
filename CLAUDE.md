@@ -126,7 +126,7 @@ Feedback loops are legal (latches, ring oscillators). The engine must never hang
 
 Do them in order. Each one ends with a working, tested, committed state.
 
-**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. Analog steps A1 to A5 are done. IoT step I1 is done. `docs/library.md` lists what exists and what is missing.
+**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. Analog steps A1 to A5 are done. IoT steps I1 and I2 are done. `docs/library.md` lists what exists and what is missing.
 
 | # | Goal | Done when |
 |---|------|-----------|
@@ -166,7 +166,7 @@ Where both engines meet (`io/bridge.h`): a digital output is 0 V or 5 V behind 5
 | I9 | LoRa, BLE, RFID, GNSS, Modbus, CAN | A sensor node reaches a gateway through LoRa |
 | I10 | Batteries, chargers, sleep, power budget | The simulator tells how long a node runs on its battery |
 
-How programs run on the boards must be decided with the user before I3, see `docs/iot.md`.
+Programs are written in Visual Studio Code: a board points to its `.ino` file, the app opens it there, watches it and reloads it after saving. No code editor in the app. What executes the program must still be decided with the user before I3, see `docs/iot.md`.
 
 **After M5 (backlog, one item at a time, only when asked):** buses, truth table generator, K-map, circuit from boolean expression, user-made subcircuits, Arabic UI.
 

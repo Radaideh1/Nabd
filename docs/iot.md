@@ -10,7 +10,7 @@ and has a test.
 | # | Adds | Done when |
 |---|------|-----------|
 | I1 | Digital and analog parts in one circuit | **Done.** A gate drives an LED through a resistor and a transistor |
-| I2 | Sensors and outputs that need no program | A light sensor with a comparator switches a lamp through a relay |
+| I2 | Sensors and outputs that need no program | **Done.** A light sensor with a comparator switches a lamp through a relay |
 | I3 | The first board with a program: pins, analog inputs, PWM, time, serial monitor | "Blink", "button" and "read a potentiometer" run on an Arduino UNO |
 | I4 | More boards, and circuits with 3.3 V | The same program runs on an ESP32; 5 V at one of its pins gives a warning |
 | I5 | Buses (UART, I²C, SPI, 1-Wire) and the sensors on them | A weather station prints temperature, humidity and pressure |
@@ -24,11 +24,11 @@ Each step ends like the milestones: tested, described, committed, tried by the u
 
 ## Parts of each step
 
-**I2, without a program.** Photo resistor, photo diode, photo transistor; NTC and PTC
+**I2, without a program (done).** Photo resistor, photo diode, photo transistor; NTC and PTC
 thermistor, LM35, TMP36; soil moisture, rain and water level; gas sensors of the MQ family;
-force and flex sensor; microphone and sound level; reed switch, Hall sensor, tilt and vibration
-switch, touch sensor, PIR motion sensor; push button, changeover switch. Lamp, buzzer (active
-and passive), DC motor, fan, pump, solenoid, relay, fuse, RGB LED. Op-amp (LM358), comparator (LM393),
+force and flex sensor; microphone; reed switch, Hall sensor, tilt and vibration
+switch, touch sensor, PIR motion sensor; push button, changeover switch. Lamp, active buzzer
+(the passive one needs a program: I3), DC motor, fan, pump, solenoid, relay, fuse, RGB LED. Op-amp (LM358), comparator (LM393),
 opto isolator (PC817), Darlington driver (ULN2003); regulators 7805, 7812, LM317, AMS1117.
 
 **I3 and I4, boards.** Arduino UNO, NANO, MEGA 2560; ESP32 DevKit, ESP32-S3, ESP32-C3, ESP8266;
@@ -61,9 +61,22 @@ TVS diode and protection, supervisor, sleep of the boards.
   what a program and a meter can see, not in every register.
 - PCB design.
 
+## Where programs are written: Visual Studio Code
+
+Decided on 2026-12-28 by the project owner. There is no editor for code in CircuitLab. A board
+has a file (`.ino`):
+
+- "Open in VS Code" opens it, and makes a small example first if there is none.
+- CircuitLab watches the file. After each saving it takes over the new program and starts the board again.
+- Mistakes are shown with the number of the line, and a click opens that line in VS Code.
+- The project file keeps the path relative to itself, so that a folder can be handed in or passed on.
+- Any other editor works too. If VS Code is missing, the program says so and offers the usual editor of the system.
+
+An extension for VS Code, with the simulation or its messages inside of it, can come later. It is not needed for this.
+
 ## Open question
 
-How programs run on the boards must be decided before I3:
+VS Code writes a program but does not run it. What executes it in the circuit must be decided before I3:
 
 - **Built-in interpreter for Arduino programs.** Works offline and without installing anything, is the same for all
   boards, can show each line and variable. It supports a part of C++ and the usual functions
@@ -71,4 +84,5 @@ How programs run on the boards must be decided before I3:
 - **Emulation of the processor.** Runs real firmware exactly, but needs one emulator for each family (AVR, Xtensa, RISC-V, ARM) and
   a compiler that the student must install.
 
-The first one is recommended. Nothing prevents the emulation of an ATmega328P later.
+The first one is recommended. The emulation of an ATmega328P with a `.hex` file that PlatformIO made in VS Code can
+follow later, for programs that need a library which the interpreter does not know.

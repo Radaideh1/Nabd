@@ -41,6 +41,9 @@ To start with a finished circuit, open one under File > Examples.
 - Analog and digital parts can be wired together. A digital output gives 0 V or 5 V behind 50 Ω and
   stands 40 mA. An input reads 1 above 3 V and 0 below 2 V, and in between it keeps its level.
   Point at such a wire to see both. Try File > Examples > Digital with analog.
+- Sensors have a slider for what they feel: light, temperature, moisture and more. Click along it. Reed, Hall, tilt
+  and motion sensors change with a click; hold the push button, touch and vibration sensor down.
+- A fuse that melted is replaced by Simulation > Reset. Try File > Examples > Sensors and outputs.
 - Press F2 to name the selected component. The right mouse button opens a menu.
 - Gates with 3, 4, 6 and 8 inputs are at the end of the list.
 
