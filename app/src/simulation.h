@@ -10,9 +10,11 @@
 #include "signal_log.h"
 
 #include <QElapsedTimer>
+#include <QColor>
 #include <QObject>
 #include <QTimer>
 
+#include <array>
 #include <optional>
 #include <set>
 
@@ -82,6 +84,8 @@ public:
     std::string output;                 // sent with Serial, the last part of it
     std::uint64_t sent = 0;             // bytes of all output
     double light = 0, lightSum = 0;     // of the LED on the board: 1 is always on
+    std::optional<QRgb> color;          // of an RGB LED that is on, as bright as can be
+    std::array<double, 3> colorSum{};
   };
   const Program *program(io::ItemId board) const; // null for other components
   // The mistake that keeps it from running, or ended it.

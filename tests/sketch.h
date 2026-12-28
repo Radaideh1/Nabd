@@ -11,10 +11,10 @@
 struct Sketch {
   static constexpr mcu::Nanoseconds kMicrosecond = 1000, kMillisecond = 1'000'000, kSecond = 1'000'000'000;
 
-  explicit Sketch(const std::string &source) : machine(translated(source), mcu::esp32()) {}
+  explicit Sketch(const std::string &source, const mcu::Board &board = mcu::esp32()) : machine(translated(source, board), board) {}
 
-  static std::shared_ptr<const mcu::Program> translated(const std::string &source) {
-    mcu::Compiled result = mcu::compile(source, mcu::esp32());
+  static std::shared_ptr<const mcu::Program> translated(const std::string &source, const mcu::Board &board) {
+    mcu::Compiled result = mcu::compile(source, board);
     if (!result.errors.empty()) FAIL("line " << result.errors[0].line << ": " << result.errors[0].text);
     REQUIRE(result.program);
     return result.program;

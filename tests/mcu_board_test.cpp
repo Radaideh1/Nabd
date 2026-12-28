@@ -170,8 +170,36 @@ TEST_CASE("typical mistakes with pins are explained", "[mcu]") {
   CHECK(note("pinMode(35, INPUT_PULLUP);") == "GPIO 35 has no resistor inside for INPUT_PULLUP. Use one in the circuit.");
   CHECK(note("pinMode(99, OUTPUT);") == "The board has no GPIO 99.");
   CHECK(note("pinMode(7, OUTPUT);") == "GPIO 7 cannot be used: it belongs to the flash memory of the board.");
-  CHECK(note("analogRead(5);") == "GPIO 5 cannot measure voltages. analogRead() works at GPIO 32 to 39 and some others.");
+  CHECK(note("analogRead(5);") == "GPIO 5 cannot measure voltages. analogRead() works at GPIO 0, 2, 4, 12 to 15, 25 to 27, 32 to 36 and 39.");
   CHECK(note("Serial.println(1);") == "Serial.begin(115200) is missing in setup(), so nothing is sent.");
   CHECK(note("digitalRead(4);") == "pinMode(4, INPUT) is missing for digitalRead().");
   CHECK(note("pinMode(4, OUTPUT); analogWrite(4, 10); digitalWrite(4, LOW);").starts_with("GPIO 4 is used by analogWrite(), ledc or tone()."));
+}
+
+TEST_CASE("the RGB LED of a board, and what differs between the boards", "[mcu]") {
+  const auto after = [](const std::string &body, const mcu::Board &board) {
+    Sketch s("void setup() { " + body + " }\nvoid loop() { delay(1); }", board);
+    s.until(10 * kMs);
+    const auto c = s.machine.color();
+    return std::to_string(c.red) + " " + std::to_string(c.green) + " " + std::to_string(c.blue) + (s.machine.notes().empty() ? "" : " " + s.machine.notes()[0].text);
+  };
+  for (const mcu::Board *board : {&mcu::esp32s3(), &mcu::esp32s2(), &mcu::esp32c3(), &mcu::esp32c6()}) {
+    CAPTURE(board->name);
+    CHECK(after("pinMode(LED_BUILTIN, OUTPUT); digitalWrite(LED_BUILTIN, HIGH);", *board) == "64 64 64");
+    CHECK(after("digitalWrite(LED_BUILTIN, HIGH); digitalWrite(LED_BUILTIN, LOW);", *board) == "0 0 0");
+    CHECK(after("rgbLedWrite(RGB_BUILTIN, 255, 20, 0);", *board) == "255 20 0");
+    CHECK(after("neopixelWrite(PIN_RGB_LED, 0, RGB_BRIGHTNESS, 300);", *board) == "0 64 255");
+    CHECK(after("rgbLedWrite(4, 1, 2, 3);", *board).starts_with("0 0 0 There is no RGB LED at GPIO 4."));
+    CHECK(after("analogWrite(LED_BUILTIN, 9);", *board).starts_with("0 0 0 LED_BUILTIN is an RGB LED on this board."));
+  }
+  CHECK(after("rgbLedWrite(2, 1, 2, 3);", mcu::esp32()) == "0 0 0 This board has no RGB LED for rgbLedWrite().");
+  CHECK(after("analogRead(30);", mcu::esp32s3()) == "0 0 0 GPIO 30 cannot be used: it belongs to the flash memory of the board.");
+  CHECK(after("analogRead(21);", mcu::esp32s3()) == "0 0 0 GPIO 21 cannot measure voltages. analogRead() works at GPIO 1 to 20.");
+  CHECK(after("analogRead(7);", mcu::esp32c3()) == "0 0 0 GPIO 7 cannot measure voltages. analogRead() works at GPIO 0 to 5.");
+  CHECK(after("dacWrite(17, 9);", mcu::esp32s2()) == "0 0 0");
+  CHECK(after("dacWrite(4, 9);", mcu::esp32s2()) == "0 0 0 dacWrite() works only at GPIO 17 and 18.");
+  CHECK(after("dacWrite(4, 9);", mcu::esp32c3()).ends_with("This board has no DAC for dacWrite(). Use analogWrite()."));
+  CHECK(after("pinMode(46, OUTPUT);", mcu::esp32s2()).ends_with("GPIO 46 can only be an input. Use another pin."));
+  CHECK(after("ledcSetup(6, 1000, 8);", mcu::esp32c6()).ends_with("ledc has the channels 0 to 5 on this board."));
+  CHECK(after("ledcSetup(6, 1000, 8);", mcu::esp32s3()) == "0 0 0");
 }

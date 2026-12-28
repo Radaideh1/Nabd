@@ -132,6 +132,7 @@ struct Machine::State {
 
   std::vector<Pin> pins;
   bool changed = false; // a pin, not yet told
+  Color color;
   Nanoseconds toneEnds = kNever; // the first one
   std::array<Timer, 8> timers{};
   std::array<std::int64_t, 16> duties{};
@@ -169,7 +170,7 @@ struct Machine::State {
     frameEnd = base + program->procedures[0].frame;
     texts.clear(), freeTexts.clear();
     textBytes = 0, textLimit = 32 * 1024;
-    timers = {}, duties = {};
+    timers = {}, duties = {}, color = {};
     byPin = false;
     writeBits = 8, readBits = kAdcBits, writeFrequency = 1000;
     wait = {}, inInterrupt = false, interruptsOn = true;
@@ -363,7 +364,8 @@ struct Machine::State {
   static std::string name(std::int64_t number) { return "GPIO " + std::to_string(number); }
   Pin *find(std::int64_t number) {
     if (number >= 0 && number < static_cast<std::int64_t>(pins.size()) && pins[static_cast<std::size_t>(number)].gpio) return &pins[static_cast<std::size_t>(number)];
-    if (number >= 6 && number <= 11 && board.name == "ESP32") note(name(number) + " cannot be used: it belongs to the flash memory of the board.");
+    if (number == board.colorNumber) note("LED_BUILTIN is an RGB LED on this board. It works with digitalWrite() and rgbLedWrite() only.");
+    else if (number >= board.flash.first && number <= board.flash.last) note(name(number) + " cannot be used: it belongs to the flash memory of the board.");
     else note("The board has no " + name(number) + ".");
     return nullptr;
   }
@@ -390,6 +392,7 @@ struct Machine::State {
   }
 
   void pinMode(std::int64_t number, std::int64_t mode) {
+    if (number == board.colorNumber) return; // it needs none
     const bool isOutput = mode == 3 || mode == 2;
     Pin *p = isOutput ? findOutput(number) : find(number);
     if (!p) return;
@@ -406,6 +409,11 @@ struct Machine::State {
   }
 
   void digitalWrite(std::int64_t number, bool high) {
+    if (number == board.colorNumber) {
+      constexpr std::uint8_t kBright = 64; // RGB_BRIGHTNESS
+      color = high ? Color{kBright, kBright, kBright} : Color{};
+      return;
+    }
     Pin *p = findOutput(number);
     if (!p) return;
     p->latch = high;
@@ -449,8 +457,8 @@ struct Machine::State {
     return true;
   }
   bool isChannel(std::int64_t channel) {
-    if (channel >= 0 && channel < 16) return true;
-    note("ledc has the channels 0 to 15.");
+    if (channel >= 0 && channel < board.channels) return true;
+    note("ledc has the channels 0 to " + std::to_string(board.channels - 1) + " on this board.");
     return false;
   }
   // The channel that belongs to the first value of ledcWrite().
@@ -465,7 +473,7 @@ struct Machine::State {
     for (const Pin &p : pins)
       if (p.channel >= 0) used[static_cast<std::size_t>(p.channel)] = true;
     // One with a timer of its own first.
-    for (std::size_t i = 0; i < 16; i += 2)
+    for (std::size_t i = 0; i < static_cast<std::size_t>(board.channels); i += 2)
       if (!used[i] && !used[i + 1]) return static_cast<int>(i);
     note("There are no more channels for " + name(number) + ".");
     return -1;
@@ -768,7 +776,7 @@ void Machine::State::library(const Instruction &i) {
   case Lib::AnalogReadMilliVolts: {
     const std::int64_t number = whole(0);
     Pin *p = find(number);
-    if (p && !p->gpio->analog) note(name(number) + " cannot measure voltages. analogRead() works at GPIO 32 to 39 and some others."), p = nullptr;
+    if (p && !p->gpio->analog) note(name(number) + " cannot measure voltages. analogRead() works at GPIO " + board.list(&Gpio::analog) + "."), p = nullptr;
     if (!p) {
       push(0);
       break;
@@ -789,12 +797,22 @@ void Machine::State::library(const Instruction &i) {
   case Lib::DacWrite: {
     const std::int64_t number = whole(0);
     Pin *p = find(number);
-    if (p && !p->gpio->dac) note("dacWrite() works only at GPIO 25 and 26."), p = nullptr;
+    if (p && !p->gpio->dac) {
+      const std::string pinsWithDac = board.list(&Gpio::dac);
+      note(pinsWithDac.empty() ? "This board has no DAC for dacWrite(). Use analogWrite()." : "dacWrite() works only at GPIO " + pinsWithDac + ".");
+      p = nullptr;
+    }
     if (!p) break;
     if (whole(1) < 0 || whole(1) > 255) note("dacWrite() takes values from 0 to 255.");
     endPulses(*p);
     p->isPulsed = true;
     change(*p, {PinState::Mode::Output, board.volts * static_cast<double>(std::clamp<std::int64_t>(whole(1), 0, 255)) / 255});
+    break;
+  }
+  case Lib::ColorWrite: {
+    const auto level = [&](int n) { return static_cast<std::uint8_t>(std::clamp<std::int64_t>(whole(n), 0, 255)); };
+    if (board.colorPin >= 0 && (whole(0) == board.colorNumber || whole(0) == board.colorPin)) color = {level(1), level(2), level(3)};
+    else note(board.colorPin >= 0 ? "There is no RGB LED at GPIO " + std::to_string(whole(0)) + ". That of the board is RGB_BUILTIN." : "This board has no RGB LED for rgbLedWrite().");
     break;
   }
   case Lib::LedcSetup: {
@@ -1192,6 +1210,8 @@ const PinState &Machine::pin(int number) const {
   static const PinState kNone;
   return number >= 0 && static_cast<std::size_t>(number) < state_->pins.size() ? state_->pins[static_cast<std::size_t>(number)].state : kNone;
 }
+
+Machine::Color Machine::color() const { return state_->color; }
 
 void Machine::setLevel(int number, bool high) {
   State &s = *state_;

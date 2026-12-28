@@ -38,6 +38,7 @@ struct ComponentValues {
   double turn = 0;
   std::vector<double> currents = {};
   double light = 0;
+  std::optional<QRgb> color = {};      // of that light, if it can have any
   bool faulty = false;                 // it causes the fault that is reported
   bool operator==(const ComponentValues &) const = default;
 };

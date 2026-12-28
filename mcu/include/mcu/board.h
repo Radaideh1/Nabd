@@ -3,7 +3,9 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace mcu {
 
@@ -27,10 +29,23 @@ struct Board {
   std::span<const Gpio> pins;
   std::span<const Constant> constants; // names for the program, such as LED_BUILTIN
   std::span<const std::string_view> macros; // defined as 1, for #ifdef
+  struct Range {
+    int first, last;
+  } flash;       // pins that belong to the memory of the module
+  int channels;  // of ledc
+  // An LED with a chip of its own that gives it any color: the pin, and the
+  // number that stands for it in digitalWrite() and rgbLedWrite().
+  int colorPin = -1, colorNumber = -1;
 
   const Gpio *find(std::int64_t number) const; // null if there is no such pin
+  std::string list(bool Gpio::*what) const;    // their numbers, such as "0, 2 and 12 to 15"
 };
 
 const Board &esp32();
+const Board &esp32s3();
+const Board &esp32s2();
+const Board &esp32c3();
+const Board &esp32c3mini(); // the small one, with a plain LED
+const Board &esp32c6();
 
 } // namespace mcu

@@ -59,6 +59,10 @@ public:
 
   const Board &board() const;
   const PinState &pin(int number) const; // of board().pins
+  struct Color {
+    std::uint8_t red = 0, green = 0, blue = 0;
+  };
+  Color color() const; // of the LED at board().colorPin
   void setLevel(int number, bool high);  // as the circuit has it now
   // Nothing outside decides the level. The pin keeps the last one, unless it has a
   // resistor inside.

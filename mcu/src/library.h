@@ -10,7 +10,7 @@ namespace mcu {
 // What a program can call. The compiler knows only this table, the machine does the work.
 enum class Lib : std::uint16_t {
   PinMode, DigitalWrite, DigitalRead, AnalogRead, AnalogReadMilliVolts, AnalogWrite, AnalogWriteResolution, AnalogWriteFrequency, AnalogReadResolution,
-  DacWrite, LedcSetup, LedcAttachPin, LedcAttach, LedcWrite, LedcDetach, LedcWriteTone, Tone, NoTone,
+  DacWrite, ColorWrite, LedcSetup, LedcAttachPin, LedcAttach, LedcWrite, LedcDetach, LedcWriteTone, Tone, NoTone,
   Delay, DelayMicroseconds, Yield, Millis, Micros, PulseIn, AttachInterrupt, DetachInterrupt, NoInterrupts, Interrupts,
   Random, RandomSeed, Map, Bit, BitRead, BitSet, LowByte, HighByte,
   Power, Root, Sine, Cosine, Tangent, ArcSine, ArcCosine, ArcTangent, ArcTangent2, Exponential, Logarithm, Logarithm10, Floor, Ceiling, Round, Truncate, Remainder, Hypotenuse, IsNan, IsInfinite,

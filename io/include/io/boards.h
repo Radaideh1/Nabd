@@ -21,8 +21,10 @@ struct BoardType {
   std::string_view part; // id of its analog::PartType
   const mcu::Board &board;
   std::span<const int> pins; // for each pin of the part: the number for the program, or kNoGpio
-  std::uint32_t enable;      // the pin that holds the processor in reset
-  int led;                   // number of the pin with an LED on the board
+  std::uint32_t enable;      // the pin that holds the processor in reset, or kNoEnable
+  int led;                   // number of the pin with a plain LED on the board, or kNoGpio
+  bool ledOnLow = false;     // it lights while the pin is LOW
+  static constexpr std::uint32_t kNoEnable = UINT32_MAX;
 };
 inline constexpr int kNoGpio = -1;
 const BoardType *findBoard(std::string_view part); // null for all other types
@@ -70,7 +72,7 @@ private:
     bool stopped = false; // it waits for answer()
     bool ended = false;   // by a mistake
     std::vector<bool> levels; // of each pin
-    bool mustStart() const { return held == levels[type->enable]; }
+    bool mustStart() const { return type->enable < levels.size() && held == levels[type->enable]; }
     bool active() const { return !held && (!ended || stopped); }
     double time() const { return start + static_cast<double>(machine->time()) * 1e-9; }
   };

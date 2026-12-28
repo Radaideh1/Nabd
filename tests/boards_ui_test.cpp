@@ -289,3 +289,31 @@ TEST_CASE("text for the board, several boards, and too much voltage", "[boards-u
   CHECK_FALSE(w.sim.faulty(first));
   w.screenshot("board_overload");
 }
+
+TEST_CASE("each board can be placed and shows its LED", "[boards-ui]") {
+  Lab w;
+  w.sim.setRunning(false);
+  int x = -60;
+  for (const char *type : {"esp32", "esp32s3", "esp32c3", "esp32c3mini", "esp32c6", "esp32s2"}) {
+    CAPTURE(type);
+    const ItemId board = w.drop(type, {x, 0});
+    x += 24;
+    w.sim.setProgramText(board, "void setup() { pinMode(LED_BUILTIN, OUTPUT); digitalWrite(LED_BUILTIN, LOW); }\nvoid loop() { delay(50); digitalWrite(LED_BUILTIN, HIGH); }");
+    REQUIRE(w.sim.program(board)->translated);
+    const bool small = std::string(type) == "esp32c3mini"; // its LED lights while the pin is LOW
+    w.sim.advance(0.02);
+    CHECK((w.sim.program(board)->light > 0.3) == small);
+    w.run(0.1);
+    w.sim.advance(0.02);
+    CHECK((w.sim.program(board)->light > 0.3) == !small);
+    const bool plain = small || std::string(type) == "esp32";
+    CHECK(w.sim.program(board)->color.has_value() == !plain);
+    if (plain) continue;
+    w.sim.setProgramText(board, "void setup() { rgbLedWrite(RGB_BUILTIN, 0, 100, 50); }\nvoid loop() { }");
+    w.run(0.1);
+    CHECK(w.sim.program(board)->color == std::optional<QRgb>(qRgb(0, 255, 128)));
+  }
+  w.trigger("Fit circuit");
+  w.screenshot("boards_all");
+  CHECK(w.sim.problem() == Problem::None);
+}

@@ -17,6 +17,29 @@ constexpr int kEsp32Pins[] = {
     23, 22, 1, 3, 21, 19, 18, 5, 17, 16, 4, 2, 15, kNoGpio, kNoGpio,           // ... GND 3V3
 };
 
+// The others are named after the boards of Espressif: the left side from top to
+// bottom with the antenna at the top, then the right side.
+constexpr int kS3Pins[] = {
+    kNoGpio, kNoGpio, kNoGpio, 4, 5, 6, 7, 15, 16, 17, 18, 8, 3, 46, 9, 10, 11, 12, 13, 14, kNoGpio, kNoGpio, // 3V3 3V3 RST ... 5V GND
+    kNoGpio, 43, 44, 1, 2, 42, 41, 40, 39, 38, 37, 36, 35, 0, 45, 48, 47, 21, 20, 19, kNoGpio, kNoGpio,       // GND ... GND GND
+};
+constexpr int kC3Pins[] = {
+    kNoGpio, kNoGpio, kNoGpio, 2, 3, kNoGpio, kNoGpio, kNoGpio, 0, 1, 10, kNoGpio, kNoGpio, kNoGpio, kNoGpio, // GND 3V3 3V3 ... GND RST GND ... GND 5V 5V GND
+    kNoGpio, 21, 20, kNoGpio, 9, 8, kNoGpio, 7, 6, 5, 4, kNoGpio, 18, 19, kNoGpio,                            // GND where there is no number
+};
+constexpr int kC3MiniPins[] = {
+    0, 1, 2, 3, 4, kNoGpio, kNoGpio, kNoGpio, // ... 3V3 GND 5V
+    21, 20, 10, 9, 8, 7, 6, 5,
+};
+constexpr int kC6Pins[] = {
+    kNoGpio, kNoGpio, 4, 5, 6, 7, 0, 1, 8, 10, 11, 2, 3, kNoGpio, kNoGpio, kNoGpio, // 3V3 RST ... 5V GND, not connected
+    kNoGpio, 16, 17, 15, 23, 22, 21, 20, 19, 18, 9, kNoGpio, 13, 12, kNoGpio, kNoGpio, // GND ... GND ... GND, not connected
+};
+constexpr int kS2Pins[] = {
+    kNoGpio, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, kNoGpio, kNoGpio, // 3V3 ... 5V GND
+    kNoGpio, kNoGpio, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 26, 21, 20, 19, 18, // GND RST ...
+};
+
 // Between these parts of its supply an input keeps its level.
 constexpr double kLow = 0.25, kHigh = 0.75;
 constexpr std::uint64_t kInstructionsPerCheck = 200'000;
@@ -26,7 +49,14 @@ constexpr double kApart = 5e-6; // seconds
 } // namespace
 
 const BoardType *findBoard(std::string_view part) {
-  static const BoardType kTypes[] = {{"esp32", mcu::esp32(), kEsp32Pins, 0, 2}};
+  static const BoardType kTypes[] = {
+      {"esp32", mcu::esp32(), kEsp32Pins, 0, 2},
+      {"esp32s3", mcu::esp32s3(), kS3Pins, 2, kNoGpio},
+      {"esp32c3", mcu::esp32c3(), kC3Pins, 6, kNoGpio},
+      {"esp32c3mini", mcu::esp32c3mini(), kC3MiniPins, BoardType::kNoEnable, 8, true},
+      {"esp32c6", mcu::esp32c6(), kC6Pins, 1, kNoGpio},
+      {"esp32s2", mcu::esp32s2(), kS2Pins, 22, kNoGpio},
+  };
   const auto it = std::find_if(std::begin(kTypes), std::end(kTypes), [part](const BoardType &t) { return t.part == part; });
   return it == std::end(kTypes) ? nullptr : &*it;
 }

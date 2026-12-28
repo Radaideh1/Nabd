@@ -19,6 +19,8 @@ constexpr LibraryFunction kFunctions[] = {
     {"analogReadResolution", Lib::AnalogReadResolution, 'v', "i"},
     {"analogSetAttenuation", Lib::Yield, 'v', "i"},
     {"dacWrite", Lib::DacWrite, 'v', "ii", 1000},
+    {"rgbLedWrite", Lib::ColorWrite, 'v', "iiii", 60'000},
+    {"neopixelWrite", Lib::ColorWrite, 'v', "iiii", 60'000},
     {"ledcSetup", Lib::LedcSetup, 'd', "iui", 1000},
     {"ledcAttachPin", Lib::LedcAttachPin, 'v', "ii", 1000},
     {"ledcAttach", Lib::LedcAttach, 'b', "iui", 1000},

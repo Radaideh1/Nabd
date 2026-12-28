@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
+#include <set>
 
 using Catch::Matchers::WithinAbs;
 using Catch::Matchers::WithinRel;
@@ -26,6 +28,12 @@ const core::Registry &registry() {
   }();
   return all;
 }
+
+// Pins of the supply, counted on the drawings of the boards.
+struct Supply {
+  std::uint32_t ground, volts3, volts5;
+};
+const std::map<std::string, Supply> kSupplies{{"esp32", {13, 29, 14}}, {"esp32s3", {42, 0, 20}}, {"esp32c3", {29, 2, 13}}, {"esp32c3mini", {6, 5, 7}}, {"esp32c6", {27, 0, 13}}, {"esp32s2", {21, 0, 19}}};
 
 struct Bench {
   io::Circuit circuit;
@@ -49,12 +57,14 @@ struct Bench {
     return circuit.analogParts.size() - 1;
   }
   // GPIO numbers with their nets; -1 is ground, -2 is 3V3, -3 is EN.
-  io::ItemId board(const std::string &program, const std::vector<std::pair<int, std::uint32_t>> &wires) {
-    const io::BoardType *type = io::findBoard("esp32");
+  io::ItemId board(const std::string &program, const std::vector<std::pair<int, std::uint32_t>> &wires, const char *name = "esp32") {
+    const io::BoardType *type = io::findBoard(name);
+    REQUIRE(type);
+    const Supply supply = kSupplies.at(name);
     std::vector<std::uint32_t> nets(type->pins.size(), kOpen);
     for (const auto &[gpio, net] : wires)
-      nets[gpio == -1 ? 13U : gpio == -2 ? 29U : gpio == -3 ? 0U : static_cast<std::size_t>(std::find(type->pins.begin(), type->pins.end(), gpio) - type->pins.begin())] = net;
-    const io::ItemId id = circuit.analogItems.at(part("esp32", nets));
+      nets.at(gpio == -1 ? supply.ground : gpio == -2 ? supply.volts3 : gpio == -3 ? type->enable : static_cast<std::size_t>(std::find(type->pins.begin(), type->pins.end(), gpio) - type->pins.begin())) = net;
+    const io::ItemId id = circuit.analogItems.at(part(name, nets));
     const mcu::Compiled result = mcu::compile(program, type->board);
     if (!result.errors.empty()) FAIL(result.errors[0].line << ": " << result.errors[0].text);
     programs[id] = result.program;
@@ -141,6 +151,67 @@ TEST_CASE("potentiometer: a program measures a voltage", "[boards]") {
   b.set(pot, 1);
   b.run(0.1);
   CHECK(b.output(id) == "0\r\n");
+}
+
+TEST_CASE("every board blinks, reads a button and measures a voltage", "[boards]") {
+  struct Pins {
+    int light, button, knob;
+  };
+  const std::map<std::string, Pins> used{{"esp32", {4, 5, 34}}, {"esp32s3", {42, 47, 1}}, {"esp32c3", {10, 19, 3}}, {"esp32c3mini", {7, 21, 4}}, {"esp32c6", {23, 15, 6}}, {"esp32s2", {33, 21, 12}}};
+  REQUIRE(used.size() == kSupplies.size());
+  for (const auto &[name, pins] : used) {
+    CAPTURE(name);
+    Bench b;
+    const auto id = b.board("const int light = " + std::to_string(pins.light) + ", button = " + std::to_string(pins.button) + ", knob = " + std::to_string(pins.knob) +
+                                ";\nvoid setup() { " + kSerial + "pinMode(light, OUTPUT); pinMode(button, INPUT_PULLUP); }\nvoid loop() { digitalWrite(light, !digitalRead(button)); Serial.println(analogRead(knob)); delay(10); }",
+                            {{pins.light, 1}, {pins.button, 2}, {pins.knob, 3}, {-2, 4}, {-1, 0}}, name.c_str());
+    b.part("resistor", {1, 0}, {1000});
+    const auto button = b.part("contact", {2, 0});
+    b.part("potentiometer", {4, 0, 3}, {10e3}, 0.5);
+    b.start();
+    b.run(0.005);
+    CHECK(b.volts(1) < 0.01);
+    CHECK_THAT(b.volts(4), WithinAbs(3.3, 0.001));
+    CHECK(b.output(id) == "2047\r\n");
+    b.set(button, 1);
+    b.run(0.01);
+    CHECK_THAT(b.volts(1), WithinAbs(3.3 * 1000 / 1030, 1e-6));
+    CHECK(b.boards.machine(id)->notes().empty());
+    CHECK_FALSE(b.boards.machine(id)->error());
+  }
+}
+
+TEST_CASE("the pins of a board fit together in all layers", "[boards]") {
+  for (const auto &[name, supply] : kSupplies) {
+    CAPTURE(name);
+    const io::BoardType &type = *io::findBoard(name);
+    const analog::PartType &part = *analog::findPartType(name);
+    REQUIRE(type.pins.size() == part.pins);
+    std::set<int> seen;
+    for (const int gpio : type.pins)
+      if (gpio != io::kNoGpio) CHECK((type.board.find(gpio) && seen.insert(gpio).second));
+    CHECK((type.led == io::kNoGpio ? type.board.colorPin >= 0 && !type.board.find(type.board.colorNumber) : type.board.find(type.led) != nullptr));
+    for (const mcu::Constant &c : type.board.constants)
+      if (c.name != "RGB_BRIGHTNESS" && c.value != type.board.colorNumber) CHECK(type.board.find(c.value));
+    // A pin of the processor is only driven by the program, the others do not need one.
+    std::vector<std::uint32_t> nets(part.pins);
+    for (std::uint32_t pin = 0; pin < part.pins; ++pin) nets[pin] = pin + 1;
+    analog::Simulator sim;
+    sim.setCircuit({{&part, {}, 0, nets}, {analog::findPartType("ground"), {}, 0, {0}}}, part.pins + 1);
+    std::uint32_t grounds = 0;
+    for (std::uint32_t pin = 0; pin < part.pins; ++pin) {
+      CAPTURE(pin);
+      const auto volts = sim.solution().voltages[pin + 1];
+      if (type.pins[pin] != io::kNoGpio) CHECK_FALSE(volts);
+      else if (volts && std::abs(*volts) < 1e-9) ++grounds;
+      else if (volts) CHECK((std::abs(*volts - 3.3) < 1e-6 || (*volts > 4.6 && *volts < 5.001)));
+    }
+    CHECK(grounds >= 1);
+    CHECK_THAT(sim.solution().voltages[supply.ground + 1].value_or(9), WithinAbs(0, 1e-9));
+    CHECK_THAT(sim.solution().voltages[supply.volts3 + 1].value_or(9), WithinAbs(3.3, 1e-6));
+    CHECK(sim.solution().voltages[supply.volts5 + 1].value_or(0) > 4.6);
+    if (type.enable != io::BoardType::kNoEnable) CHECK_THAT(sim.solution().voltages[type.enable + 1].value_or(9), WithinAbs(3.3, 1e-6));
+  }
 }
 
 TEST_CASE("a level changes for the program at the right moment", "[boards]") {

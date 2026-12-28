@@ -10,6 +10,7 @@
 #include <functional>
 #include <limits>
 #include <numbers>
+#include <map>
 #include <random>
 
 using namespace analog;
@@ -545,6 +546,8 @@ TEST_CASE("a part alone or half connected is no fault") {
 }
 
 TEST_CASE("Kirchhoff's laws hold in random circuits with these parts") {
+  const std::map<std::string_view, std::vector<std::uint32_t>> kGrounds{
+      {"esp32", {13, 28}}, {"esp32s3", {21, 22, 42, 43}}, {"esp32c3", {0, 5, 7, 11, 14, 15, 18, 21, 26, 29}}, {"esp32c3mini", {6}}, {"esp32c6", {14, 16, 27, 30}}, {"esp32s2", {20, 21}}};
   std::mt19937 random(11);
   std::vector<const PartType *> types;
   for (const PartType &type : partTypes())
@@ -563,7 +566,8 @@ TEST_CASE("Kirchhoff's laws hold in random circuits with these parts") {
       for (const Parameter &p : type->parameters) values.push_back(p.standard);
       std::vector<std::uint32_t> pins;
       for (std::uint32_t pin = 0; pin < type->pins; ++pin) pins.push_back(pick(7));
-      if (type->id == "esp32") pins[13] = pins[28] = 0; // its ground pins are like the ground symbol
+      if (const auto grounds = kGrounds.find(type->id); grounds != kGrounds.end())
+        for (const std::uint32_t pin : grounds->second) pins[pin] = 0; // they are like the ground symbol
       b.parts.push_back({type, std::move(values), pick(101) / 100.0, std::move(pins)});
       b.add("resistor", {pick(7), 3 + pick(4)}, {100.0 * (1 + pick(100))});
     }

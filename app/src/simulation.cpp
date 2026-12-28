@@ -318,8 +318,17 @@ void Simulation::takeLoads(double seconds) {
   loadTime_ += seconds;
   for (auto &[id, program] : programs_)
     if (const mcu::Machine *machine = boards_.machine(id)) {
-      const mcu::PinState &pin = machine->pin(io::findBoard(programOrigins_.at(id).type)->led);
-      if (pin.drives() && pin.volts > 0) program.lightSum += seconds * (pin.mode == mcu::PinState::Mode::Pulses ? pin.duty : 1);
+      const io::BoardType &board = *io::findBoard(programOrigins_.at(id).type);
+      if (board.led == io::kNoGpio) {
+        const mcu::Machine::Color c = machine->color();
+        const std::array<std::uint8_t, 3> now{c.red, c.green, c.blue};
+        for (std::size_t i = 0; i < 3; ++i) program.colorSum[i] += seconds * now[i] / 255.0;
+        continue;
+      }
+      const mcu::PinState &pin = machine->pin(board.led);
+      if (!pin.drives()) continue;
+      const double high = pin.volts <= 0 ? 0 : pin.mode == mcu::PinState::Mode::Pulses ? pin.duty : 1;
+      program.lightSum += seconds * (board.ledOnLow ? 1 - high : high);
     }
   for (std::size_t i = 0; i < loads_.size(); ++i)
     if (const analog::Part &part = analog_.parts()[i]; part.type->load) loadSums_[i] += seconds * part.type->load(part, analog_.solution().parts[i]);
@@ -357,7 +366,16 @@ void Simulation::describe(io::ItemId component, std::string &chosen, bool &moved
 
 void Simulation::showLoads() {
   if (loadTime_ <= 0) return;
-  for (auto &[id, program] : programs_) program.light = std::exchange(program.lightSum, 0.0) / loadTime_;
+  for (auto &[id, program] : programs_) {
+    program.light = std::exchange(program.lightSum, 0.0) / loadTime_;
+    const std::array<double, 3> color = std::exchange(program.colorSum, {});
+    const double most = *std::max_element(color.begin(), color.end());
+    program.color.reset();
+    if (most <= 0) continue;
+    program.light = std::pow(std::min(1.0, most / loadTime_), 0.4); // a quarter of the light looks like more than half
+    const auto part = [&](std::size_t i) { return static_cast<int>(std::lround(255 * color[i] / most)); };
+    program.color = qRgb(part(0), part(1), part(2));
+  }
   for (std::size_t i = 0; i < loads_.size(); ++i) {
     loads_[i] = std::exchange(loadSums_[i], 0.0) / loadTime_;
     // Stays marked until something is changed, so that it can be read.
