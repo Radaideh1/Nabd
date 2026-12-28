@@ -12,13 +12,7 @@ namespace {
 
 using core::Params;
 
-constexpr double kThin = 0.12;
-
 bool isOn(const Params &p, const SymbolState &state) { return state.value.value_or(p.initial) == core::Logic::One; }
-
-// For words: on a symbol that stands upright they run along it, so that they
-// do not cover each other.
-int along(const SymbolState &state) { return state.rotation + state.rotation % 2; }
 
 void setWidth(QPainter &g, double width) {
   QPen pen = g.pen();
@@ -42,28 +36,9 @@ void lightAt(QPainter &g, QPointF at) {
   for (const double shift : {-0.45, 0.45}) arrow(g, at + QPointF(shift - 0.8, -1.2), at + QPointF(shift, 0));
 }
 
-// --- Sliders: a line with a knob, and what it stands for below ---
+// --- Sliders ---
 
-constexpr double kSliderHalf = 1.7;
-constexpr unsigned kSliderStep = 5; // percent
-unsigned percentOf(const Params &p, const SymbolState &state) { return state.number.value_or(p.data.empty() ? 50 : p.data[0]); }
-
-void drawSlider(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state, QPointF center) {
-  g.save();
-  setWidth(g, kThin);
-  line(g, center.x() - kSliderHalf, center.y(), center.x() + kSliderHalf, center.y());
-  g.setBrush(colors.line);
-  g.drawEllipse(center + QPointF(-kSliderHalf + 2 * kSliderHalf * percentOf(p, state) / 100, 0), 0.35, 0.35);
-  g.restore();
-  drawText(g, state.chosen.c_str(), center + QPointF(0, 1.05), along(state), 11);
-}
-// Only near the line, so that a click on the symbol can also just select it.
-template <int XTenths, int YTenths> std::optional<unsigned> sliderNear(QPointF at) {
-  at -= QPointF(XTenths / 10.0, YTenths / 10.0);
-  if (at.y() < -0.7 || at.y() > 1.7) return std::nullopt;
-  const double steps = std::round((at.x() + kSliderHalf) / (2 * kSliderHalf) * 100 / kSliderStep);
-  return static_cast<unsigned>(std::clamp(steps, 0.0, 100.0 / kSliderStep)) * kSliderStep;
-}
+template <int XTenths, int YTenths> std::optional<Choice> sliderNear(QPointF at) { return sliderAt(at, {XTenths / 10.0, YTenths / 10.0}); }
 
 // --- Sensors with two pins ---
 

@@ -391,11 +391,13 @@ TEST_CASE("part types are complete") {
       CHECK(p.low <= p.standard);
       CHECK(p.standard <= p.high);
     }
-    const Quantity &q = type.quantity;
-    CHECK(q.low < q.high);
-    CHECK((!q.powers || q.low > 0));
-    CHECK(q.start <= 100);
-    CHECK((type.setting == Setting::Slider || q.unit[0] == 0));
+    for (std::size_t i = 0; i < type.sliders(); ++i) {
+      const Quantity &q = type.quantityOf(i);
+      CHECK(q.low < q.high);
+      CHECK((!q.powers || q.low > 0));
+      CHECK(q.start <= 100);
+    }
+    CHECK((type.setting == Setting::Slider || (type.quantity.unit[0] == 0 && type.more.empty())));
   }
   CHECK(findPartType("and") == nullptr);
 }

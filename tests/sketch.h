@@ -26,6 +26,7 @@ struct Sketch {
       switch (machine.run(time)) {
       case mcu::Machine::Stop::Pin: ++changes; break;
       case mcu::Machine::Stop::Voltage: machine.answer(volts); break;
+      case mcu::Machine::Stop::Bus: machine.answer(mcu::Reply{mcu::Reply::Kind::NoAnswer}); break;
       case mcu::Machine::Stop::Budget: break;
       case mcu::Machine::Stop::Time:
       case mcu::Machine::Stop::Ended: return;

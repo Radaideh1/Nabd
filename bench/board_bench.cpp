@@ -6,12 +6,14 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <string_view>
 
 namespace {
 
 struct Case {
   const char *name, *program;
   bool filtered; // GPIO 4 with a resistor and a capacitor instead of an LED
+  const char *sensor = nullptr; // at GPIO 21 and 22, or at GPIO 5
 };
 constexpr Case kCases[] = {
     {"blink", "void setup() { pinMode(4, OUTPUT); } void loop() { digitalWrite(4, HIGH); delay(500); digitalWrite(4, LOW); delay(500); }", false},
@@ -22,6 +24,9 @@ constexpr Case kCases[] = {
     {"PWM of 5 kHz on an LED", "void setup() { ledcAttach(4, 5000, 8); ledcWrite(4, 99); } void loop() { delay(1000); }", false},
     {"PWM of 1 kHz on a capacitor", "void setup() { analogWrite(4, 99); } void loop() { delay(1000); }", true},
     {"calculates all the time", "float x = 1; void setup() { } void loop() { for (int i = 0; i < 1000; i++) x = x * 1.0001 + i; }", false},
+    {"BME280 all the time", "#include <Adafruit_BME280.h>\nAdafruit_BME280 b; float t; void setup() { b.begin(0x76); } void loop() { t = b.readTemperature(); }", false, "bme280"},
+    {"DHT22 every two seconds", "#include <DHT.h>\nDHT d(5, DHT22); float t; void setup() { d.begin(); } void loop() { t = d.readTemperature(); delay(2000); }", false, "dht22"},
+    {"DS18B20 all the time", "#include <DallasTemperature.h>\nOneWire w(5); DallasTemperature s(&w); float t; void setup() { s.begin(); } void loop() { t = s.getTempCByIndex(0); }", false, "ds18b20"},
 };
 
 } // namespace
@@ -34,15 +39,25 @@ int main() {
     const io::BoardType *type = io::findBoard("esp32");
     const mcu::Compiled compiled = mcu::compile(test.program, type->board);
     io::Circuit c;
-    c.netCount = 3;
+    c.netCount = 6;
     std::vector<std::uint32_t> nets(type->pins.size(), kOpen);
     nets[13] = 0;
     nets[25] = 1; // GPIO 4
+    nets[29] = 3, nets[19] = 4, nets[16] = 5, nets[22] = 4; // 3.3 V, SDA, SCL, GPIO 5
+    if (test.sensor && std::string_view(test.sensor) != "bme280") nets[19] = nets[16] = kOpen;
+    else nets[22] = kOpen;
     c.analogParts.push_back({analog::findPartType("esp32"), {}, 0, nets});
     c.analogParts.push_back({analog::findPartType("resistor"), {test.filtered ? 10e3 : 220.0}, 0, {1, 2}});
     if (test.filtered) c.analogParts.push_back({analog::findPartType("capacitor"), {1e-6}, 0, {2, 0}});
     else c.analogParts.push_back({analog::findPartType("lightdiode"), {2, 0.03}, 0, {2, 0}});
-    c.analogItems = {1, 2, 3};
+    c.analogItems = {1, 2, 3, 4, 5};
+    c.analogParts.push_back({analog::findPartType("resistor"), {4700}, 0, {3, 4}});
+    if (test.sensor) {
+      const analog::PartType *sensor = analog::findPartType(test.sensor);
+      c.analogParts.push_back({sensor, std::vector<double>(sensor->parameters.size()), 0.5, sensor->pins == 4 ? std::vector<std::uint32_t>{3, 0, 5, 4} : std::vector<std::uint32_t>{3, 4, 0}});
+    } else {
+      c.analogItems.pop_back();
+    }
     core::Simulator digital(io::buildNetlist(c, registry));
     io::Bridge bridge(c, registry);
     io::Boards boards;
@@ -50,9 +65,9 @@ int main() {
     analog::Simulator analog;
     analog.setLongestStep(8e-3);
     analog.setCircuit(c.analogParts, c.netCount);
-    boards.takeLevels(analog.solution());
+    boards.takeLevels(analog);
     bridge.restart(digital, analog);
-    constexpr double kSeconds = 0.5;
+    constexpr double kSeconds = 1;
     const auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < 30; ++i) bridge.run(digital, analog, kSeconds / 30, {1000, {}, {}, &boards});
     const double needed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();

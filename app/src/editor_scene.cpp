@@ -106,7 +106,7 @@ void EditorScene::updateValues() {
   for (const auto &[id, item] : wires_) item->setValue(simulation_.wireValue(id), simulation_.wireUnstable(id), simulation_.wireVoltage(id));
   for (const auto &[id, item] : junctions_) item->setValue(simulation_.junctionValue(id));
   for (const auto &[id, item] : components_) {
-    ComponentValues values{simulation_.inputPosition(id), simulation_.number(id), {}};
+    ComponentValues values{simulation_.inputPosition(id), simulation_.numbers(id), {}};
     for (std::uint32_t pin = 0; pin < item->pinCount(); ++pin)
       if (const auto value = simulation_.pinValue(id, pin)) values.pins.push_back(*value);
     values.reading = simulation_.reading(id);
@@ -115,6 +115,7 @@ void EditorScene::updateValues() {
     values.details = simulation_.details(id);
     values.faulty = simulation_.faulty(id);
     if (const auto *program = simulation_.program(id)) values.light = program->light, values.color = program->color;
+    if (simulation_.hasPower(id) == true) values.light = 1;
     item->setValues(std::move(values));
   }
 }
@@ -518,8 +519,8 @@ void EditorScene::mouseReleaseEvent(QGraphicsSceneMouseEvent *event) {
     simulation_.toggle(pressedItem_);
     if (const auto pad = components_.find(pressedItem_); pad != components_.end()) {
       const Symbol *symbol = findSymbol(editor_.document().components.at(pressedItem_).type);
-      if (const auto number = symbol->numberAt ? symbol->numberAt(pad->second->mapFromScene(at) / kGrid) : std::nullopt)
-        simulation_.chooseNumber(pressedItem_, *number);
+      if (const auto choice = symbol->numberAt ? symbol->numberAt(pad->second->mapFromScene(at) / kGrid) : std::nullopt)
+        simulation_.chooseNumber(pressedItem_, choice->number, choice->slider);
     }
     return;
   }

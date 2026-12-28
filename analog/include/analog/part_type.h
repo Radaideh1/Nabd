@@ -95,7 +95,8 @@ struct Part {
   std::vector<double> values; // one for each parameter of the type
   double setting = 0;         // see Setting
   std::vector<std::uint32_t> nets; // for each pin; kOpen if not connected
-  std::vector<Drive> drives = {};  // for each pin of a board; none if empty
+  std::vector<Drive> drives = {};  // for each pin of a board or a device; none if empty
+  std::vector<double> more = {};   // where the other sliders stand, see PartType::more
   bool operator==(const Part &) const = default;
 };
 
@@ -126,6 +127,7 @@ struct Quantity {
   double low = 0, high = 100;
   bool powers = false; // equal steps multiply the value
   unsigned start = 50; // percent
+  bool named = false;  // its name is worth showing beside the value
 };
 
 // Something to tell about a part with more than two pins.
@@ -148,14 +150,18 @@ struct PartType {
   double (*load)(const Part &, const PartResult &) = nullptr;
   std::span<const Measure> measures = {};
   Quantity quantity = {}; // for a slider
+  std::span<const Quantity> more = {}; // for parts with several sliders: those after the first
   // Its sources are only inside, to describe how it behaves. Without others it does
   // nothing, so a missing ground is not worth a message.
   bool needsSupply = false;
   bool manyLights = false; // the current of each pin is worth showing
+
+  std::size_t sliders() const { return setting == Setting::Slider ? 1 + more.size() : 0; }
+  const Quantity &quantityOf(std::size_t slider) const { return slider == 0 ? quantity : more[slider - 1]; }
 };
 
-// The value of the quantity where the slider stands.
-double chosen(const Part &part);
+// The value of the quantity where a slider stands.
+double chosen(const Part &part, std::size_t slider = 0);
 
 std::span<const PartType> partTypes();
 // Not in partTypes(), because nobody draws them: a digital output and a digital

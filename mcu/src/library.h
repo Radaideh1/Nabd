@@ -23,6 +23,7 @@ enum class Lib : std::uint16_t {
   Join, SameText, OrderText, FromWhole, FromReal, FromCharacter, FromText,
   Length, CharacterAt, Part, IndexOf, IndexOfCharacter, LastIndexOf, LastIndexOfCharacter, ToInt, ToFloat, Equals, EqualsIgnoreCase, StartsWith, EndsWith, ToCharArray,
   SetCharacter, MakeUpper, MakeLower, Trim, Replace, Remove, Reserve,
+  WireBegin, WireExchange, // what Wire.h is made of
   Restart, FreeHeap,
 };
 

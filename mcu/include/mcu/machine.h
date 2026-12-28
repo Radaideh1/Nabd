@@ -33,6 +33,26 @@ struct PinState {
   bool operator==(const PinState &) const = default;
 };
 
+// What a program sends to another chip over I2C, and wants back from it.
+struct Transfer {
+  int sda = -1, scl = -1; // numbers of its pins
+  int address = 0;        // 7 bits
+  std::vector<std::uint8_t> out;
+  std::size_t in = 0; // bytes that it asks for. Never both.
+  bool stop = true;   // else the next one belongs to it
+};
+struct Reply {
+  enum class Kind : std::uint8_t {
+    Done,
+    NoAnswer, // to the address
+    Refused,  // one of the bytes
+    Stuck,    // the wires are not HIGH
+  } kind = Kind::Done;
+  std::vector<std::uint8_t> in;
+  std::size_t taken = 0; // bytes until one was refused
+  std::string note;      // for the user, if something seems wrong
+};
+
 // A processor with a program. It has a time of its own and knows nothing of the
 // circuit: whoever runs it tells the levels at its pins and looks at what it does.
 // The same program with the same levels always does the same.
@@ -47,6 +67,7 @@ public:
     Time,    // `until` is reached
     Pin,     // the program just changed one of pins()
     Voltage, // it waits for the voltage at voltagePin(), see answer()
+    Bus,     // it waits for the answer to transfer()
     Budget,  // it did enough for now; call run() again
     Ended,   // it made a mistake, see error(); nothing happens any more
   };
@@ -69,6 +90,8 @@ public:
   void setFloating(int number, bool floating);
   int voltagePin() const;
   void answer(std::optional<double> volts); // empty: nothing decides it
+  const Transfer *transfer() const; // null if it does not wait for one
+  void answer(const Reply &reply);
 
   std::string takeOutput();             // sent with Serial since the last call
   void receive(const std::string &text); // for Serial.read()

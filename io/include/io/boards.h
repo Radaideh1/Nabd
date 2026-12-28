@@ -2,6 +2,7 @@
 #pragma once
 
 #include "analog/solver.h"
+#include "devices/device.h"
 #include "io/circuit.h"
 #include "mcu/machine.h"
 
@@ -29,8 +30,8 @@ struct BoardType {
 inline constexpr int kNoGpio = -1;
 const BoardType *findBoard(std::string_view part); // null for all other types
 
-// The processors in a circuit. Each has a time of its own, which Bridge keeps
-// together with that of the circuit.
+// The processors in a circuit, and the sensors that talk to them. Each has a time
+// of its own, which Bridge keeps together with that of the circuit.
 class Boards {
 public:
   // For each board that has a program without mistakes.
@@ -39,27 +40,43 @@ public:
   // Those that stay the same go on; one with another program starts at `now`.
   void set(const Circuit &circuit, const Programs &programs, double now);
   void restart(double now); // all of them
-  bool empty() const { return boards_.empty(); }
+  bool empty() const { return boards_.empty() && devices_.empty(); }
 
   // Puts what the pins do now into the analog parts.
   void drive(std::vector<analog::Part> &parts) const;
   // The voltages between which the inputs keep their level.
   void addLimits(std::vector<analog::Limit> &limits) const;
-  void takeLevels(const analog::Solution &solution);
+  void takeLevels(const analog::Simulator &analog);
 
   // Lets all of them run, but not much beyond the first moment that needs the
   // circuit. Returns that moment, or `until`. Asks `goOn` now and then, and
   // returns early when it says no.
   double run(double until, const std::function<bool()> &goOn);
-  // An enable pin changed: answer() has to be called before run().
+  // An enable pin or the supply of a sensor changed: answer() has to be called before run().
   bool mustStart() const;
   // Does what they wait for at this moment. True if pins changed.
-  bool answer(double now, const analog::Solution &solution);
+  bool answer(double now, const analog::Simulator &analog);
 
   mcu::Machine *machine(ItemId item); // null without a program
   const mcu::Machine *machine(ItemId item) const { return const_cast<Boards *>(this)->machine(item); }
 
+  // Whether a sensor has the voltage that it needs; empty for all other parts.
+  std::optional<bool> hasPower(ItemId item) const;
+
 private:
+  struct Gadget { // a sensor
+    ItemId item;
+    std::size_t part;
+    const devices::DeviceType *type;
+    std::vector<std::uint32_t> nets;
+    std::unique_ptr<devices::Device> device; // null without power
+    bool level = false; // of the pin that it listens to
+    bool fresh = false; // the power came or went, so its wires changed
+    std::vector<double> felt, values;
+    std::vector<std::optional<double>> volts;
+    devices::World world(double now) const;
+  };
+  void takeLevels(Gadget &gadget, const analog::Simulator &analog);
   struct One {
     ItemId item;
     std::size_t part; // in the analog circuit
@@ -77,7 +94,10 @@ private:
     double time() const { return start + static_cast<double>(machine->time()) * 1e-9; }
   };
   void begin(One &one, double now);
+  // Lets the sensors on these two wires answer.
+  mcu::Reply exchange(const One &one, const mcu::Transfer &transfer, double now);
   std::vector<One> boards_;
+  std::vector<Gadget> devices_;
 };
 
 } // namespace io

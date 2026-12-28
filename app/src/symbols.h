@@ -15,7 +15,8 @@ namespace app {
 
 // Looks of the component types. A type of core::Registry becomes usable in the
 // editor by adding one entry in symbols.cpp, or in chip_symbols.cpp for a chip.
-// Those of analog::partTypes() are in analog_symbols.cpp and device_symbols.cpp.
+// Those of analog::partTypes() are in analog_symbols.cpp, device_symbols.cpp,
+// board_symbols.cpp and module_symbols.cpp.
 
 struct SymbolColors {
   QColor line;
@@ -28,15 +29,21 @@ struct SymbolState {
   std::optional<core::Logic> value;
   QColor lit; // fill of an LED or button that is on
   std::span<const core::Logic> pins; // values, or empty while not simulated
-  std::optional<unsigned> number;    // chosen on a key pad or slider
+  std::span<const unsigned> numbers; // chosen on a key pad or on each slider
   std::string reading;               // of a meter or motor, UTF-8
   double load = 0;                   // of an LED: 1 is the most it stands
   std::span<const double> values;    // of the parameters of an analog part
-  std::string chosen = {};           // what the slider of a sensor stands for, UTF-8
+  std::string chosen = {};           // what the sliders of a sensor stand for, one in a line, UTF-8
   bool moved = false;                // the contacts of a relay, or a fuse that melted
   double turn = 0;                   // degrees, of a motor
   std::span<const double> currents = {}; // into each pin, the average since the last frame
-  double light = 0;                  // of the LED on a board
+  double light = 0;                  // of the LED on a board or module
+};
+
+// A key of a key pad, or where one of the sliders is to stand, in percent.
+struct Choice {
+  unsigned number = 0;
+  std::size_t slider = 0;
 };
 
 struct PinShape {
@@ -56,7 +63,7 @@ struct Symbol {
   // For the palette, about 7 by 5 grid steps. Null: use draw().
   void (*icon)(QPainter &, const SymbolColors &) = nullptr;
   // For parts with a number to choose: the one at a point of the symbol.
-  std::optional<unsigned> (*numberAt)(QPointF) = nullptr;
+  std::optional<Choice> (*numberAt)(QPointF) = nullptr;
 };
 
 const std::vector<Symbol> &symbols();              // in palette order

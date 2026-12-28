@@ -68,6 +68,8 @@ public:
   // How much an LED or another part that can break has to stand; 1 is the most.
   // The average since the last frame, so that fast changes do not flicker.
   double load(io::ItemId component) const;
+  // Whether a sensor for programs has its supply; empty for all other parts.
+  std::optional<bool> hasPower(io::ItemId component) const { return boards_.hasPower(component); }
   // More about how it looks, see SymbolState.
   void describe(io::ItemId component, std::string &chosen, bool &moved, double &turn, std::vector<double> &currents) const;
 
@@ -97,8 +99,9 @@ public:
 
   // Where a switch, button or pulser stands; empty for other components.
   std::optional<core::Logic> inputPosition(io::ItemId component) const;
-  // The number chosen on a key pad, or the percent of a slider; empty for other components.
-  std::optional<unsigned> number(io::ItemId component) const;
+  // The number chosen on a key pad, or the percent of each slider; empty for other components.
+  std::vector<unsigned> numbers(io::ItemId component) const;
+  std::optional<unsigned> number(io::ItemId component) const; // the first of them
 
   // Wires that keep changing, if the circuit does not settle.
   bool unstable() const { return !unstableNets_.empty(); }
@@ -130,7 +133,7 @@ public slots:
   void toggle(io::ItemId component);        // switches only, also analog ones
   void pressButton(io::ItemId component);   // buttons and pulsers only
   void releaseButton(io::ItemId component);
-  void chooseNumber(io::ItemId component, unsigned number); // key pads and sliders only
+  void chooseNumber(io::ItemId component, unsigned number, std::size_t slider = 0); // key pads and sliders only
   void nextNumber(io::ItemId component);
 
 signals:
@@ -193,7 +196,7 @@ private:
   std::map<io::ItemId, double> turns_;   // degrees, of motors
   std::set<io::ItemId> overloaded_;      // since the last change
   std::map<io::ItemId, core::Logic> positions_; // of switches and buttons, also analog switches
-  std::map<io::ItemId, unsigned> numbers_;      // of key pads and sliders
+  std::map<std::pair<io::ItemId, std::size_t>, unsigned> numbers_; // of key pads and of each slider
   std::set<io::ItemId> released_; // buttons that go up after the next run
 
   QTimer timer_;

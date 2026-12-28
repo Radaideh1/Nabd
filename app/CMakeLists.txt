@@ -19,6 +19,7 @@ add_library(app_ui STATIC
   src/examples.cpp src/examples.h
   src/items.cpp src/items.h
   src/main_window.cpp src/main_window.h
+  src/module_symbols.cpp
   src/palette.cpp src/palette.h
   src/program_files.cpp src/program_files.h
   src/signal_log.cpp src/signal_log.h

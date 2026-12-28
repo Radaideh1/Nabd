@@ -971,6 +971,270 @@ void loop() {
   return d.doc;
 }
 
+// --- Sensors with a program ---
+
+constexpr std::uint32_t kPin22 = 16, kPin21 = 19, kPin18 = 21, kPin5 = 22, kPin4 = 25, kFiveVoltPin = 14;
+
+void path(Drawing &d, ItemId from, std::uint32_t fromPin, ItemId to, std::uint32_t toPin, const edit::Path &corners) {
+  const WireEnd a = WireEnd::ofPin(from, fromPin), b = WireEnd::ofPin(to, toPin);
+  edit::Path all{edit::routeEnd(d.doc, a).point};
+  all.insert(all.end(), corners.begin(), corners.end());
+  all.push_back(edit::routeEnd(d.doc, b).point);
+  edit::addWire(d.doc, a, b, all);
+}
+// A module with VCC, GND, SCL and SDA right of a board at the origin. All of them
+// hang on the same four wires.
+ItemId addOnBus(Drawing &d, ItemId board, const char *type, int y, std::vector<double> values = {}) {
+  const ItemId id = d.addAnalog(type, {30, y}, 0, std::move(values));
+  path(d, board, kSupplyPin, id, 0, {{20, 14}, {20, y - 3}});
+  path(d, board, kGroundPin, id, 1, {{23, 12}, {23, y - 1}});
+  path(d, board, kPin22, id, 2, {{14, -12}, {14, y + 1}});
+  path(d, board, kPin21, id, 3, y + 3 == -6 ? edit::Path{} : edit::Path{{17, -6}, {17, y + 3}});
+  return id;
+}
+
+Document findOnBus() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Asks at every I2C address whether somebody is there.
+#include <Wire.h>
+
+void setup() {
+  Serial.begin(115200);
+  Wire.begin();  // SDA is GPIO 21 and SCL is GPIO 22
+}
+
+void loop() {
+  int found = 0;
+  for (int address = 1; address < 127; address++) {
+    Wire.beginTransmission(address);
+    if (Wire.endTransmission() == 0) {
+      Serial.printf("Found a sensor at 0x%02X\n", address);
+      found++;
+    }
+  }
+  Serial.printf("%d found\n\n", found);
+  delay(3000);
+}
+)");
+  addOnBus(d, board, "bme280", -9);
+  addOnBus(d, board, "bh1750", 5);
+  addOnBus(d, board, "mpu6050", 19);
+  return d.doc;
+}
+
+Document weatherStation() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// A weather station: two sensors share the same two wires.
+#include <Wire.h>
+#include <Adafruit_BME280.h>
+#include <BH1750.h>
+
+Adafruit_BME280 air;
+BH1750 light;
+
+void setup() {
+  Serial.begin(115200);
+  Wire.begin();
+  if (!air.begin(0x76)) {
+    Serial.println("No BME280 at 0x76. Check its wires!");
+    while (true) delay(1000);
+  }
+  light.begin();
+}
+
+void loop() {
+  Serial.printf("Temperature  %.1f C\n", air.readTemperature());
+  Serial.printf("Humidity     %.0f %%\n", air.readHumidity());
+  Serial.printf("Pressure     %.0f hPa\n", air.readPressure() / 100);
+  Serial.printf("Light        %.0f lx\n\n", light.readLightLevel());
+  delay(2000);
+}
+)");
+  addOnBus(d, board, "bme280", -9);
+  addOnBus(d, board, "bh1750", 5);
+  return d.doc;
+}
+
+Document tooWarm() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// The LED of the board goes on when it is too warm.
+#include <DHT.h>
+
+const int led = 2;
+DHT dht(4, DHT22);  // its data pin is at GPIO 4
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(led, OUTPUT);
+  dht.begin();
+}
+
+void loop() {
+  delay(2000);  // the DHT22 needs two seconds for each measurement
+  float temperature = dht.readTemperature();
+  float humidity = dht.readHumidity();
+  if (isnan(temperature) || isnan(humidity)) {
+    Serial.println("The sensor does not answer");
+    return;
+  }
+  digitalWrite(led, temperature > 28 ? HIGH : LOW);
+  Serial.printf("%.1f C, %.1f %%\n", temperature, humidity);
+}
+)");
+  const ItemId sensor = d.addAnalog("dht22", {28, 4});
+  path(d, board, kSupplyPin, sensor, 0, {{17, 14}, {17, 2}});
+  path(d, board, kPin4, sensor, 1, {{14, 6}, {14, 4}});
+  path(d, board, kGroundPin, sensor, 2, {{20, 12}, {20, 6}});
+  return d.doc;
+}
+
+Document twoThermometers() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Many thermometers can share one wire, because each has a number of its own.
+#include <OneWire.h>
+#include <DallasTemperature.h>
+
+OneWire wire(4);  // the data pin of all of them is at GPIO 4
+DallasTemperature sensors(&wire);
+
+void setup() {
+  Serial.begin(115200);
+  sensors.begin();
+  Serial.printf("%d thermometers\n", sensors.getDeviceCount());
+}
+
+void loop() {
+  sensors.requestTemperatures();  // takes 0.75 seconds
+  for (int i = 0; i < sensors.getDeviceCount(); i++) {
+    Serial.printf("Number %d: %.2f C\n", i + 1, sensors.getTempCByIndex(i));
+  }
+  delay(1000);
+}
+)");
+  const ItemId up = d.addAnalog("resistor", {14, 10}, 1, {4700});
+  path(d, board, kPin4, up, 0, {{14, 6}});
+  path(d, board, kSupplyPin, up, 1, {{14, 14}});
+  for (const int y : {-4, 6}) {
+    const ItemId sensor = d.addAnalog("ds18b20", {30, y}, 0, {}, y < 0 ? "Outside" : "Inside");
+    path(d, board, kSupplyPin, sensor, 0, {{20, 14}, {20, y - 2}});
+    path(d, board, kPin4, sensor, 1, y == 6 ? edit::Path{} : edit::Path{{17, 6}, {17, y}});
+    path(d, board, kGroundPin, sensor, 2, {{11, 12}, {11, 17}, {23, 17}, {23, y + 2}});
+  }
+  return d.doc;
+}
+
+Document parkingAid() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Measures a distance with sound. The LED of the board blinks faster when
+// something comes closer.
+const int trig = 5;
+const int echo = 18;
+const int led = 2;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(trig, OUTPUT);
+  pinMode(echo, INPUT);
+  pinMode(led, OUTPUT);
+}
+
+float distance() {
+  digitalWrite(trig, HIGH);  // a short pulse starts it
+  delayMicroseconds(10);
+  digitalWrite(trig, LOW);
+  long time = pulseIn(echo, HIGH);  // microseconds, there and back
+  return time * 0.0343 / 2;         // sound travels 0.0343 cm in one
+}
+
+void loop() {
+  float cm = distance();
+  Serial.printf("%.1f cm\n", cm);
+  if (cm < 100) {
+    digitalWrite(led, HIGH);
+    delay(50);
+    digitalWrite(led, LOW);
+  }
+  delay(constrain(cm * 5, 60, 500));
+}
+)");
+  const ItemId sensor = d.addAnalog("hcsr04", {36, 7});
+  const ItemId r1 = d.addAnalog("resistor", {20, 8}, 0, {1000}, "R1"), r2 = d.addAnalog("resistor", {14, 13}, 1, {2000}, "R2");
+  path(d, board, kFiveVoltPin, sensor, 0, {{-11, 14}, {-11, 24}, {26, 24}, {26, 4}});
+  path(d, board, kPin5, sensor, 1, {{29, 0}, {29, 6}});
+  path(d, r1, 1, sensor, 2, {});
+  path(d, board, kPin18, r1, 0, {{14, -2}, {14, 8}});
+  path(d, r1, 0, r2, 0, {{14, 8}});
+  const ItemId ground = d.addAnalog("ground", {14, 20});
+  path(d, r2, 1, ground, 0, {});
+  path(d, sensor, 3, ground, 0, {{29, 10}, {29, 18}});
+  path(d, board, kGroundPin, ground, 0, {{11, 12}, {11, 18}});
+  return d.doc;
+}
+
+Document spiritLevel() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// How is the board tilted? Gravity tells it.
+#include <Wire.h>
+#include <Adafruit_MPU6050.h>
+#include <Adafruit_Sensor.h>
+
+Adafruit_MPU6050 mpu;
+
+void setup() {
+  Serial.begin(115200);
+  if (!mpu.begin()) {
+    Serial.println("No MPU6050 found");
+    while (true) delay(1000);
+  }
+}
+
+void loop() {
+  sensors_event_t a, g, temp;
+  mpu.getEvent(&a, &g, &temp);
+  float x = a.acceleration.x, y = a.acceleration.y, z = a.acceleration.z;
+  float roll = atan2(y, z) * 180 / PI;
+  float pitch = atan2(-x, sqrt(y * y + z * z)) * 180 / PI;
+  Serial.printf("roll %.0f  pitch %.0f  turn %.0f per second\n", roll, pitch, g.gyro.z * 180 / PI);
+  delay(500);
+}
+)");
+  addOnBus(d, board, "mpu6050", -9);
+  return d.doc;
+}
+
+Document energyMeter() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Measures how much power a lamp takes from its battery.
+#include <Wire.h>
+#include <Adafruit_INA219.h>
+
+Adafruit_INA219 meter;
+float used = 0;  // milliwatt hours
+
+void setup() {
+  Serial.begin(115200);
+  meter.begin();
+}
+
+void loop() {
+  float volts = meter.getBusVoltage_V();
+  float current = meter.getCurrent_mA();
+  used += volts * current / 3600;  // for one second
+  Serial.printf("%.2f V  %.0f mA  %.0f mW  used %.3f mWh\n", volts, current, volts * current, used);
+  delay(1000);
+}
+)");
+  const ItemId meter = addOnBus(d, board, "ina219", -9);
+  const ItemId battery = d.addAnalog("battery", {42, -4}, 0, {9, 0.5}), key = d.addAnalog("contact", {52, -8}, 0, {}, "Lamp"), lamp = d.addAnalog("lamp", {60, -2}, 1, {9, 2});
+  d.wire(battery, 0, meter, 4);
+  path(d, meter, 5, key, 0, {{46, -8}, {46, -8}});
+  d.wire(key, 1, lamp, 0);
+  const ItemId ground = d.addAnalog("ground", {50, 8});
+  d.wire(battery, 1, ground, 0);
+  d.wire(lamp, 1, ground, 0);
+  return d.doc;
+}
+
 Document motorSwitch() {
   Drawing d;
   const ItemId battery = d.addAnalog("battery", {0, 10}, 0, {6, 0}), button = d.addAnalog("pushcontact", {10, 14}, 0, {}, "Go");
@@ -997,6 +1261,7 @@ const std::vector<Example> &examples() {
   static const char *const mixed = QT_TRANSLATE_NOOP("Examples", "Digital with analog");
   static const char *const sensors = QT_TRANSLATE_NOOP("Examples", "Sensors and outputs");
   static const char *const boards = QT_TRANSLATE_NOOP("Examples", "Boards with a program");
+  static const char *const modules = QT_TRANSLATE_NOOP("Examples", "Sensors with a program");
   static const char *const series74 = QT_TRANSLATE_NOOP("Examples", "74 series");
   static const char *const series4000 = QT_TRANSLATE_NOOP("Examples", "4000 series");
   static const std::vector<Example> all = {
@@ -1094,6 +1359,20 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Click the button: the program sees its pin go LOW and turns the LED on or off."), readButton},
       {boards, QT_TRANSLATE_NOOP("Examples", "Potentiometer and LED"),
        QT_TRANSLATE_NOOP("Examples", "Click along the potentiometer. The program measures its voltage, sets the brightness of the LED and prints both."), readPotentiometer},
+      {modules, QT_TRANSLATE_NOOP("Examples", "Warning when it is warm"),
+       QT_TRANSLATE_NOOP("Examples", "Click the upper slider of the DHT22. Above 28 °C the program turns on the LED of the board. Below you see what it prints."), tooWarm},
+      {modules, QT_TRANSLATE_NOOP("Examples", "Weather station"),
+       QT_TRANSLATE_NOOP("Examples", "Two sensors share two wires, SDA and SCL. Click their sliders and watch the values below."), weatherStation},
+      {modules, QT_TRANSLATE_NOOP("Examples", "Search the I²C bus"),
+       QT_TRANSLATE_NOOP("Examples", "Every sensor on the two wires has its own address. Double-click one to give it another address; the next search finds it there."), findOnBus},
+      {modules, QT_TRANSLATE_NOOP("Examples", "Two thermometers on one wire"),
+       QT_TRANSLATE_NOOP("Examples", "Each DS18B20 has its own number, so one pin is enough. The resistor keeps the wire HIGH; without it nobody is found."), twoThermometers},
+      {modules, QT_TRANSLATE_NOOP("Examples", "Parking aid"),
+       QT_TRANSLATE_NOOP("Examples", "Move the slider closer than 100 cm. The sensor answers with 5 V, too much for the board: R1 and R2 make 3.3 V out of it."), parkingAid},
+      {modules, QT_TRANSLATE_NOOP("Examples", "Spirit level"),
+       QT_TRANSLATE_NOOP("Examples", "Click along Roll and Pitch. The program finds both angles from the direction of gravity."), spiritLevel},
+      {modules, QT_TRANSLATE_NOOP("Examples", "Energy meter"),
+       QT_TRANSLATE_NOOP("Examples", "Click the switch. The INA219 measures voltage and current of the lamp, and the program adds up the energy."), energyMeter},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),

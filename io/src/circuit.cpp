@@ -111,6 +111,7 @@ Circuit findCircuit(const Document &doc, const core::Registry &registry) {
     if (type->setting == analog::Setting::Switch) setting = component.params.initial == core::Logic::One ? 1 : 0;
     if (type->setting == analog::Setting::Slider && !component.params.data.empty()) setting = component.params.data[0] / 100.0;
     circuit.analogParts.push_back({type, component.values, setting, netsOf(id)});
+    for (std::size_t i = 1; i < type->sliders(); ++i) circuit.analogParts.back().more.push_back(i < component.params.data.size() ? component.params.data[i] / 100.0 : type->quantityOf(i).start / 100.0);
     circuit.analogItems.push_back(id);
   }
   for (const auto &[id, wire] : doc.wires) circuit.wireNets[id] = netOf(wire.a);

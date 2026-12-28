@@ -97,7 +97,7 @@ std::string formatValue(double value, std::string_view unit) { return format(val
 std::string formatPlain(double value, std::string_view unit) {
   if (std::abs(value) < 5e-4) value = 0;
   const int power = value == 0 ? 0 : static_cast<int>(std::floor(std::log10(std::abs(value) * (1 + 1e-12))));
-  const double step = std::pow(10, power - 2);
+  const double step = std::pow(10, power == 3 ? 0 : power - 2); // 1015 hPa, not 1020
   std::array<char, 64> buffer{};
   const auto end = std::to_chars(buffer.data(), buffer.data() + buffer.size(), std::round(value / step) * step, std::chars_format::fixed, std::max(0, 2 - power)).ptr;
   std::string text(buffer.data(), end);

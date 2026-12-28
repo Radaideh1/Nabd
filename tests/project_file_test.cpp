@@ -94,6 +94,7 @@ TEST_CASE("a file of format version 2 can be read") {
   CHECK_THAT(errorOf(replaced(text, "[4700]", "[\"1\"]")), ContainsSubstring("not a number"));
   CHECK_THAT(errorOf(replaced(text, "\"values\": [4700], ", "")), ContainsSubstring("missing"));
   CHECK_THAT(errorOf(replaced(text, "[25]", "[101]")), ContainsSubstring("slider"));
+  CHECK_THAT(errorOf(replaced(text, "[25]", "[25, 25]")), ContainsSubstring("slider"));
   CHECK_THAT(errorOf(replaced(text, "\"component\": 1, \"pin\": 1", "\"component\": 1, \"pin\": 2")), ContainsSubstring("ends nowhere"));
 }
 

@@ -5,6 +5,8 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <tuple>
+#include <utility>
 
 namespace io {
 namespace {
@@ -45,6 +47,11 @@ constexpr double kLow = 0.25, kHigh = 0.75;
 constexpr std::uint64_t kInstructionsPerCheck = 200'000;
 // How far apart several boards may be when none of them sleeps.
 constexpr double kApart = 5e-6; // seconds
+// The same for the wire that a sensor listens to, in volts: 3.3 V are enough for
+// one with 5 V. And how far its supply can fall before it stops.
+constexpr double kSensorLow = 0.8, kSensorHigh = 2.0, kSag = 0.2;
+
+devices::Nanoseconds nanosecondsAt(double time) { return std::llround(time * 1e9); }
 
 } // namespace
 
@@ -84,10 +91,28 @@ void Boards::set(const Circuit &circuit, const Programs &programs, double now) {
     if (!one.machine) begin(one, now);
   }
   boards_ = std::move(next);
+
+  std::vector<Gadget> gadgets;
+  for (std::size_t p = 0; p < circuit.analogParts.size(); ++p) {
+    const devices::DeviceType *type = devices::findDeviceType(circuit.analogParts[p].type->id);
+    if (!type) continue;
+    const ItemId item = circuit.analogItems[p];
+    const auto old = std::find_if(devices_.begin(), devices_.end(), [&](const Gadget &g) { return g.item == item && g.type == type; });
+    Gadget &g = gadgets.emplace_back(old != devices_.end() ? std::move(*old) : Gadget{item, p, type, {}, nullptr});
+    g.part = p;
+    g.nets = circuit.analogParts[p].nets;
+  }
+  devices_ = std::move(gadgets);
 }
 
 void Boards::restart(double now) {
   for (One &one : boards_) begin(one, now);
+  for (Gadget &g : devices_) g.device.reset();
+}
+
+std::optional<bool> Boards::hasPower(ItemId item) const {
+  const auto it = std::find_if(devices_.begin(), devices_.end(), [item](const Gadget &g) { return g.item == item; });
+  return it == devices_.end() ? std::nullopt : std::optional(it->device != nullptr);
 }
 
 void Boards::drive(std::vector<analog::Part> &parts) const {
@@ -110,7 +135,17 @@ void Boards::drive(std::vector<analog::Part> &parts) const {
       }
     }
   }
+  using Line = devices::Device::Line;
+  for (const Gadget &g : devices_) {
+    std::vector<analog::Drive> &drives = parts.at(g.part).drives;
+    drives.assign(g.nets.size(), {});
+    if (!g.device) continue;
+    for (std::uint32_t pin = 0; pin < g.nets.size(); ++pin)
+      if (const Line line = g.device->line(pin); line != Line::Released) drives[pin] = {Kind::Volts, line == Line::High ? 1.0 : 0.0};
+  }
 }
+
+devices::World Boards::Gadget::world(double now) const { return {nanosecondsAt(now), felt, values, volts}; }
 
 void Boards::addLimits(std::vector<analog::Limit> &limits) const {
   constexpr double kFar = std::numeric_limits<double>::infinity();
@@ -120,9 +155,38 @@ void Boards::addLimits(std::vector<analog::Limit> &limits) const {
       const double volts = one.type->board.volts;
       limits.push_back({one.nets[pin], one.levels[pin] ? kLow * volts : -kFar, one.levels[pin] ? kFar : kHigh * volts});
     }
+  for (const Gadget &g : devices_)
+    if (g.device && g.type->listens < g.nets.size() && g.nets[g.type->listens] != Circuit::kOpen) limits.push_back({g.nets[g.type->listens], g.level ? kSensorLow : -kFar, g.level ? kFar : kSensorHigh});
 }
 
-void Boards::takeLevels(const analog::Solution &solution) {
+void Boards::takeLevels(Gadget &g, const analog::Simulator &analog) {
+  const analog::Part &part = analog.parts().at(g.part);
+  const analog::PartResult &result = analog.solution().parts.at(g.part);
+  g.values = part.values;
+  g.felt.resize(part.type->sliders());
+  for (std::size_t i = 0; i < g.felt.size(); ++i) g.felt[i] = analog::chosen(part, i);
+  const std::optional<double> ground = result.voltages[g.type->ground];
+  g.volts = result.voltages;
+  for (std::optional<double> &v : g.volts) v = v && ground ? std::optional(*v - *ground) : std::nullopt;
+  const double supply = g.volts[g.type->supply].value_or(0);
+  const bool power = supply >= g.type->lowest - (g.device ? kSag : 0) && supply <= 2 * g.type->highest;
+  const bool begins = power && !g.device;
+  if (begins || (g.device && !power)) g.fresh = true;
+  if (!power) g.device.reset();
+  if (begins) g.device = g.type->make(g.item);
+  if (!power || g.type->listens >= g.nets.size()) return;
+  const std::uint32_t net = g.nets[g.type->listens];
+  if (net == Circuit::kOpen) return;
+  const auto volts = analog.solution().voltages.at(net);
+  const bool level = !volts ? g.level && !begins : *volts > (g.level ? kSensorLow : kSensorHigh);
+  if (level == g.level && !begins) return;
+  g.level = level;
+  g.device->setLevel(g.world(analog.time()), g.type->listens, level);
+}
+
+void Boards::takeLevels(const analog::Simulator &analog) {
+  const analog::Solution &solution = analog.solution();
+  for (Gadget &g : devices_) takeLevels(g, analog);
   for (One &one : boards_)
     for (std::size_t pin = 0; pin < one.nets.size(); ++pin) {
       const int gpio = one.type->pins[pin];
@@ -144,6 +208,7 @@ double Boards::run(double until, const std::function<bool()> &goOn) {
       case Stop::Time: return true;
       case Stop::Ended: one.stopped = one.ended = true; break;
       case Stop::Pin:
+      case Stop::Bus:
       case Stop::Voltage: one.stopped = true; break;
       case Stop::Budget:
         if (!goOn()) return false;
@@ -152,6 +217,8 @@ double Boards::run(double until, const std::function<bool()> &goOn) {
     }
     return true;
   };
+  for (const Gadget &g : devices_)
+    if (g.device && g.device->next() != devices::kNever) until = std::min(until, static_cast<double>(g.device->next()) * 1e-9);
   double done = -std::numeric_limits<double>::infinity();
   for (;;) {
     double to = until;
@@ -175,11 +242,68 @@ double Boards::run(double until, const std::function<bool()> &goOn) {
 }
 
 bool Boards::mustStart() const {
-  return std::any_of(boards_.begin(), boards_.end(), [](const One &one) { return one.mustStart(); });
+  return std::any_of(boards_.begin(), boards_.end(), [](const One &one) { return one.mustStart(); }) || std::any_of(devices_.begin(), devices_.end(), [](const Gadget &g) { return g.fresh; });
 }
 
-bool Boards::answer(double now, const analog::Solution &solution) {
+mcu::Reply Boards::exchange(const One &one, const mcu::Transfer &transfer, double now) {
+  using Kind = mcu::Reply::Kind;
+  const auto pinOf = [&](int gpio) { return static_cast<std::size_t>(std::find(one.type->pins.begin(), one.type->pins.end(), gpio) - one.type->pins.begin()); };
+  const std::size_t sdaPin = pinOf(transfer.sda), sclPin = pinOf(transfer.scl);
+  const std::uint32_t sda = sdaPin < one.nets.size() ? one.nets[sdaPin] : Circuit::kOpen, scl = sclPin < one.nets.size() ? one.nets[sclPin] : Circuit::kOpen;
+  const std::string both = "SDA (GPIO " + std::to_string(transfer.sda) + ") and SCL (GPIO " + std::to_string(transfer.scl) + ")";
+  std::vector<Gadget *> asked, others;
+  bool swapped = false, dark = false;
+  for (Gadget &g : devices_) {
+    if (g.type->sda == devices::DeviceType::kNone || sda == Circuit::kOpen || scl == Circuit::kOpen) continue;
+    const std::uint32_t itsData = g.nets[g.type->sda], itsClock = g.nets[g.type->scl];
+    swapped = swapped || (itsData == scl && itsClock == sda);
+    if (itsData != sda || itsClock != scl) continue;
+    dark = dark || !g.device;
+    if (g.device) (g.device->address(g.world(now)) == transfer.address ? asked : others).push_back(&g);
+  }
+  const std::string noSupply = "A sensor at " + both + " has no supply. It needs VCC and GND.";
+  for (const auto &[net, pin, name] : {std::tuple(sda, sdaPin, "SDA"), std::tuple(scl, sclPin, "SCL")})
+    if (net != Circuit::kOpen && !one.levels[pin]) return {Kind::Stuck, {}, 0, dark ? noSupply : std::string(name) + " is not HIGH, but both wires of I\u00B2C must be while nobody speaks. Something holds it LOW, or a pull-up resistor is missing."};
+  const auto hex = [](int address) { return std::string("0x") + "0123456789ABCDEF"[address >> 4 & 7] + "0123456789ABCDEF"[address & 15]; };
+  mcu::Reply reply;
+  if (asked.empty()) {
+    reply.kind = Kind::NoAnswer;
+    if (swapped) return reply.note = "SDA and SCL are swapped at one of the sensors.", reply;
+    if (dark) return reply.note = noSupply, reply;
+    if (transfer.out.empty() && transfer.in == 0) return reply; // a program that looks who is there
+    reply.note = "Nobody has the I\u00B2C address " + hex(transfer.address) + " at " + both + ". ";
+    if (others.empty()) return reply.note += "No sensor is connected to both of them.", reply;
+    reply.note += "There ";
+    reply.note += others.size() == 1 ? "is " : "are ";
+    for (std::size_t i = 0; i < others.size(); ++i) reply.note += (i == 0 ? "" : ", ") + hex(others[i]->device->address(others[i]->world(now)));
+    reply.note += ".";
+    return reply;
+  }
+  if (asked.size() > 1) reply.note = std::to_string(asked.size()) + " sensors have the I\u00B2C address " + hex(transfer.address) + ", so their answers mix. Choose another one with the values of the sensor.";
+  const bool reads = transfer.in > 0;
+  bool answered = false;
+  for (Gadget *g : asked) answered = g->device->start(g->world(now), reads) || answered;
+  if (!answered) return reply.kind = Kind::NoAnswer, reply;
+  for (const std::uint8_t byte : transfer.out) {
+    bool taken = false;
+    for (Gadget *g : asked) taken = g->device->write(g->world(now), byte) || taken;
+    if (!taken) return reply.kind = Kind::Refused, reply;
+    ++reply.taken;
+  }
+  for (std::size_t i = 0; i < transfer.in; ++i) {
+    std::uint8_t byte = 0xFF; // each of them can only pull the wire LOW
+    for (Gadget *g : asked) byte = static_cast<std::uint8_t>(byte & g->device->read(g->world(now)));
+    reply.in.push_back(byte);
+  }
+  return reply;
+}
+
+bool Boards::answer(double now, const analog::Simulator &analog) {
+  const analog::Solution &solution = analog.solution();
   bool changed = false;
+  for (Gadget &g : devices_) changed = std::exchange(g.fresh, false) || changed;
+  for (Gadget &g : devices_)
+    while (g.device && g.device->next() <= nanosecondsAt(now)) g.device->proceed(g.world(now)), changed = true;
   for (One &one : boards_) {
     // The enable pin starts the processor again.
     if (one.mustStart()) {
@@ -191,7 +315,9 @@ bool Boards::answer(double now, const analog::Solution &solution) {
     }
     if (one.held || !one.stopped || one.time() > now + 1e-10) continue;
     one.stopped = false;
-    if (const int gpio = one.machine->voltagePin(); gpio >= 0) {
+    if (const mcu::Transfer *transfer = one.machine->transfer()) {
+      one.machine->answer(exchange(one, *transfer, now));
+    } else if (const int gpio = one.machine->voltagePin(); gpio >= 0) {
       const auto pin = static_cast<std::size_t>(std::find(one.type->pins.begin(), one.type->pins.end(), gpio) - one.type->pins.begin());
       const bool known = pin < one.nets.size() && one.nets[pin] != Circuit::kOpen;
       one.machine->answer(known ? solution.voltages.at(one.nets[pin]) : std::nullopt);

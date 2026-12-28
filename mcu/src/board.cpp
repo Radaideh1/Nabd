@@ -26,7 +26,7 @@ constexpr Constant kEsp32Constants[] = {
     {"A14", 13}, {"A15", 12}, {"A16", 14}, {"A17", 27}, {"A18", 25}, {"A19", 26}, {"DAC1", 25}, {"DAC2", 26},
 };
 constexpr std::string_view kEsp32Macros[] = {"ESP32", "ARDUINO_ARCH_ESP32", "ARDUINO_ESP32_DEV", "CONFIG_IDF_TARGET_ESP32"};
-constexpr Board kEsp32{.name = "ESP32", .volts = 3.3, .pins = kEsp32Pins, .constants = kEsp32Constants, .macros = kEsp32Macros, .flash = {6, 11}, .channels = 16};
+constexpr Board kEsp32{.name = "ESP32", .volts = 3.3, .pins = kEsp32Pins, .constants = kEsp32Constants, .macros = kEsp32Macros, .flash = {6, 11}, .channels = 16, .buses = 2};
 
 // --- The newer ones, where neighbours are alike ---
 
@@ -84,8 +84,8 @@ constexpr std::string_view kC3Macros[] = {"ESP32", "ARDUINO_ARCH_ESP32", "ARDUIN
 constexpr std::string_view kMiniMacros[] = {"ESP32", "ARDUINO_ARCH_ESP32", "ARDUINO_MAKERGO_C3_SUPERMINI", "CONFIG_IDF_TARGET_ESP32C3"};
 constexpr std::string_view kC6Macros[] = {"ESP32", "ARDUINO_ARCH_ESP32", "ARDUINO_ESP32C6_DEV", "CONFIG_IDF_TARGET_ESP32C6"};
 
-constexpr Board kS3{.name = "ESP32-S3", .volts = 3.3, .pins = kS3Pins, .constants = kS3Constants, .macros = kS3Macros, .flash = {26, 32}, .channels = 8, .colorPin = 48, .colorNumber = kS3Light};
-constexpr Board kS2{.name = "ESP32-S2", .volts = 3.3, .pins = kS2Pins, .constants = kS2Constants, .macros = kS2Macros, .flash = {27, 32}, .channels = 8, .colorPin = 18, .colorNumber = kS2Light};
+constexpr Board kS3{.name = "ESP32-S3", .volts = 3.3, .pins = kS3Pins, .constants = kS3Constants, .macros = kS3Macros, .flash = {26, 32}, .channels = 8, .colorPin = 48, .colorNumber = kS3Light, .buses = 2};
+constexpr Board kS2{.name = "ESP32-S2", .volts = 3.3, .pins = kS2Pins, .constants = kS2Constants, .macros = kS2Macros, .flash = {27, 32}, .channels = 8, .colorPin = 18, .colorNumber = kS2Light, .buses = 2};
 constexpr Board kC3{.name = "ESP32-C3", .volts = 3.3, .pins = kC3Pins, .constants = kC3Constants, .macros = kC3Macros, .flash = {11, 17}, .channels = 6, .colorPin = 8, .colorNumber = kC3Light};
 constexpr Board kC3Mini{.name = "ESP32-C3", .volts = 3.3, .pins = kC3Pins, .constants = kMiniConstants, .macros = kMiniMacros, .flash = {11, 17}, .channels = 6};
 constexpr Board kC6{.name = "ESP32-C6", .volts = 3.3, .pins = kC6Pins, .constants = kC6Constants, .macros = kC6Macros, .flash = {24, 30}, .channels = 6, .colorPin = 8, .colorNumber = kC6Light};
@@ -95,6 +95,11 @@ constexpr Board kC6{.name = "ESP32-C6", .volts = 3.3, .pins = kC6Pins, .constant
 const Gpio *Board::find(std::int64_t number) const {
   const auto it = std::find_if(pins.begin(), pins.end(), [number](const Gpio &g) { return g.number == number; });
   return it == pins.end() ? nullptr : &*it;
+}
+
+std::int64_t Board::constant(std::string_view wanted) const {
+  const auto it = std::find_if(constants.begin(), constants.end(), [wanted](const Constant &c) { return c.name == wanted; });
+  return it == constants.end() ? -1 : it->value;
 }
 
 std::string Board::list(bool Gpio::*what) const {

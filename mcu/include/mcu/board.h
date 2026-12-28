@@ -36,6 +36,9 @@ struct Board {
   // An LED with a chip of its own that gives it any color: the pin, and the
   // number that stands for it in digitalWrite() and rgbLedWrite().
   int colorPin = -1, colorNumber = -1;
+  int buses = 1; // for I2C
+
+  std::int64_t constant(std::string_view name) const; // -1 if there is none
 
   const Gpio *find(std::int64_t number) const; // null if there is no such pin
   std::string list(bool Gpio::*what) const;    // their numbers, such as "0, 2 and 12 to 15"

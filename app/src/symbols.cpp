@@ -431,7 +431,7 @@ void drawKeyPad(QPainter &g, const Params &p, const SymbolColors &colors, const 
     drawText(g, kPins[i], {3.05, 2.0 * i - 3}, state.rotation, 12);
   }
   const QPen pen = g.pen();
-  const unsigned chosen = state.number.value_or(p.data.empty() ? 0 : p.data[0]);
+  const unsigned chosen = !state.numbers.empty() ? state.numbers[0] : p.data.empty() ? 0 : p.data[0];
   for (int key = 0; key < 16; ++key) {
     const bool on = static_cast<unsigned>(key) == chosen;
     g.setBrush(on ? colors.line : colors.fill);
@@ -441,9 +441,9 @@ void drawKeyPad(QPainter &g, const Params &p, const SymbolColors &colors, const 
     g.setPen(pen);
   }
 }
-std::optional<unsigned> keyAt(QPointF at) {
+std::optional<Choice> keyAt(QPointF at) {
   for (int key = 0; key < 16; ++key)
-    if (keyArea(key).contains(at)) return static_cast<unsigned>(key);
+    if (keyArea(key).contains(at)) return Choice{static_cast<unsigned>(key)};
   return std::nullopt;
 }
 void keyIcon(QPainter &g, const SymbolColors &colors) {

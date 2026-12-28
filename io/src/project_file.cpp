@@ -93,8 +93,8 @@ void checkAnalog(Component &c, const analog::PartType &type, const Json &value, 
       c.values.push_back(number);
     }
   }
-  if (type.setting == analog::Setting::Slider && (c.params.data.size() != 1 || c.params.data[0] > 100))
-    fail(where, "the slider needs a number from 0 to 100");
+  if (type.setting == analog::Setting::Slider && (c.params.data.size() != type.sliders() || std::any_of(c.params.data.begin(), c.params.data.end(), [](std::uint8_t percent) { return percent > 100; })))
+    fail(where, "each slider needs a number from 0 to 100");
 }
 
 Component componentFrom(const Json &value, const core::Registry &registry, const std::string &where) {

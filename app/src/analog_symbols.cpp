@@ -63,14 +63,14 @@ std::vector<PinShape> potentiometerPins(const Params &) { return {{{-3, 0}, kLef
 QRectF potentiometerBody(const Params &) { return {-2, -0.8, 4, 3}; }
 void drawPotentiometer(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
   drawResistor(g, p, colors, state);
-  const unsigned percent = state.number.value_or(p.data.empty() ? 50 : p.data[0]);
+  const unsigned percent = percentOf(p, state);
   const double x = -kSliderEnd + 2 * kSliderEnd * percent / 100;
   g.drawPolyline(QPolygonF({{0, 3}, {0, 2}, {x, 2}, {x, 1.3}}));
   arrowHead(g, {x, 0.75}, 0.6);
 }
-std::optional<unsigned> sliderAt(QPointF at) {
+std::optional<Choice> wiperAt(QPointF at) {
   const double steps = std::round((at.x() + kSliderEnd) / (2 * kSliderEnd) * 100 / kSliderStep);
-  return static_cast<unsigned>(std::clamp(steps, 0.0, 100.0 / kSliderStep)) * kSliderStep;
+  return Choice{static_cast<unsigned>(std::clamp(steps, 0.0, 100.0 / kSliderStep)) * kSliderStep};
 }
 
 QRectF contactBody(const Params &) { return {-2, -1.6, 4, 2.3}; }
@@ -290,7 +290,7 @@ void addAnalogSymbols(std::vector<Symbol> &all) {
   add({
       {"ground", QT_TRANSLATE_NOOP("Symbols", "Ground"), parts, "analog reference zero volts earth gnd", false, groundPins, groundBody, drawGround},
       {"resistor", QT_TRANSLATE_NOOP("Symbols", "Resistor"), parts, "analog ohm resistance r", false, acrossPins, resistorBody, drawResistor},
-      {"potentiometer", QT_TRANSLATE_NOOP("Symbols", "Potentiometer"), parts, "analog variable resistor slider pot", false, potentiometerPins, potentiometerBody, drawPotentiometer, nullptr, sliderAt},
+      {"potentiometer", QT_TRANSLATE_NOOP("Symbols", "Potentiometer"), parts, "analog variable resistor slider pot", false, potentiometerPins, potentiometerBody, drawPotentiometer, nullptr, wiperAt},
       {"capacitor", QT_TRANSLATE_NOOP("Symbols", "Capacitor"), parts, "analog farad condenser c", false, acrossPins, capacitorBody, drawCapacitor},
       {"inductor", QT_TRANSLATE_NOOP("Symbols", "Inductor"), parts, "analog coil henry l", false, acrossPins, inductorBody, drawInductor},
   });
@@ -320,6 +320,7 @@ void addAnalogSymbols(std::vector<Symbol> &all) {
       {"ammeter", QT_TRANSLATE_NOOP("Symbols", "Ammeter"), meters, "analog measure current ampere multimeter", false, meterPins, meterBody, drawMeter<'A'>, meterIcon<'A'>},
   });
   addBoardSymbols(all);
+  addModuleSymbols(all);
   addSensorSymbols(all);
   addOutputSymbols(all);
 }

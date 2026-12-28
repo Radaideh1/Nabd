@@ -161,15 +161,16 @@ std::optional<double> PartResult::power() const {
 const PartType &logicOutput() { return kLogicOutput; }
 const PartType &logicPull() { return kLogicPull; }
 
-double chosen(const Part &part) {
-  const Quantity &q = part.type->quantity;
-  return q.powers ? q.low * std::pow(q.high / q.low, part.setting) : q.low + (q.high - q.low) * part.setting;
+double chosen(const Part &part, std::size_t slider) {
+  const Quantity &q = part.type->quantityOf(slider);
+  const double place = slider == 0 ? part.setting : slider <= part.more.size() ? part.more[slider - 1] : q.start / 100.0;
+  return q.powers ? q.low * std::pow(q.high / q.low, place) : q.low + (q.high - q.low) * place;
 }
 
 std::span<const PartType> partTypes() {
   static const std::vector<PartType> all = [] {
     std::vector<PartType> types(std::begin(kTypes), std::end(kTypes));
-    for (const auto more : {outputTypes(), sensorTypes(), analogChipTypes(), boardTypes()}) types.insert(types.end(), more.begin(), more.end());
+    for (const auto more : {outputTypes(), sensorTypes(), analogChipTypes(), boardTypes(), deviceTypes()}) types.insert(types.end(), more.begin(), more.end());
     return types;
   }();
   return all;

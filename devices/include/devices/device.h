@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace devices {
+
+using Nanoseconds = std::int64_t;
+inline constexpr Nanoseconds kNever = std::numeric_limits<Nanoseconds>::max();
+inline constexpr Nanoseconds kMicrosecond = 1000, kMillisecond = 1'000'000, kSecond = 1'000'000'000;
+
+// What is around a device at this moment.
+struct World {
+  Nanoseconds now = 0;
+  std::span<const double> felt;   // what its sliders stand for, in SI-like units of the slider
+  std::span<const double> values; // its parameters
+  std::span<const std::optional<double>> volts; // of its pins, counted from its ground
+};
+
+// The inner life of a chip that has power. It is made when the power comes and
+// forgotten when it goes. The same calls at the same times always give the same.
+class Device {
+public:
+  virtual ~Device() = default;
+
+  // --- I2C, one byte at a time ---
+  virtual int address(const World &) const { return -1; }
+  virtual bool start(const World &, bool /*read*/) { return true; } // false: it does not answer now
+  virtual bool write(const World &, std::uint8_t) { return true; }  // false: refused
+  virtual std::uint8_t read(const World &) { return 0xFF; }
+
+  // --- Wires that it listens to and drives by itself ---
+  enum class Line : std::uint8_t { Released, Low, High };
+  virtual Line line(std::uint32_t /*pin*/) const { return Line::Released; }
+  // Also called when the device itself moved the wire. Line() must not change here,
+  // only in proceed().
+  virtual void setLevel(const World &, std::uint32_t /*pin*/, bool /*high*/) {}
+  virtual Nanoseconds next() const { return kNever; } // when it does something
+  virtual void proceed(const World &) {}              // at that time
+};
+
+struct DeviceType {
+  static constexpr std::uint32_t kNone = UINT32_MAX;
+  std::string_view id; // the same as that of its analog part
+  double lowest, highest; // volts of its supply
+  std::uint32_t supply, ground; // pins
+  std::uint32_t sda = kNone, scl = kNone;
+  std::uint32_t listens = kNone; // the pin whose level matters
+  std::unique_ptr<Device> (*make)(std::uint64_t serial) = nullptr; // the number tells two of a kind apart
+};
+
+std::span<const DeviceType> deviceTypes();
+const DeviceType *findDeviceType(std::string_view id); // null if unknown
+
+} // namespace devices

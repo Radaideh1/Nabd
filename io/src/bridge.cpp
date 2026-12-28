@@ -109,8 +109,8 @@ bool Bridge::stepWithBoards(analog::Simulator &analog, Boards &boards, double un
     analog.step(now);
     observe(analog.time() - before);
   }
-  boards.takeLevels(analog.solution());
-  if (boards.answer(now, analog.solution())) {
+  boards.takeLevels(analog);
+  if (boards.answer(now, analog)) {
     std::vector<analog::Part> parts = analog.parts();
     boards.drive(parts);
     if (parts != analog.parts()) {
@@ -118,7 +118,7 @@ bool Bridge::stepWithBoards(analog::Simulator &analog, Boards &boards, double un
       analog.setCircuit(std::move(parts), nets);
       observe(0);
     }
-    boards.takeLevels(analog.solution());
+    boards.takeLevels(analog);
   }
   return true;
 }
@@ -163,7 +163,7 @@ void Bridge::run(core::Simulator &digital, analog::Simulator &analog, double sec
   std::vector<analog::Limit> levels = limits(digital, boards);
   const auto take = [&] {
     takeVoltages(digital, analog);
-    if (boards) boards->takeLevels(analog.solution());
+    if (boards) boards->takeLevels(analog);
     levels = limits(digital, boards);
   };
   for (int work = 1;; ++work) {

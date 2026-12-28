@@ -145,6 +145,10 @@ struct Machine::State {
   std::vector<std::uint32_t> pending; // functions of interrupts
   int asking = -1;
   bool inMillivolts = false;
+  std::array<std::pair<int, int>, 2> buses; // SDA and SCL, or -1 before Wire.begin()
+  std::optional<Transfer> transfer;
+  std::uint32_t transferTo = 0; // where its answer goes
+  std::int64_t transferClock = 0;
 
   bool serialOn = false;
   double byteTime = 0;
@@ -176,6 +180,8 @@ struct Machine::State {
     wait = {}, inInterrupt = false, interruptsOn = true;
     pending.clear();
     asking = -1;
+    buses.fill({-1, -1});
+    transfer.reset();
     serialOn = false, serialFree = time, serialTimeout = kSecond;
     randomState = 1;
     pinsOff();
@@ -575,6 +581,7 @@ struct Machine::State {
         if (std::exchange(changed, false)) return Stop::Pin;
         if (error) return Stop::Ended;
         if (asking >= 0) return Stop::Voltage;
+        if (transfer) return Stop::Bus;
         if (time >= toneEnds) {
           for (Pin &p : pins)
             if (time >= p.toneEnds) endPulses(p), drive(p, false);
@@ -742,7 +749,7 @@ void Machine::State::execute(Nanoseconds until, std::uint64_t &budget) {
         save();
         current = at_ - 1;
         library(i);
-        if (changed || asking >= 0 || wait.kind != Wait::Kind::None || !pending.empty()) return;
+        if (changed || asking >= 0 || transfer || wait.kind != Wait::Kind::None || !pending.empty()) return;
         s = cells.data() + top, at_ = ip, now = time;
         break;
       }
@@ -1027,6 +1034,49 @@ void Machine::State::library(const Instruction &i) {
     if (id == Lib::PrintFormat) send(result);
     return;
   }
+  case Lib::WireBegin: {
+    const std::int64_t bus = whole(0);
+    if (bus < 0 || bus >= board.buses) {
+      note("This board has only one bus for I\u00B2C: Wire.");
+      push(0);
+      break;
+    }
+    const std::int64_t sda = whole(1) >= 0 ? whole(1) : bus == 0 ? board.constant("SDA") : -1, scl = whole(2) >= 0 ? whole(2) : bus == 0 ? board.constant("SCL") : -1;
+    if (sda < 0 || scl < 0) {
+      note("Wire1 has no usual pins: write Wire1.begin(sda, scl).");
+      push(0);
+      break;
+    }
+    Pin *const data = find(sda), *const clock = find(scl);
+    if (!data || !clock || !data->gpio->output || !clock->gpio->output || data == clock) {
+      note("I\u00B2C needs two pins that can be outputs.");
+      push(0);
+      break;
+    }
+    buses[static_cast<std::size_t>(bus)] = {static_cast<int>(sda), static_cast<int>(scl)};
+    for (Pin *p : {data, clock}) endPulses(*p), change(*p, {PinState::Mode::PullUp});
+    push(1);
+    break;
+  }
+  case Lib::WireExchange: {
+    const std::int64_t bus = whole(0);
+    if (bus < 0 || bus > 1 || buses[static_cast<std::size_t>(bus)].first < 0) {
+      note("Wire.begin() is missing before this.");
+      push(-4);
+      break;
+    }
+    const auto count = [&](int n) { return static_cast<std::size_t>(std::clamp<std::int64_t>(whole(n), 0, 128)); };
+    Transfer next{buses[static_cast<std::size_t>(bus)].first, buses[static_cast<std::size_t>(bus)].second, static_cast<int>(whole(2) & 0x7F), {}, count(6), whole(7) != 0};
+    if (const std::size_t bytes = count(4); bytes > 0) {
+      const std::uint8_t *from = at(static_cast<std::uint32_t>(whole(3)), bytes);
+      next.out.assign(from, from + bytes);
+    }
+    transferTo = static_cast<std::uint32_t>(whole(5));
+    if (next.in > 0) toWrite(transferTo, next.in);
+    transferClock = std::clamp<std::int64_t>(whole(1), 1000, 1'000'000);
+    transfer = std::move(next);
+    return;
+  }
   case Lib::Restart:
     begin();
     return;
@@ -1201,7 +1251,7 @@ Nanoseconds Machine::time() const { return state_->time; }
 Nanoseconds Machine::sleepsUntil() const {
   const State &s = *state_;
   if (s.error) return kNever;
-  if (s.wait.kind == State::Wait::Kind::None || s.interruptWaits() || s.asking >= 0) return s.time;
+  if (s.wait.kind == State::Wait::Kind::None || s.interruptWaits() || s.asking >= 0 || s.transfer) return s.time;
   return std::max(s.time, std::min(s.wait.until, s.toneEnds));
 }
 
@@ -1244,6 +1294,27 @@ void Machine::answer(std::optional<double> measured) {
   if (s.inMillivolts) s.push(static_cast<std::int64_t>(std::clamp(std::round(volts * 1000), 0.0, s.board.volts * 1000)));
   else s.push(s.readBits <= kAdcBits ? raw >> (kAdcBits - s.readBits) : raw << (s.readBits - kAdcBits));
   s.sleep(timeOf(Lib::AnalogRead));
+}
+
+const Transfer *Machine::transfer() const { return state_->transfer ? &*state_->transfer : nullptr; }
+void Machine::answer(const Reply &reply) {
+  State &s = *state_;
+  if (!s.transfer) return;
+  const Transfer done = std::move(*s.transfer);
+  s.transfer.reset();
+  if (!reply.note.empty()) s.note(reply.note);
+  using Kind = Reply::Kind;
+  std::int64_t bits = 11; // start, address and stop
+  if (reply.kind == Kind::Done) {
+    const std::size_t count = std::min(done.in, reply.in.size());
+    if (count > 0) std::memcpy(s.toWrite(s.transferTo, count), reply.in.data(), count);
+    s.push(static_cast<std::int64_t>(count));
+    bits += 9 * static_cast<std::int64_t>(done.out.size() + count);
+  } else {
+    s.push(reply.kind == Kind::NoAnswer ? -2 : reply.kind == Kind::Refused ? -3 : -5);
+    if (reply.kind == Kind::Refused) bits += 9 * static_cast<std::int64_t>(reply.taken + 1);
+  }
+  s.sleep(reply.kind == Kind::Stuck ? 50 * kMillisecond : bits * kSecond / s.transferClock);
 }
 
 std::string Machine::takeOutput() { return std::exchange(state_->output, {}); }

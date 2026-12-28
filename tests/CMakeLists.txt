@@ -16,6 +16,7 @@ add_executable(unit_tests
   analog_pulse_test.cpp
   blocks_test.cpp
   boards_test.cpp
+  bench.h
   board.h
   chips_cmos_test.cpp
   chips_test.cpp
@@ -25,6 +26,7 @@ add_executable(unit_tests
   bridge_test.cpp
   circuit_test.cpp
   circuits_test.cpp
+  devices_test.cpp
   gates_test.cpp
   instruments_test.cpp
   logic_test.cpp
@@ -54,7 +56,7 @@ if(BUILD_APP)
   # start the program during the build, without the Qt DLLs in the path.
   find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
   add_executable(app_tests 
-    app_tests_main.cpp analog_ui_test.cpp boards_ui_test.cpp curves_ui_test.cpp devices_ui_test.cpp diodes_ui_test.cpp edit_test.cpp editor_ui_test.cpp file_test.cpp instruments_ui_test.cpp mixed_ui_test.cpp polish_test.cpp simulation_test.cpp timing_diagram_test.cpp transistors_ui_test.cpp ui_window.h)
+    app_tests_main.cpp analog_ui_test.cpp boards_ui_test.cpp curves_ui_test.cpp devices_ui_test.cpp diodes_ui_test.cpp edit_test.cpp editor_ui_test.cpp file_test.cpp instruments_ui_test.cpp mixed_ui_test.cpp modules_ui_test.cpp polish_test.cpp simulation_test.cpp timing_diagram_test.cpp transistors_ui_test.cpp ui_window.h)
   target_link_libraries(app_tests PRIVATE app_ui Catch2::Catch2 Qt6::Test)
   enable_warnings(app_tests)
   add_test(NAME app_edit COMMAND app_tests "[edit]")
