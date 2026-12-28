@@ -15,7 +15,7 @@ and has a test.
 | I4 | More boards of the ESP32 family | **Done.** The same program runs on the ESP32, S3, C3, C6, S2 and the C3 SuperMini |
 | I5 | Buses (UART, I²C, SPI, 1-Wire) and the sensors on them | **I²C, 1-Wire and twelve sensors are done:** a weather station prints temperature, humidity and pressure. UART, SPI and the other sensors are missing |
 | I6 | Displays, clocks and memory | **OLED and LCD over I²C are done:** the weather station shows its values. Clocks and memory, which store them, are missing |
-| I7 | Movement: motors, drivers, distance and motion sensors | A program steers a servo by the distance that is measured |
+| I7 | Movement: motors, drivers, distance and motion sensors | **Servos, stepper motors and six drivers are done:** a servo points to the measured distance. The other sensors, the brushless motor and the PCA9685 are missing |
 | I8 | Network inside the simulator: Wi-Fi, HTTP, MQTT, dashboard | Two boards exchange values through an MQTT broker, and a dashboard shows them |
 | I9 | LoRa, BLE, RFID, GNSS, RS-485 with Modbus, CAN | A sensor node reaches a gateway through LoRa |
 | I10 | Power: batteries, chargers, sleep, power budget | The simulator tells how long a node runs on its battery |
@@ -47,8 +47,8 @@ INA226, ACS712; MPR121; thermocouple with MAX6675. A view that decodes what is o
 Missing: LCD with parallel wires, SH1106, small colour TFT,
 TM1637, MAX7219 with a matrix, WS2812B; DS1307, DS3231; AT24C32, W25Q flash, SD card.
 
-**I7, movement.** Servo (SG90, MG996R), 28BYJ-48 and NEMA 17 stepper, brushless motor with controller; L293D, L298N,
-TB6612, DRV8833, A4988, DRV8825, PCA9685; VL53L0X, Sharp infrared; ADXL345, BNO055, HMC5883L;
+**I7, movement.** Done: servos SG90 and MG996R, stepper motors 28BYJ-48 and NEMA 17; drivers L293D, L298N, TB6612, DRV8833, A4988, DRV8825.
+The distance comes from the HC-SR04 of step I5. Missing: brushless motor with controller, servo that turns without end, PCA9685; VL53L0X, Sharp infrared; ADXL345, BNO055, HMC5883L;
 load cell with HX711, encoder, flow sensor, anemometer, rain gauge.
 
 **I8 and I9, network.** Wi-Fi with access points and failures, HTTP, MQTT with topics, retained messages and

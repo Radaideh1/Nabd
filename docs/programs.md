@@ -42,8 +42,8 @@ references as parameters, functions, several functions with one name, `if`, `for
 
 A class can start with `: public Print` (after `#include <Print.h>`): with its own `write()` it has `print`, `println` and `printf`.
 
-Does not work yet: classes that inherit from any other, templates, functions without a name (`[]`), and libraries such as `WiFi.h` or
-`Servo.h`. The board then shows a message with the line. The libraries come with the parts they belong to, see [iot.md](iot.md).
+Does not work yet: classes that inherit from any other, templates, functions without a name (`[]`), and libraries such as `WiFi.h`.
+The board then shows a message with the line. The libraries come with the parts they belong to, see [iot.md](iot.md).
 
 ## Libraries
 
@@ -64,6 +64,9 @@ the same program runs on a real board after installing those in the Arduino soft
 | `Adafruit_INA219.h` | voltage and current of a load | I²C, 0x40, 0x41, 0x44, 0x45 |
 | `Adafruit_SSD1306.h`, `Adafruit_GFX.h` | OLED display with 128 × 64 dots | I²C, 0x3C or 0x3D |
 | `LiquidCrystal_I2C.h` | LCD with 16 × 2 or 20 × 4 letters | I²C, 0x27 or 0x3F |
+| `ESP32Servo.h` | servos SG90 and MG996R | any that can be an output |
+| `Stepper.h` | stepper motors at two or four pins, `step()` waits | any that can be outputs |
+| `AccelStepper.h` | stepper motors that start and stop softly, also with STEP and DIR | any that can be outputs |
 | `Adafruit_NeoPixel.h` | the RGB LED of a board | `RGB_BUILTIN` |
 
 The HC-SR04 needs no library: `pulseIn()` measures its echo. Every sensor can also be used without a library, with `Wire` and the registers of its data sheet.
@@ -84,6 +87,20 @@ Displays:
 - If a sensor does not answer, the Board panel says why: wrong address, swapped wires, no supply, a wire that is held LOW.
 - A module with HC-SR04 answers with 5 V. Two resistors make 3.3 V out of it, see the example "Parking aid".
 
+Motors:
+
+- A pin of the board gives 40 mA at most, so a motor always needs a driver. The motor gets its own supply, and all grounds are joined.
+- `Servo.h` is for other boards. On an ESP32 the library is called `ESP32Servo.h`; the functions are the same.
+- A servo gets 5 V. `write(90)` is a pulse of 1472 µs, fifty times in a second. The servo needs time for the way: an SG90 about 0.36 s for half a turn.
+- 28BYJ-48 with a ULN2003: a whole turn has 2048 steps. Name the pins in the order IN1, **IN3, IN2,** IN4, or the motor only
+  shakes. More than about 17 turns in a minute are too fast for it.
+- A4988 and DRV8825: join RESET and SLEEP, or the A4988 does nothing. MS1 to MS3 choose the microsteps, up to 16 (A4988) or 32 (DRV8825).
+  Set the current limit to not more than the motor stands (double-click the driver).
+- L298N: ENA and ENB have a jumper on the module, so an open pin means "on". `analogWrite()` there sets the speed. It keeps about
+  2 V for itself; a TB6612 or DRV8833 keeps nearly nothing.
+- A TB6612 needs STBY at 3.3 V, a DRV8833 needs EEP at 3.3 V or open.
+- Point at a driver or motor that does nothing: it says why.
+
 ## What is different from a real board
 
 - The speed of calculations is an estimate. `delay()`, `millis()`, PWM and pulses are exact.
@@ -95,4 +112,7 @@ Displays:
   use a level shifter there, or remove the resistors of the module.
 - An OLED starts empty. The original library shows a logo when `display()` comes before `clearDisplay()`.
 - Sensors have no noise and feel a change at once.
+- Motors are teaching models. A servo turns with a constant speed and always has enough strength. A stepper motor follows the field of its coils and loses
+  steps if it is too fast or its load too large; its coils have a resistance but no inductance, so
+  the current of an A4988 or DRV8825 is right at once and its chopping is not shown.
 - `analogRead()` has no noise and is linear up to 3.3 V.

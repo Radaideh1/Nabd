@@ -94,9 +94,15 @@ An ESP32 board with a program (`board_bench`). The time is what one second of th
 | Reads a DS18B20 all the time (1-Wire) | 460 ms |
 | Draws on an OLED all the time | 240 ms |
 | Writes on an LCD all the time | 13 ms |
+| Servo that moves all the time | 2 ms |
+| Stepper motor behind an A4988, 1000 steps in a second | 170 ms |
+| DC motor behind an L298N, PWM of 1 kHz | 780 ms |
 
-So even a program that never waits leaves about 75 % of the time free or more. The exception is 1-Wire without a pause, because
+So even a program that never waits leaves about 75 % of the time free or more. One exception is 1-Wire without a pause, because
 each bit is a real pulse in the circuit; usual programs wait 0.75 s for each measurement.
+Slowest of all is a motor with PWM behind an L298N: the current rises and falls a thousand times in a second through six
+diodes. It took 2700 ms before the changes of entry 70 in [decisions.md](decisions.md). On a slow computer this circuit runs slower than
+a clock on the wall; its results stay the same.
 
 With automatic speed the window needs a few hundred steps per second, so there is much
 room. A circuit that is too large for the chosen speed runs slower and does not block.

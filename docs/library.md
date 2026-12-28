@@ -22,6 +22,7 @@ Pins, symbols and texts are our own work.
 | Boards with a program | ESP32, ESP32-S3, C3, C6 and S2 board, ESP32-C3 SuperMini ([programs.md](programs.md)) |
 | Sensors for programs | DHT11, DHT22, DS18B20, HC-SR04, BME280, BMP280, SHT31, AHT20, BH1750, MPU6050, ADS1115, INA219 |
 | Displays for programs | OLED 128×64 (SSD1306), LCD 16×2 and 20×4, over I²C |
+| Motors and drivers | servos SG90 and MG996R, stepper motors 28BYJ-48 and NEMA 17; drivers L298N, L293D, TB6612, DRV8833, A4988, DRV8825 |
 | Lamps, motors and sound | lamp, RGB LED, buzzer, DC motor, fan, water pump, solenoid |
 | Analog diodes | diode, Schottky diode, Zener diode, LED with two pins, bridge rectifier |
 | Analog transistors | NPN and PNP transistor, N-channel and P-channel MOSFET |
@@ -45,7 +46,7 @@ The parts for sensors, boards, displays and networks and their order are in [iot
 |---|---|
 | 4006, 4505, 4519, 4531, 4731, 7439, 74199 | No pinout that we are sure of. A chip with wrong pins would teach something wrong. Each one can be added when we have its data sheet |
 | ASCII key, 4x4 matrix switch | The matrix needs contacts that conduct in both directions |
-| Stepper motor, car, rocket, window | Animations; possible with the present engine |
+| Car, rocket, window | Animations; possible with the present engine |
 | 4051 to 4053, 4066 | Analog switches: signals pass in both directions |
 | Bus with several bits as one wire | Changes the editor and the file format |
 
@@ -59,7 +60,7 @@ By how many students need it:
 | 2 | Darlington pairs, JFETs | electronics |
 | 3 | controlled sources, voltage reference | electronics, control, biomedical |
 | 4 | 555 timer, A/D and D/A converter: here both engines meet | mechatronics, embedded systems |
-| 5 | stepper motor (step I7), speaker | mechatronics, IoT |
+| 5 | speaker | mechatronics, IoT |
 | 6 | SCR, triac, diac, IGBT, unijunction transistor | power electronics |
 | 7 | function blocks: integrator, differentiator, summer, gain, limiter, multiplier, divider, transfer function, slew rate | control |
 | 8 | PLL, VCO, modulators, variable gain amplifiers, analog multiplexers, named amplifiers and references (AD620, AD633, REFxx ...) | communications, instrumentation |

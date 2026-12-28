@@ -14,7 +14,32 @@ struct Case {
   const char *name, *program;
   bool filtered; // GPIO 4 with a resistor and a capacitor instead of an LED
   const char *sensor = nullptr; // at GPIO 21 and 22, or at GPIO 5
+  void (*more)(io::Circuit &) = nullptr;
 };
+// More parts at GPIO 4, which is net 1. Nets 0 and 3 are ground and 3.3 V.
+void add(io::Circuit &c, const char *type, std::vector<std::uint32_t> nets, std::vector<double> values = {}) {
+  const analog::PartType *found = analog::findPartType(type);
+  if (values.empty())
+    for (const analog::Parameter &p : found->parameters) values.push_back(p.standard);
+  c.analogItems.push_back(static_cast<io::ItemId>(c.analogItems.size() + 1));
+  c.analogParts.push_back({found, std::move(values), 0, std::move(nets)});
+}
+constexpr std::uint32_t kNone = io::Circuit::kOpen;
+void servo(io::Circuit &c) {
+  add(c, "battery", {6, 0}, {5, 0.1});
+  add(c, "sg90", {6, 0, 1});
+}
+void motor(io::Circuit &c) {
+  add(c, "battery", {6, 0}, {12, 0.1});
+  add(c, "l298n", {6, 0, kNone, 1, 3, 0, kNone, kNone, kNone, 7, 8, kNone, kNone});
+  add(c, "motor", {7, 8});
+}
+template <std::uint32_t Micro> void stepper(io::Circuit &c) { // 3: sixteen steps instead of one
+  add(c, "battery", {6, 0}, {12, 0.1});
+  add(c, "a4988", {0, Micro, Micro, Micro, 11, 11, 1, 0, 6, 0, 10, 9, 7, 8, 3, 0});
+  add(c, "nema17", {7, 8, 9, 10});
+}
+
 constexpr Case kCases[] = {
     {"blink", "void setup() { pinMode(4, OUTPUT); } void loop() { digitalWrite(4, HIGH); delay(500); digitalWrite(4, LOW); delay(500); }", false},
     {"asks a button all the time", "void setup() { pinMode(4, OUTPUT); pinMode(5, INPUT_PULLUP); } void loop() { digitalWrite(4, digitalRead(5)); }", false},
@@ -30,6 +55,10 @@ constexpr Case kCases[] = {
     {"OLED all the time", "#include <Adafruit_SSD1306.h>\nAdafruit_SSD1306 d(128, 64); int n; void setup() { d.begin(SSD1306_SWITCHCAPVCC, 0x3C); d.setTextColor(WHITE); } "
                           "void loop() { d.clearDisplay(); d.setCursor(0, 0); d.setTextSize(2); d.print(n++); d.setTextSize(1); d.println(\" a line of text\"); d.drawCircle(64, 40, 20, WHITE); d.fillRect(0, 50, 60, 10, WHITE); d.display(); }", false, "ssd1306"},
     {"LCD all the time", "#include <LiquidCrystal_I2C.h>\nLiquidCrystal_I2C l(0x27, 16, 2); int n; void setup() { l.init(); } void loop() { l.setCursor(0, 0); l.print(n++); }", false, "lcd1602"},
+    {"servo that moves all the time", "#include <ESP32Servo.h>\nServo s; void setup() { s.attach(4); } void loop() { s.write(0); delay(500); s.write(180); delay(500); }", false, nullptr, servo},
+    {"motor behind an L298N, PWM of 1 kHz", "void setup() { analogWrite(4, 99); } void loop() { delay(1000); }", false, nullptr, motor},
+    {"stepper motor behind an A4988, 1000 steps", "#include <AccelStepper.h>\nAccelStepper m(1, 4, 13); void setup() { m.setMaxSpeed(1000); m.setSpeed(1000); } void loop() { m.runSpeed(); }", false, nullptr, stepper<0>},
+    {"the same with 16 microsteps", "#include <AccelStepper.h>\nAccelStepper m(1, 4, 13); void setup() { m.setMaxSpeed(1000); m.setSpeed(1000); } void loop() { m.runSpeed(); }", false, nullptr, stepper<3>},
 };
 
 } // namespace
@@ -61,6 +90,7 @@ int main() {
     } else {
       c.analogItems.pop_back();
     }
+    if (test.more) c.netCount = 12, test.more(c);
     core::Simulator digital(io::buildNetlist(c, registry));
     io::Bridge bridge(c, registry);
     io::Boards boards;

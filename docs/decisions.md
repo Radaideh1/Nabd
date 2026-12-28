@@ -681,3 +681,38 @@ General teaching models. What they leave out:
 - `print`, `println` and `printf` of displays come from `Print`, as on a real board. The text of `Print` is read once more inside the
   new class, and its own functions replace those with the same parameters. This is right because `write()` is virtual there.
 - Any other base class stays refused. Copying it would call the wrong function where C++ calls that of the base, and pointers to the base are missing.
+
+## 67. Motors and drivers are divided as sensors are
+
+- The logic of a driver and the movement of a servo or stepper motor are in `devices/`, currents and voltages in `analog/`.
+  A DC motor needs no logic and stays a purely analog part, so every driver can turn it.
+- A device can now listen to several pins, take a current, see its voltages (`sense`), tell its angle (`turn`) and say why it does nothing (`trouble`).
+  A stepper motor has no supply of its own: it lives from the moment the circuit starts, and keeps its angle without power.
+- Driver outputs are bipolar transistors (L298N, L293D: a voltage stays there) or field-effect transistors (a small resistance), with diodes
+  for the current that the motor gives back. The current that a motor takes comes out of the supply, also for the A4988.
+- The coils of stepper motors have no inductance. A real A4988 chops the current 30,000 times in a second to hold it; following
+  that would be a hundred times slower and show nothing to a student. The driver gives the chosen current at once instead, and takes from its
+  supply what this costs in power.
+- A servo gives no message when it stands still without pulses, except when one points at it: many programs start it later.
+
+## 68. Pulses for servos
+
+- `ESP32Servo` has a function of its own in the machine, `__servo()`. A new width counts from the next pulse on, as with the real
+  hardware, and the first pulse comes one period after `attach()`, so that a `write()` right behind it already counts.
+- `Servo.h` is refused with a hint: it does not exist for the ESP32, and a program that uses it would fail on a real board.
+
+## 69. The analog engine checks Kirchhoff's laws itself
+
+- The random circuits found a regulator with its pins mixed up, at which the rounding of the tangents gave millions of volts and a current from nowhere.
+  A solution with diodes or transistors is now only taken if the currents on the curves add up to zero at every node.
+  Otherwise the slower ways are tried, and at last there is a message instead of a wrong number.
+
+## 70. Fewer steps with PWM
+
+- A motor with PWM behind an L298N took 2.7 s of work for one second. Three things were wasted, and none of them made the result better:
+  - After each switching the engine forgot how large the currents usually are and followed the first microamperes exactly.
+    It now keeps that if only a driver switched.
+  - It went to a jump, or to the moment of an event, in ever shorter steps and began behind it with the shortest one. Now one step
+    of the right length leads there, and a longer one is tried first behind it. The check of the error is the same as before.
+  - The curve of each diode was calculated up to three times at the same voltage.
+- It takes 0.8 s now. The steps still depend only on the circuit and not on the slices.
