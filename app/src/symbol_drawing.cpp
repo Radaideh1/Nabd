@@ -16,7 +16,7 @@ void drawText(QPainter &g, const char *text, QPointF center, int rotation, int s
   font.setPixelSize(size); // drawn at a tenth of the size: tiny fonts are inexact
   g.setFont(font);
   g.scale(0.1, 0.1);
-  g.drawText(QRectF(-30, -15, 60, 30), Qt::AlignCenter, QString::fromLatin1(text));
+  g.drawText(QRectF(-60, -30, 120, 60), Qt::AlignCenter, QString::fromUtf8(text));
   g.restore();
 }
 

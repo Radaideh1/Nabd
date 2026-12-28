@@ -35,6 +35,7 @@ public slots:
   void placeComponent(const QString &variant, QPointF at); // text for findVariant()
   void setLabel(io::ItemId component, const QString &label);
   void setData(io::ItemId component, const std::vector<std::uint8_t> &data);
+  void setValues(io::ItemId component, const std::vector<double> &values);
   void deleteSelection();
   void rotateSelection(int quarterTurns);
   void nudgeSelection(int dx, int dy);

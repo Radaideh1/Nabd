@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "analog/part_type.h"
 #include "core/components.h"
 #include "document_check.h"
 #include "edit.h"
 #include "editor.h"
+#include "io/circuit.h"
+#include "io/project_file.h"
 #include "symbols.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -32,19 +35,31 @@ void branch(Document &doc, ItemId wireId, Point at, WireEnd to) {
 TEST_CASE("every component of the engine has a matching symbol", "[edit]") {
   core::Registry registry;
   core::registerComponents(registry);
-  CHECK(symbols().size() == 235);
+  CHECK(symbols().size() == 244);
   for (const Symbol &s : symbols()) {
     CAPTURE(s.type);
-    const core::ComponentType &type = registry.get(s.type);
     for (std::uint32_t inputs = 2; inputs <= (s.variableInputs ? 8u : 2u); ++inputs) {
       const core::Params params{.inputs = inputs};
-      const core::PinLayout layout = type.pins(params);
       const auto pins = s.pins(params);
-      REQUIRE(pins.size() == layout.pins());
+      REQUIRE(pins.size() == io::pinCount({.type = s.type, .params = params}, registry));
       for (std::size_t a = 0; a < pins.size(); ++a)
         for (std::size_t b = 0; b < a; ++b) CHECK(pins[a].position != pins[b].position);
     }
   }
+}
+
+TEST_CASE("every analog part has a symbol and usable values", "[edit]") {
+  Document doc;
+  core::Registry registry;
+  core::registerComponents(registry);
+  for (const analog::PartType &type : analog::partTypes()) {
+    CAPTURE(type.id);
+    REQUIRE(findSymbol(std::string(type.id)));
+    const ItemId id = addComponent(doc, std::string(type.id), {0, 0});
+    CHECK(doc.components.at(id).values.size() == type.parameters.size());
+    CHECK((findSymbol(std::string(type.id))->numberAt != nullptr) == (type.setting == analog::Setting::Slider));
+  }
+  CHECK((io::fromJson(io::toJson(doc), registry) == doc));
 }
 
 TEST_CASE("moving a component keeps its wires connected", "[edit]") {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "analog/solver.h"
 #include "core/simulator.h"
 #include "io/circuit.h"
 #include "signal_log.h"
@@ -44,9 +45,20 @@ public:
   std::optional<std::uint32_t> wireNet(io::ItemId wire) const;
   // Number of the net at a pin; empty for a pin without a wire.
   std::optional<std::uint32_t> pinNet(io::ItemId component, std::uint32_t pin) const;
+  // Analog results. The voltage of a wire is empty if it is digital or not
+  // determined; the texts are empty then.
+  std::optional<double> wireVoltage(io::ItemId wire) const;
+  std::string reading(io::ItemId component) const; // of a meter
+  QString details(io::ItemId component) const;     // voltage, current and power
+
+  // Why analog parts have no solution, or none if all is well.
+  enum class Problem { None, MissingGround, ShortCircuit, NoCurrentPath, Unsolvable, Mixed };
+  Problem problem() const { return problem_; }
+  bool faulty(io::ItemId component) const { return causes_.contains(component); }
+
   // Where a switch, button or pulser stands; empty for other components.
   std::optional<core::Logic> inputPosition(io::ItemId component) const;
-  // The number chosen on a key pad; empty for other components.
+  // The number chosen on a key pad, or the percent of a slider; empty for other components.
   std::optional<unsigned> number(io::ItemId component) const;
 
   // Wires that keep changing, if the circuit does not settle.
@@ -71,19 +83,25 @@ public slots:
   // Hertz of a clock component with the default period.
   void setClockFrequency(double hertz);
 
-  void toggle(io::ItemId component);        // switches only
+  void toggle(io::ItemId component);        // switches only, also analog ones
   void pressButton(io::ItemId component);   // buttons and pulsers only
   void releaseButton(io::ItemId component);
-  void chooseNumber(io::ItemId component, unsigned number); // key pads only
+  void chooseNumber(io::ItemId component, unsigned number); // key pads and sliders only
+  void nextNumber(io::ItemId component);
 
 signals:
   void valuesChanged();
   void runningChanged(bool running);
   void stabilityChanged(bool unstable);
   void outputsJoinedChanged(bool joined);
+  void problemChanged(app::Simulation::Problem problem);
 
 private:
   void setInput(io::ItemId component, core::Logic value);
+  // Works out the analog parts again if something about them changed.
+  void solveAnalog();
+  const analog::Part *analogPart(io::ItemId component) const;
+  bool hasSetting(io::ItemId component, analog::Setting setting) const;
   void afterRun();
   void checkOutputs();
   void checkStability();
@@ -95,8 +113,12 @@ private:
   io::Circuit circuit_;
   std::optional<core::Simulator> simulator_;
   SignalLog log_;
-  std::map<io::ItemId, core::Logic> positions_; // of switches and buttons
-  std::map<io::ItemId, unsigned> numbers_;      // of key pads
+  std::vector<analog::Part> analogParts_; // with the switches and sliders as they stand
+  analog::Solution solution_;
+  Problem problem_ = Problem::None;
+  std::set<io::ItemId> causes_;
+  std::map<io::ItemId, core::Logic> positions_; // of switches and buttons, also analog switches
+  std::map<io::ItemId, unsigned> numbers_;      // of key pads and sliders
   std::set<io::ItemId> released_; // buttons that go up after the next run
 
   QTimer timer_;

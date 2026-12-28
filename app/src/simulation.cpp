@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "simulation.h"
 
+#include "analog/value_text.h"
 #include "core/components.h"
 
 #include <algorithm>
+#include <cmath>
 #include <exception>
 #include <utility>
 
@@ -17,6 +19,26 @@ constexpr int kMaxSliceMs = 12;                 // work per frame
 constexpr double kMaxCatchUp = 0.1;             // seconds, after the window was blocked
 constexpr std::uint64_t kEventsPerCheck = 5000; // events between two looks at the time
 constexpr core::Tick kFirstCheck = 200;         // ticks
+constexpr unsigned kLastKey = 15, kSliderEnd = 100, kSliderStep = 10;
+
+Simulation::Problem problemOf(analog::Fault::Kind kind) {
+  switch (kind) {
+  case analog::Fault::Kind::MissingGround: return Simulation::Problem::MissingGround;
+  case analog::Fault::Kind::ShortCircuit: return Simulation::Problem::ShortCircuit;
+  case analog::Fault::Kind::NoCurrentPath: return Simulation::Problem::NoCurrentPath;
+  case analog::Fault::Kind::Unsolvable: break;
+  }
+  return Simulation::Problem::Unsolvable;
+}
+
+bool isPosition(const std::string &type) {
+  const analog::PartType *part = analog::findPartType(type);
+  return type == "switch" || type == "button" || type == "pulser" || (part && part->setting == analog::Setting::Switch);
+}
+bool isNumber(const std::string &type) {
+  const analog::PartType *part = analog::findPartType(type);
+  return type == "hexkey" || (part && part->setting == analog::Setting::Slider);
+}
 
 } // namespace
 
@@ -31,25 +53,26 @@ void Simulation::setDocument(const io::Document &doc) {
   // An id can come back as another component after an undo.
   const auto gone = [&](io::ItemId id) {
     const auto it = doc.components.find(id);
-    return it == doc.components.end() || (it->second.type != "switch" && it->second.type != "button" && it->second.type != "pulser");
+    return it == doc.components.end() || !isPosition(it->second.type);
   };
   std::erase_if(positions_, [&](const auto &p) { return gone(p.first); });
   std::erase_if(released_, gone);
   std::erase_if(numbers_, [&](const auto &n) {
     const auto it = doc.components.find(n.first);
-    return it == doc.components.end() || it->second.type != "hexkey";
+    return it == doc.components.end() || !isNumber(it->second.type);
   });
   try {
     io::Circuit next = io::findCircuit(doc, registry_);
-    const bool sameParts = simulator_ && next.parts == circuit_.parts;
+    const bool sameParts = simulator_ && next.parts == circuit_.parts && next.digitalNets == circuit_.digitalNets;
     if (!sameParts) simulator_.emplace(io::buildNetlist(next, registry_));
     circuit_ = std::move(next);
     if (!sameParts) {
       log_.clear();
       fraction_ = 0;
       for (const auto &[id, value] : positions_)
-        simulator_->setInput(core::ComponentId{*circuit_.partOf(id)}, value);
-      for (const auto &[id, value] : numbers_) simulator_->setNumber(core::ComponentId{*circuit_.partOf(id)}, value);
+        if (const auto part = circuit_.partOf(id)) simulator_->setInput(core::ComponentId{*part}, value);
+      for (const auto &[id, value] : numbers_)
+        if (const auto part = circuit_.partOf(id)) simulator_->setNumber(core::ComponentId{*part}, value);
       setUnstable({});
     }
   } catch (const std::exception &error) {
@@ -61,7 +84,45 @@ void Simulation::setDocument(const io::Document &doc) {
     setUnstable({});
   }
   checkOutputs();
+  solveAnalog();
   emit valuesChanged();
+}
+
+const analog::Part *Simulation::analogPart(io::ItemId component) const {
+  const auto part = circuit_.analogPartOf(component);
+  return part && *part < analogParts_.size() ? &analogParts_[*part] : nullptr;
+}
+
+bool Simulation::hasSetting(io::ItemId component, analog::Setting setting) const {
+  const auto part = circuit_.analogPartOf(component);
+  return part && circuit_.analogParts[*part].type->setting == setting;
+}
+
+void Simulation::solveAnalog() {
+  std::vector<analog::Part> parts = circuit_.analogParts;
+  for (std::size_t i = 0; i < parts.size(); ++i) {
+    if (const auto it = positions_.find(circuit_.analogItems[i]); it != positions_.end()) parts[i].setting = it->second == Logic::One ? 1 : 0;
+    if (const auto it = numbers_.find(circuit_.analogItems[i]); it != numbers_.end()) parts[i].setting = it->second / 100.0;
+  }
+  // The nets of an unchanged circuit can still have other numbers.
+  if (parts != analogParts_ || solution_.voltages.size() != circuit_.netCount) {
+    analogParts_ = std::move(parts);
+    solution_ = analog::solve(analogParts_, circuit_.netCount);
+  }
+
+  const std::vector<io::ItemId> mixed = circuit_.mixedItems();
+  causes_ = {mixed.begin(), mixed.end()};
+  Problem problem = mixed.empty() ? Problem::None : Problem::Mixed;
+  if (mixed.empty() && !solution_.faults.empty()) {
+    const analog::Fault::Kind kind = solution_.faults.front().kind; // one message at a time
+    problem = problemOf(kind);
+    for (const analog::Fault &fault : solution_.faults)
+      if (fault.kind == kind)
+        for (const std::size_t part : fault.parts) causes_.insert(circuit_.analogItems[part]);
+  }
+  if (problem == problem_) return;
+  problem_ = problem;
+  emit problemChanged(problem);
 }
 
 void Simulation::checkOutputs() {
@@ -81,11 +142,12 @@ void Simulation::clear() {
   fraction_ = 0;
   setUnstable({});
   checkOutputs();
+  solveAnalog();
 }
 
 io::Document Simulation::withSwitchPositions(io::Document doc) const {
   for (auto &[id, component] : doc.components) {
-    if (component.type == "switch")
+    if (component.type == "switch" || hasSetting(id, analog::Setting::Switch))
       if (const auto position = inputPosition(id)) component.params.initial = *position;
     if (const auto it = numbers_.find(id); it != numbers_.end()) component.params.data = {static_cast<std::uint8_t>(it->second)};
   }
@@ -96,13 +158,13 @@ io::Document Simulation::withSwitchPositions(io::Document doc) const {
 
 std::optional<Logic> Simulation::wireValue(io::ItemId wire) const {
   const auto it = circuit_.wireNets.find(wire);
-  if (!simulator_ || it == circuit_.wireNets.end()) return std::nullopt;
+  if (!simulator_ || it == circuit_.wireNets.end() || it->second >= circuit_.digitalNets) return std::nullopt;
   return simulator_->net(core::NetId{it->second});
 }
 
 std::optional<Logic> Simulation::junctionValue(io::ItemId junction) const {
   const auto it = circuit_.junctionNets.find(junction);
-  if (!simulator_ || it == circuit_.junctionNets.end()) return std::nullopt;
+  if (!simulator_ || it == circuit_.junctionNets.end() || it->second >= circuit_.digitalNets) return std::nullopt;
   return simulator_->net(core::NetId{it->second});
 }
 
@@ -110,6 +172,33 @@ std::optional<Logic> Simulation::pinValue(io::ItemId component, std::uint32_t pi
   const auto part = circuit_.partOf(component);
   if (!simulator_ || !part || pin >= circuit_.parts[*part].nets.size()) return std::nullopt;
   return simulator_->pin(core::ComponentId{*part}, pin);
+}
+
+// With digital parts in it, an analog circuit has no result that means anything.
+std::optional<double> Simulation::wireVoltage(io::ItemId wire) const {
+  const auto it = circuit_.wireNets.find(wire);
+  if (problem_ == Problem::Mixed || it == circuit_.wireNets.end() || it->second < circuit_.digitalNets) return std::nullopt;
+  return solution_.voltages.at(it->second);
+}
+
+std::string Simulation::reading(io::ItemId component) const {
+  const analog::Part *part = analogPart(component);
+  if (!part || !part->type->reading || problem_ == Problem::Mixed) return {};
+  const auto value = part->type->reading(solution_.parts.at(*circuit_.analogPartOf(component)));
+  return value ? analog::formatReading(*value, part->type->readingUnit) : std::string();
+}
+
+QString Simulation::details(io::ItemId component) const {
+  const analog::Part *part = analogPart(component);
+  if (!part || part->type->pins < 2 || problem_ == Problem::Mixed) return {};
+  const analog::PartResult &result = solution_.parts.at(*circuit_.analogPartOf(component));
+  QStringList list;
+  const auto add = [&list](double value, const char *unit) { list << QString::fromStdString(analog::formatReading(std::abs(value), unit)); };
+  if (const auto voltage = result.voltage()) add(*voltage, "V");
+  if (part->type->pins == 2 && !result.currents.empty()) add(result.currents[0], "A");
+  if (const auto power = result.power()) add(*power, "W");
+  if (part->type->setting == analog::Setting::Slider) list << QString("%1 %").arg(std::lround(part->setting * 100));
+  return list.join(", ");
 }
 
 std::optional<std::uint32_t> Simulation::wireNet(io::ItemId wire) const {
@@ -137,14 +226,18 @@ bool Simulation::hasType(io::ItemId component, const char *type) const {
 }
 
 std::optional<Logic> Simulation::inputPosition(io::ItemId component) const {
-  if (!hasType(component, "switch") && !isButton(component)) return std::nullopt;
   const auto it = positions_.find(component);
+  if (hasSetting(component, analog::Setting::Switch))
+    return it != positions_.end() ? it->second : core::fromBool(circuit_.analogParts[*circuit_.analogPartOf(component)].setting != 0);
+  if (!hasType(component, "switch") && !isButton(component)) return std::nullopt;
   return it != positions_.end() ? it->second : circuit_.parts[*circuit_.partOf(component)].params.initial;
 }
 
 std::optional<unsigned> Simulation::number(io::ItemId component) const {
-  if (!hasType(component, "hexkey")) return std::nullopt;
+  const bool slider = hasSetting(component, analog::Setting::Slider);
+  if (!slider && !hasType(component, "hexkey")) return std::nullopt;
   if (const auto it = numbers_.find(component); it != numbers_.end()) return it->second;
+  if (slider) return static_cast<unsigned>(std::lround(circuit_.analogParts[*circuit_.analogPartOf(component)].setting * 100));
   const auto &data = circuit_.parts[*circuit_.partOf(component)].params.data;
   return data.empty() ? 0 : data[0];
 }
@@ -158,12 +251,14 @@ bool Simulation::wireUnstable(io::ItemId wire) const {
 
 void Simulation::setInput(io::ItemId component, Logic value) {
   positions_[component] = value;
-  if (simulator_) simulator_->setInput(core::ComponentId{*circuit_.partOf(component)}, value);
+  if (const auto part = circuit_.partOf(component); part && simulator_) simulator_->setInput(core::ComponentId{*part}, value);
+  else solveAnalog();
   emit valuesChanged();
 }
 
 void Simulation::toggle(io::ItemId component) {
-  if (hasType(component, "switch")) setInput(component, *inputPosition(component) == Logic::One ? Logic::Zero : Logic::One);
+  if (hasType(component, "switch") || hasSetting(component, analog::Setting::Switch))
+    setInput(component, *inputPosition(component) == Logic::One ? Logic::Zero : Logic::One);
 }
 
 void Simulation::pressButton(io::ItemId component) {
@@ -179,10 +274,20 @@ void Simulation::releaseButton(io::ItemId component) {
 }
 
 void Simulation::chooseNumber(io::ItemId component, unsigned number) {
-  if (!hasType(component, "hexkey") || number > 15) return;
+  const bool slider = hasSetting(component, analog::Setting::Slider);
+  if ((!slider && !hasType(component, "hexkey")) || number > (slider ? kSliderEnd : kLastKey)) return;
   numbers_[component] = number;
-  if (simulator_) simulator_->setNumber(core::ComponentId{*circuit_.partOf(component)}, number);
+  if (const auto part = circuit_.partOf(component); part && simulator_) simulator_->setNumber(core::ComponentId{*part}, number);
+  else solveAnalog();
   emit valuesChanged();
+}
+
+// From the last one back to 0.
+void Simulation::nextNumber(io::ItemId component) {
+  const auto now = this->number(component);
+  if (!now) return;
+  if (hasSetting(component, analog::Setting::Slider)) chooseNumber(component, *now >= kSliderEnd ? 0 : std::min(kSliderEnd, *now + kSliderStep));
+  else chooseNumber(component, *now >= kLastKey ? 0 : *now + 1);
 }
 
 // --- Running ---

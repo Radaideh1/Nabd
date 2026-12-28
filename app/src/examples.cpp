@@ -33,6 +33,14 @@ struct Drawing {
     edit::setData(doc, id, std::move(data));
     return id;
   }
+  // Rotation 1 turns the first pin of a resistor or meter to the top.
+  ItemId addAnalog(const char *type, Point at, int rotation = 0, std::vector<double> values = {}, const char *label = "") {
+    const ItemId id = edit::addComponent(doc, type, at);
+    edit::rotateItems(doc, {id}, rotation);
+    if (!values.empty()) edit::setValues(doc, id, std::move(values));
+    edit::setLabel(doc, id, label);
+    return id;
+  }
   void wire(ItemId from, std::uint32_t fromPin, ItemId to, std::uint32_t toPin) {
     const WireEnd a = WireEnd::ofPin(from, fromPin), b = WireEnd::ofPin(to, toPin);
     edit::addWire(doc, a, b, edit::route(doc, edit::routeEnd(doc, a), edit::routeEnd(doc, b)));
@@ -370,12 +378,72 @@ Document romDecoder() {
   return d.doc;
 }
 
+Document voltageDivider() {
+  Drawing d;
+  const ItemId battery = d.addAnalog("battery", {0, 9});
+  const ItemId upper = d.addAnalog("resistor", {14, 3}, 1, {1000}, "R1"), lower = d.addAnalog("resistor", {14, 15}, 1, {2000}, "R2");
+  const ItemId meter = d.addAnalog("voltmeter", {28, 15}, 1), ground = d.addAnalog("ground", {14, 24});
+  d.wire(battery, 0, upper, 0);
+  d.wire(upper, 1, lower, 0);
+  d.wire(upper, 1, meter, 0);
+  d.wire(lower, 1, ground, 0);
+  d.wire(battery, 1, ground, 0);
+  d.wire(meter, 1, ground, 0);
+  return d.doc;
+}
+
+Document ohmsLaw() {
+  Drawing d;
+  const ItemId battery = d.addAnalog("battery", {0, 7}), contact = d.addAnalog("contact", {8, 0});
+  const ItemId meter = d.addAnalog("ammeter", {20, 0}), load = d.addAnalog("resistor", {30, 7}, 1, {1000}, "R");
+  const ItemId ground = d.addAnalog("ground", {15, 16});
+  d.wire(battery, 0, contact, 0);
+  d.wire(contact, 1, meter, 0);
+  d.wire(meter, 1, load, 0);
+  d.wire(load, 1, ground, 0);
+  d.wire(battery, 1, ground, 0);
+  return d.doc;
+}
+
+Document slider() {
+  Drawing d;
+  const ItemId source = d.addAnalog("vsource", {0, 6}, 0, {10});
+  const ItemId slider = d.addAnalog("potentiometer", {14, 6}, 3, {10'000}); // 0 % at the bottom
+  const ItemId meter = d.addAnalog("voltmeter", {28, 11}, 1), ground = d.addAnalog("ground", {14, 20});
+  d.wire(source, 0, slider, 1);
+  d.wire(slider, 2, meter, 0);
+  d.wire(slider, 0, ground, 0);
+  d.wire(source, 1, ground, 0);
+  d.wire(meter, 1, ground, 0);
+  return d.doc;
+}
+
+Document bridge() {
+  Drawing d;
+  const ItemId battery = d.addAnalog("battery", {0, 12});
+  const ItemId r1 = d.addAnalog("resistor", {14, 4}, 1, {1000}, "R1"), r2 = d.addAnalog("resistor", {14, 20}, 1, {2000}, "R2");
+  const ItemId r3 = d.addAnalog("resistor", {34, 4}, 1, {1500}, "R3"), slider = d.addAnalog("potentiometer", {34, 20}, 3, {5000});
+  const ItemId meter = d.addAnalog("voltmeter", {24, 12}), ground = d.addAnalog("ground", {14, 30});
+  edit::setData(d.doc, slider, {20});
+  d.wire(battery, 0, r1, 0);
+  d.wire(r1, 0, r3, 0);
+  d.wire(r1, 1, r2, 0);
+  d.wire(r3, 1, slider, 1);
+  d.wire(r1, 1, meter, 0);
+  d.wire(r3, 1, meter, 1);
+  d.wire(r2, 1, ground, 0);
+  d.wire(slider, 2, ground, 0);
+  d.wire(battery, 1, ground, 0);
+  return d.doc;
+}
+
 } // namespace
 
 const std::vector<Example> &examples() {
   static const char *const gates = QT_TRANSLATE_NOOP("Examples", "Gates");
   static const char *const memory = QT_TRANSLATE_NOOP("Examples", "Memory");
   static const char *const blocks = QT_TRANSLATE_NOOP("Examples", "Building blocks");
+  static const char *const analog = QT_TRANSLATE_NOOP("Examples", "Analog");
   static const char *const series74 = QT_TRANSLATE_NOOP("Examples", "74 series");
   static const char *const series4000 = QT_TRANSLATE_NOOP("Examples", "4000 series");
   static const std::vector<Example> all = {
@@ -413,6 +481,14 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "The sequencer sends the next byte with every clock. Double-click it to write a text of your own."), letters},
       {blocks, QT_TRANSLATE_NOOP("Examples", "Traffic light"),
        QT_TRANSLATE_NOOP("Examples", "Each step of the sequencer turns on some of the lights. Double-click it to change the order or how long each one lasts."), trafficLight},
+      {analog, QT_TRANSLATE_NOOP("Examples", "Voltage divider"),
+       QT_TRANSLATE_NOOP("Examples", "R2 gets its share of the battery: 9 V × 2 kΩ / (1 kΩ + 2 kΩ) = 6 V. Double-click a resistor to change its value."), voltageDivider},
+      {analog, QT_TRANSLATE_NOOP("Examples", "Ohm's law"),
+       QT_TRANSLATE_NOOP("Examples", "Click the switch. The current is voltage divided by resistance: 9 V / 1 kΩ = 9 mA. Double-click R and try 2k."), ohmsLaw},
+      {analog, QT_TRANSLATE_NOOP("Examples", "Adjustable voltage"),
+       QT_TRANSLATE_NOOP("Examples", "Click along the potentiometer to move its slider. The voltmeter shows the part of the 10 V below the slider."), slider},
+      {analog, QT_TRANSLATE_NOOP("Examples", "Wheatstone bridge"),
+       QT_TRANSLATE_NOOP("Examples", "Move the slider until the voltmeter shows 0 V. Then both sides divide the voltage alike: R1 / R2 = R3 / the resistance in use."), bridge},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),

@@ -6,6 +6,7 @@
 #include <QGraphicsItem>
 
 #include <optional>
+#include <string>
 #include <vector>
 
 // What the scene shows. The items only draw; EditorScene does all editing.
@@ -24,14 +25,24 @@ private:
   io::ItemId id_;
 };
 
+// What the simulation tells about a component.
+struct ComponentValues {
+  std::optional<core::Logic> position; // of a switch or button
+  std::optional<unsigned> number;      // on a key pad or slider
+  std::vector<core::Logic> pins;       // or empty if there are no logic values
+  std::string reading = {};            // of a meter
+  QString details = {};                // for the tool tip
+  bool faulty = false;                 // it causes the fault that is reported
+  bool operator==(const ComponentValues &) const = default;
+};
+
 class ComponentItem : public DocumentItem {
 public:
   using DocumentItem::DocumentItem;
   // `wired` tells for each pin whether a wire ends there.
   void show(const io::Component &component, std::vector<bool> wired);
-  // `position` is that of a switch or button, `number` that of a key pad; `pins` has a value per pin, or
-  // is empty when the component is not simulated.
-  void setValues(std::optional<core::Logic> position, std::optional<unsigned> number, std::vector<core::Logic> pins);
+  void setValues(ComponentValues values);
+  const ComponentValues &values() const { return values_; }
   std::size_t pinCount() const { return wired_.size(); }
   QRectF labelArea() const { return labelArea_; }
 
@@ -40,11 +51,11 @@ public:
   void paint(QPainter *, const QStyleOptionGraphicsItem *, QWidget *) override;
 
 private:
+  void updateToolTip();
+
   io::Component component_;
   std::vector<bool> wired_;
-  std::optional<core::Logic> position_;
-  std::optional<unsigned> number_;
-  std::vector<core::Logic> pins_;
+  ComponentValues values_;
   QRectF labelArea_; // relative to the position, but not rotated
 };
 
@@ -56,7 +67,8 @@ public:
   void setDots(std::vector<io::Point> dots);
   const std::vector<io::Point> &dots() const { return dots_; }
   const edit::Path &path() const { return path_; }
-  void setValue(std::optional<core::Logic> value, bool unstable);
+  // Digital wires have a logic value, analog ones a voltage.
+  void setValue(std::optional<core::Logic> value, bool unstable, std::optional<double> voltage = {});
   std::optional<core::Logic> value() const { return value_; }
 
   QRectF boundingRect() const override;
@@ -67,6 +79,7 @@ private:
   edit::Path path_;
   std::optional<core::Logic> value_;
   bool unstable_ = false;
+  std::optional<double> voltage_;
   std::vector<io::Point> dots_;
 };
 

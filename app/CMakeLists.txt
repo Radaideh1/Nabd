@@ -4,6 +4,7 @@ configure_file(src/app_info.h.in generated/app_info.h @ONLY)
 
 # The UI is a library so that tests can link it without the main() function.
 add_library(app_ui STATIC
+  src/analog_symbols.cpp
   src/chip_symbols.cpp
   src/data_dialog.cpp src/data_dialog.h
   src/edit.cpp src/edit.h
@@ -20,11 +21,12 @@ add_library(app_ui STATIC
   src/symbols.cpp src/symbols.h
   src/theme.cpp src/theme.h
   src/timing_diagram.cpp src/timing_diagram.h
+  src/value_dialog.cpp src/value_dialog.h
   src/value_legend.cpp src/value_legend.h
   src/value_style.cpp src/value_style.h)
 set_target_properties(app_ui PROPERTIES AUTOMOC ON)
 target_include_directories(app_ui PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(app_ui PUBLIC core io Qt6::Widgets)
+target_link_libraries(app_ui PUBLIC analog core io Qt6::Widgets)
 enable_warnings(app_ui)
 
 add_executable(app WIN32 src/main.cpp)

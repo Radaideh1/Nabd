@@ -362,7 +362,7 @@ void TimingDiagram::updateSignals() {
   std::erase_if(wires_, [&](const auto &wire) { return !doc.wires.contains(wire.first); });
   if (wires_.empty()) lastWire_ = 0;
   for (const auto &[id, number] : wires_)
-    if (const auto net = simulation_.wireNet(id)) list.push_back({id, *net, tr("Wire %1").arg(number)});
+    if (const auto net = simulation_.wireNet(id); net && simulation_.wireValue(id)) list.push_back({id, *net, tr("Wire %1").arg(number)});
 
   std::set<std::uint32_t> nets;
   for (const auto &signal : list) nets.insert(signal.net);

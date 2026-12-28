@@ -37,7 +37,7 @@ public:
   void openExample(const Example &example);
   // Asks for the name of the selected component.
   void renameSelected();
-  // Edits the bytes of a selected memory or data sequencer.
+  // Edits the bytes of a memory or data sequencer, or the values of an analog part.
   void editSelectedData();
   const QString &filePath() const { return path_; }
 
@@ -59,7 +59,9 @@ private:
   bool saveAs();
   // Offers to save changes. False if the user wants to stay.
   bool mayLeave();
-  bool selectionHoldsData() const;
+  // The selected component, if it has data or values to edit.
+  const io::Component *selectionWithData() const;
+  void showProblem(Simulation::Problem problem);
   // `name` is shown while there is no file yet.
   void setPath(const QString &path, const QString &name = {});
   void showDocument(io::Document doc);
@@ -73,6 +75,7 @@ private:
   QDockWidget *timingDock_;
   QLabel *warning_;  // the circuit does not settle
   QLabel *joined_;   // outputs are wired together
+  QLabel *problem_;  // of the analog parts
   QLabel *info_;     // about the open example
   QLabel *welcome_;  // on the empty drawing area
   QMenu *selectionMenu_;

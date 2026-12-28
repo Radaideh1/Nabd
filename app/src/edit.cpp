@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "edit.h"
 
+#include "analog/part_type.h"
 #include "core/basic_components.h"
 #include "symbols.h"
 
@@ -365,6 +366,10 @@ ItemId addComponent(Document &doc, const std::string &type, Point position) {
   doc.components[id] = {.type = type, .position = position, .rotation = 0, .params = {}};
   // Something to see before the user writes a pattern.
   if (type == "sequencer") doc.components[id].params.data = {1, 2, 4, 8, 16, 32, 64, 128};
+  if (const analog::PartType *part = analog::findPartType(type)) {
+    for (const analog::Parameter &p : part->parameters) doc.components[id].values.push_back(p.standard);
+    if (part->setting == analog::Setting::Slider) doc.components[id].params.data = {50};
+  }
   return id;
 }
 
@@ -455,6 +460,10 @@ void setLabel(Document &doc, ItemId component, const std::string &label) {
 
 void setData(Document &doc, ItemId component, std::vector<std::uint8_t> data) {
   if (const auto it = doc.components.find(component); it != doc.components.end()) it->second.params.data = std::move(data);
+}
+
+void setValues(Document &doc, ItemId component, std::vector<double> values) {
+  if (const auto it = doc.components.find(component); it != doc.components.end()) it->second.values = std::move(values);
 }
 
 void setInputs(Document &doc, const Ids &items, std::uint32_t inputs) {

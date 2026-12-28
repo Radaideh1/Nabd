@@ -11,6 +11,7 @@
 #include "symbols.h"
 #include "theme.h"
 #include "timing_diagram.h"
+#include "value_dialog.h"
 #include "value_legend.h"
 
 #include <QActionGroup>
@@ -61,11 +62,12 @@ MainWindow::MainWindow(QWidget *parent)
       timing_(new TimingDiagram(editor_, simulation_)), timingDock_(new QDockWidget(tr("Timing diagram"), this)),
       warning_(banner(tr("⚠ This circuit does not settle: the marked wires keep changing."), "#FFE860")),
       joined_(banner(tr("⚠ Outputs are wired together. The wire shows X when they differ. Use one gate, tri-state buffers, or open collectors with a pull-up."), "#FFC8B8")),
-      info_(banner({}, "#CFE6FA")), welcome_(new QLabel), selectionMenu_(new QMenu(this)) {
+      problem_(banner({}, "#FFE860")), info_(banner({}, "#CFE6FA")), welcome_(new QLabel), selectionMenu_(new QMenu(this)) {
   setPath({});
   resize(1100, 700);
   connect(&simulation_, &Simulation::stabilityChanged, warning_, &QLabel::setVisible);
   connect(&simulation_, &Simulation::outputsJoinedChanged, joined_, &QLabel::setVisible);
+  connect(&simulation_, &Simulation::problemChanged, this, &MainWindow::showProblem);
   connect(info_, &QLabel::linkActivated, info_, &QLabel::hide);
   welcome_->setText(tr("<div align='center'><h2>Build your first circuit</h2>"
                        "<p>1. Drag a <b>Switch</b>, a gate and an <b>LED</b> from the list into this area.</p>"
@@ -81,9 +83,10 @@ MainWindow::MainWindow(QWidget *parent)
   layout->addWidget(info_, 0, 0);
   layout->addWidget(warning_, 1, 0);
   layout->addWidget(joined_, 2, 0);
-  layout->addWidget(view_, 3, 0);
-  layout->addWidget(welcome_, 3, 0, Qt::AlignCenter);
-  layout->setRowStretch(3, 1);
+  layout->addWidget(problem_, 3, 0);
+  layout->addWidget(view_, 4, 0);
+  layout->addWidget(welcome_, 4, 0, Qt::AlignCenter);
+  layout->setRowStretch(4, 1);
   setCentralWidget(center);
 
   auto *dock = new QDockWidget(tr("Components"), this);
@@ -105,7 +108,7 @@ MainWindow::MainWindow(QWidget *parent)
 
   connect(palette_, &Palette::componentChosen, this, &MainWindow::place);
   // Later, when the mouse event that asked for them is finished.
-  connect(scene_, &EditorScene::detailsRequested, this, [this] { selectionHoldsData() ? editSelectedData() : renameSelected(); }, Qt::QueuedConnection);
+  connect(scene_, &EditorScene::detailsRequested, this, [this] { selectionWithData() ? editSelectedData() : renameSelected(); }, Qt::QueuedConnection);
   connect(scene_, &EditorScene::menuRequested, this, [this](const QPoint &at) { selectionMenu_->popup(at); });
 
   createFileActions();
@@ -150,19 +153,43 @@ void MainWindow::renameSelected() {
   if (dialog.exec() == QDialog::Accepted) scene_->setLabel(*id, dialog.textValue().simplified());
 }
 
-bool MainWindow::selectionHoldsData() const {
+const io::Component *MainWindow::selectionWithData() const {
   const auto id = scene_->selectedComponent();
-  if (!id) return false;
+  if (!id) return nullptr;
   // While a component is being deleted, the scene may still have it selected.
   const auto it = editor_.document().components.find(*id);
-  return it != editor_.document().components.end() && DataDialog::handles(it->second.type);
+  if (it == editor_.document().components.end()) return nullptr;
+  return DataDialog::handles(it->second.type) || ValueDialog::handles(it->second.type) ? &it->second : nullptr;
 }
 
 void MainWindow::editSelectedData() {
-  if (!selectionHoldsData()) return;
+  const io::Component *component = selectionWithData();
+  if (!component) return;
   const io::ItemId id = *scene_->selectedComponent();
-  DataDialog dialog(editor_.document().components.at(id), this);
+  if (ValueDialog::handles(component->type)) {
+    ValueDialog dialog(*component, this);
+    if (dialog.exec() == QDialog::Accepted) scene_->setValues(id, dialog.values());
+    return;
+  }
+  DataDialog dialog(*component, this);
   if (dialog.exec() == QDialog::Accepted) scene_->setData(id, dialog.bytes());
+}
+
+void MainWindow::showProblem(Simulation::Problem problem) {
+  using Problem = Simulation::Problem;
+  QString text;
+  switch (problem) {
+  case Problem::None: break;
+  case Problem::MissingGround: text = tr("⚠ This circuit has no ground. Connect a Ground symbol: voltages are counted from there."); break;
+  case Problem::ShortCircuit:
+    text = tr("⚠ Short circuit: the marked parts form a loop without resistance. An ammeter belongs in the line, not across a source.");
+    break;
+  case Problem::NoCurrentPath: text = tr("⚠ The current of the marked source has no way back. Close its circuit."); break;
+  case Problem::Unsolvable: text = tr("⚠ This circuit cannot be calculated: its values are too far apart."); break;
+  case Problem::Mixed: text = tr("⚠ Analog and digital parts are wired together. They cannot be simulated together yet."); break;
+  }
+  problem_->setText(text);
+  problem_->setVisible(!text.isEmpty());
 }
 
 // --- Files ---
@@ -294,7 +321,7 @@ void MainWindow::createHelpActions() {
   keys->setShortcut(QKeySequence("F1"));
   menu->addAction(tr("&About %1").arg(QString::fromUtf8(kDisplayName)), this, [this] {
     QMessageBox::about(this, tr("About"),
-                       tr("<h3>%1 %2</h3><p>A free digital circuit simulator for students.</p>"
+                       tr("<h3>%1 %2</h3><p>A free circuit simulator for students.</p>"
                           "<p>Free software under the GNU General Public License, version 3 or later. It comes with no warranty.</p>")
                            .arg(QString::fromUtf8(kDisplayName), QString::fromUtf8(kVersion)));
   });
@@ -307,7 +334,7 @@ void MainWindow::showShortcuts() {
   QString html = "<h3>" + tr("Mouse") + "</h3><table cellpadding='3'>";
   html += row(tr("Drag from a pin"), tr("Draw a wire to another pin or wire"));
   html += row(tr("Click a switch or button"), tr("Use it"));
-  html += row(tr("Double-click"), tr("Name a gate, clock or LED; edit the data of a ROM"));
+  html += row(tr("Double-click"), tr("Name a gate, clock or LED; change the value of a resistor or the data of a ROM"));
   html += row(tr("Right-click"), tr("Menu for the component"));
   html += row(tr("Wheel"), tr("Zoom"));
   html += row(tr("Middle button, or Space and drag"), tr("Move the view")) + "</table>";
@@ -390,7 +417,7 @@ void MainWindow::createSimulationActions() {
   connect(addWires, &QAction::triggered, this, [this] {
     std::vector<io::ItemId> wires;
     for (const io::ItemId id : scene_->selectedIds())
-      if (editor_.document().wires.contains(id)) wires.push_back(id);
+      if (simulation_.wireValue(id)) wires.push_back(id); // not analog ones
     if (wires.empty()) return;
     timing_->toggleWires(wires);
     timingDock_->show();
@@ -400,7 +427,7 @@ void MainWindow::createSimulationActions() {
   selectionMenu_->addAction(addWires);
   const auto updateWires = [this, addWires] {
     const auto ids = scene_->selectedIds();
-    addWires->setEnabled(std::any_of(ids.begin(), ids.end(), [this](io::ItemId id) { return editor_.document().wires.contains(id); }));
+    addWires->setEnabled(std::any_of(ids.begin(), ids.end(), [this](io::ItemId id) { return simulation_.wireValue(id).has_value(); }));
   };
   // For `this`, so that the destructor of the window ends it before the document is gone.
   connect(scene_, &QGraphicsScene::selectionChanged, this, updateWires);
@@ -503,7 +530,9 @@ void MainWindow::createActions() {
 
   const QList<QAction *> needSelection{cut, copy, remove, rotate, rotateBack, more, fewer};
   const auto update = [needSelection, name, editData, this] {
-    editData->setEnabled(selectionHoldsData());
+    const io::Component *component = selectionWithData();
+    editData->setEnabled(component != nullptr);
+    editData->setText(component && ValueDialog::handles(component->type) ? tr("&Edit value...") : tr("&Edit data..."));
     name->setEnabled(scene_->selectedComponent().has_value());
     const bool any = !scene_->selectedItems().isEmpty();
     for (QAction *action : needSelection) action->setEnabled(any);

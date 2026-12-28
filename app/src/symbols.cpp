@@ -441,6 +441,11 @@ void drawKeyPad(QPainter &g, const Params &p, const SymbolColors &colors, const 
     g.setPen(pen);
   }
 }
+std::optional<unsigned> keyAt(QPointF at) {
+  for (int key = 0; key < 16; ++key)
+    if (keyArea(key).contains(at)) return static_cast<unsigned>(key);
+  return std::nullopt;
+}
 void keyIcon(QPainter &g, const SymbolColors &colors) {
   line(g, 2.2, 0, 3.3, 0);
   g.setBrush(colors.fill);
@@ -511,7 +516,7 @@ const std::vector<Symbol> &symbols() {
       {"const0", "Constant 0", in, "input low ground zero", false, sourcePins, sourceBody, drawConstant<false>},
       {"const1", "Constant 1", in, "input high power one", false, sourcePins, sourceBody, drawConstant<true>},
       {"pulser", "Pulser", in, "input button single pulse one shot", false, pulserPins, pulserBody, drawPulser},
-      {"hexkey", "Hex key pad", in, "input keyboard number digit hexadecimal", false, keyPins, keyBody, drawKeyPad, keyIcon},
+      {"hexkey", "Hex key pad", in, "input keyboard number digit hexadecimal", false, keyPins, keyBody, drawKeyPad, keyIcon, keyAt},
       {"sequencer", "Data sequencer", in, "input pattern word generator bytes signal", false, blockPins<kSequencer>, blockBody<kSequencer>, drawBlock<kSequencer>, blockIcon<kSequencer>},
       {"pullup", "Pull-up resistor", in, "high plus open collector bus", false, pullPins, pullBody, drawPull<true>},
       {"pulldown", "Pull-down resistor", in, "low ground bus", false, pullDownPins, pullBody, drawPull<false>},
@@ -557,6 +562,7 @@ const std::vector<Symbol> &symbols() {
       {"decoder3", "Decoder 3 to 8", selectors, "demultiplexer demux address", false, blockPins<kDecoder3>, blockBody<kDecoder3>, drawBlock<kDecoder3>, blockIcon<kDecoder3>},
       {"segdecoder", "7-segment decoder", selectors, "digit display seven bcd hexadecimal", false, blockPins<kSegmentDecoder>, blockBody<kSegmentDecoder>, drawBlock<kSegmentDecoder>, blockIcon<kSegmentDecoder>},
     };
+    addAnalogSymbols(list);
     addChipSymbols(list);
     return list;
   }();
@@ -567,12 +573,6 @@ std::span<const char *const> labKit() {
   static constexpr const char *kTypes[] = {"7408", "7432", "7400", "7404", "7402", "7486", "74151", "74153", "74157", "74138",
                                            "74139", "74148", "74147", "7474", "7476", "74283", "74194", "74190", "74160", "74163"};
   return kTypes;
-}
-
-std::optional<unsigned> keyAt(QPointF at) {
-  for (int key = 0; key < 16; ++key)
-    if (keyArea(key).contains(at)) return static_cast<unsigned>(key);
-  return std::nullopt;
 }
 
 const Symbol *findSymbol(const std::string &type) {

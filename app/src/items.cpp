@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "items.h"
 
+#include "analog/part_type.h"
+#include "analog/value_text.h"
 #include "symbols.h"
 #include "value_style.h"
 
@@ -37,14 +39,25 @@ QFont labelFont() {
   return font;
 }
 
+// The name and, for analog parts, the values: "R1  10 kΩ".
+QString caption(const io::Component &c) {
+  QStringList values;
+  if (const analog::PartType *part = analog::findPartType(c.type))
+    for (std::size_t i = 0; i < part->parameters.size() && i < c.values.size(); ++i)
+      if (i == 0 || c.values[i] != part->parameters[i].standard) values << QString::fromStdString(analog::formatValue(c.values[i], part->parameters[i].unit));
+  const QString name = QString::fromStdString(c.label), value = values.join(", ");
+  return name.isEmpty() || value.isEmpty() ? name + value : name + "  " + value;
+}
+
 // Beside the body, on the first side without pins, so that no wire runs
 // through the text.
 QRectF labelPlace(const io::Component &c, const Symbol &symbol) {
-  if (c.label.empty()) return {};
+  const QString name = caption(c);
+  if (name.isEmpty()) return {};
   const QTransform turn = QTransform().rotate(90 * c.rotation);
   const QRectF body = turn.mapRect(symbol.body(c.params));
   const QRectF area(body.topLeft() * kGrid, body.size() * kGrid);
-  const QSizeF size = QFontMetricsF(labelFont()).size(Qt::TextSingleLine, QString::fromStdString(c.label)) + QSizeF(2, 0);
+  const QSizeF size = QFontMetricsF(labelFont()).size(Qt::TextSingleLine, name) + QSizeF(2, 0);
   const auto used = [&](QPointF side) {
     const auto pins = symbol.pins(c.params);
     return std::any_of(pins.begin(), pins.end(), [&](const PinShape &pin) {
@@ -80,16 +93,22 @@ void ComponentItem::show(const io::Component &component, std::vector<bool> wired
   setRotation(90 * component.rotation);
   const Symbol &symbol = *findSymbol(component.type);
   labelArea_ = labelPlace(component, symbol);
-  const QString name = QCoreApplication::translate("Symbols", symbol.name);
-  setToolTip(component.label.empty() ? name : QString("%1 (%2)").arg(QString::fromStdString(component.label).toHtmlEscaped(), name));
+  updateToolTip();
   update();
 }
 
-void ComponentItem::setValues(std::optional<core::Logic> position, std::optional<unsigned> number, std::vector<core::Logic> pins) {
-  if (position == position_ && number == number_ && pins == pins_) return;
-  position_ = position;
-  number_ = number;
-  pins_ = std::move(pins);
+void ComponentItem::updateToolTip() {
+  const QString name = QCoreApplication::translate("Symbols", findSymbol(component_.type)->name), own = caption(component_);
+  QString text = own.isEmpty() ? name : QString("%1 (%2)").arg(own.toHtmlEscaped(), name);
+  if (!values_.details.isEmpty()) text += "<br>" + values_.details;
+  setToolTip(text);
+}
+
+void ComponentItem::setValues(ComponentValues values) {
+  if (values == values_) return;
+  const bool otherDetails = values.details != values_.details;
+  values_ = std::move(values);
+  if (otherDetails) updateToolTip();
   update();
 }
 
@@ -118,19 +137,27 @@ void ComponentItem::paint(QPainter *g, const QStyleOptionGraphicsItem *option, Q
   if (!symbol) return;
   const QPalette palette = colorsOf(*this);
   const SymbolColors colors{lineColor(option, palette), palette.color(QPalette::Base)};
+  if (values_.faulty) { // behind the symbol, like the mark of unstable wires
+    const QRectF body = symbol->body(component_.params).adjusted(-0.4, -0.4, 0.4, 0.4);
+    g->setPen(linePen(unstableColor(palette), 4));
+    g->setBrush(unstableColor(palette));
+    g->drawRect(QRectF(body.topLeft() * kGrid, body.size() * kGrid));
+    g->setBrush(Qt::NoBrush);
+  }
   if (!labelArea_.isEmpty()) {
     g->save();
     g->rotate(-90 * component_.rotation); // the text stays upright
     g->setFont(labelFont());
     g->setPen(colors.line);
-    g->drawText(labelArea_, Qt::AlignCenter | Qt::TextSingleLine, QString::fromStdString(component_.label));
+    g->drawText(labelArea_, Qt::AlignCenter | Qt::TextSingleLine, caption(component_));
     g->restore();
   }
   g->scale(kGrid, kGrid);
   g->setPen(linePen(colors.line, kLineWidth));
   g->save();
-  SymbolState state{component_.rotation, position_, litColor(), pins_, number_};
-  if (!state.value && !pins_.empty()) state.value = pins_[0];
+  const std::vector<core::Logic> &levels = values_.pins;
+  SymbolState state{component_.rotation, values_.position, litColor(), levels, values_.number, values_.reading};
+  if (!state.value && !levels.empty()) state.value = levels[0];
   symbol->draw(*g, component_.params, colors, state);
   g->restore();
 
@@ -140,7 +167,7 @@ void ComponentItem::paint(QPainter *g, const QStyleOptionGraphicsItem *option, Q
   const auto pins = symbol->pins(component_.params);
   for (std::size_t i = 0; i < pins.size(); ++i)
     if (i >= wired_.size() || !wired_[i]) {
-      const std::optional<core::Logic> value = i < pins_.size() ? std::optional(pins_[i]) : std::nullopt;
+      const std::optional<core::Logic> value = i < levels.size() ? std::optional(levels[i]) : std::nullopt;
       g->setPen(linePen(selected ? colors.line : valuePen(value, palette).color(), 0.12));
       g->drawEllipse(QPointF(pins[i].position.x, pins[i].position.y), 0.3, 0.3);
     }
@@ -166,9 +193,11 @@ void WireItem::setDots(std::vector<io::Point> dots) {
   update();
 }
 
-void WireItem::setValue(std::optional<core::Logic> value, bool unstable) {
-  if (value == value_ && unstable == unstable_) return;
-  if (value != value_) setToolTip(value ? valueDescription(*value) : QString());
+void WireItem::setValue(std::optional<core::Logic> value, bool unstable, std::optional<double> voltage) {
+  if (value == value_ && unstable == unstable_ && voltage == voltage_) return;
+  if (value != value_ || voltage != voltage_)
+    setToolTip(value ? valueDescription(*value) : voltage ? QString::fromStdString(analog::formatReading(*voltage, "V")) : QString());
+  voltage_ = voltage;
   value_ = value;
   unstable_ = unstable;
   update();

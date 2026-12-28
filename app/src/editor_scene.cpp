@@ -103,13 +103,16 @@ void EditorScene::show(const io::Document &doc) {
 }
 
 void EditorScene::updateValues() {
-  for (const auto &[id, item] : wires_) item->setValue(simulation_.wireValue(id), simulation_.wireUnstable(id));
+  for (const auto &[id, item] : wires_) item->setValue(simulation_.wireValue(id), simulation_.wireUnstable(id), simulation_.wireVoltage(id));
   for (const auto &[id, item] : junctions_) item->setValue(simulation_.junctionValue(id));
   for (const auto &[id, item] : components_) {
-    std::vector<core::Logic> pins;
+    ComponentValues values{simulation_.inputPosition(id), simulation_.number(id), {}};
     for (std::uint32_t pin = 0; pin < item->pinCount(); ++pin)
-      if (const auto value = simulation_.pinValue(id, pin)) pins.push_back(*value);
-    item->setValues(simulation_.inputPosition(id), simulation_.number(id), std::move(pins));
+      if (const auto value = simulation_.pinValue(id, pin)) values.pins.push_back(*value);
+    values.reading = simulation_.reading(id);
+    values.details = simulation_.details(id);
+    values.faulty = simulation_.faulty(id);
+    item->setValues(std::move(values));
   }
 }
 
@@ -190,6 +193,13 @@ void EditorScene::setData(io::ItemId component, const std::vector<std::uint8_t> 
   io::Document next = editor_.document();
   edit::setData(next, component, data);
   editor_.apply(tr("Change data"), next);
+}
+
+void EditorScene::setValues(io::ItemId component, const std::vector<double> &values) {
+  cancel();
+  io::Document next = editor_.document();
+  edit::setValues(next, component, values);
+  editor_.apply(tr("Change value"), next);
 }
 
 std::optional<io::ItemId> EditorScene::selectedComponent() const {
@@ -277,7 +287,7 @@ void EditorScene::operateSelection() {
     simulation_.toggle(id);
     simulation_.pressButton(id);
     simulation_.releaseButton(id);
-    if (const auto number = simulation_.number(id)) simulation_.chooseNumber(id, (*number + 1) % 16);
+    simulation_.nextNumber(id);
   }
 }
 
@@ -493,8 +503,11 @@ void EditorScene::mouseReleaseEvent(QGraphicsSceneMouseEvent *event) {
     releasePressedButton();
     if (!operatePressed_) return;
     simulation_.toggle(pressedItem_);
-    if (const auto pad = components_.find(pressedItem_); pad != components_.end() && simulation_.number(pressedItem_))
-      if (const auto key = keyAt(pad->second->mapFromScene(at) / kGrid)) simulation_.chooseNumber(pressedItem_, *key);
+    if (const auto pad = components_.find(pressedItem_); pad != components_.end()) {
+      const Symbol *symbol = findSymbol(editor_.document().components.at(pressedItem_).type);
+      if (const auto number = symbol->numberAt ? symbol->numberAt(pad->second->mapFromScene(at) / kGrid) : std::nullopt)
+        simulation_.chooseNumber(pressedItem_, *number);
+    }
     return;
   }
   if (mode_ == Mode::Idle) {
