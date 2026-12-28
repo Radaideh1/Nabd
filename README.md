@@ -6,7 +6,8 @@ Digital logic comes first; microcontrollers and IoT are planned later.
 **Status:** early development. Circuits can be drawn, work live, and can be
 saved and opened again.
 See [CLAUDE.md](CLAUDE.md) for the full brief and the
-milestones, and [docs/decisions.md](docs/decisions.md) for design decisions.
+milestones, [docs/decisions.md](docs/decisions.md) for design decisions, and
+[docs/library.md](docs/library.md) for the components that exist and are missing.
 
 ## Drawing a circuit
 
@@ -21,6 +22,9 @@ To start with a finished circuit, open one under File > Examples.
   or a value first.
 - The chips of the 74 and 4000 series have the pins of the real ones. VCC and GND may stay open.
 - The group "Digital lab kit" holds the usual chips of a first course. The search also knows names such as 74LS08.
+- A hex key pad is used by clicking its keys. The bytes of a ROM or data sequencer are changed with F3 or a double-click.
+- Open-collector outputs need a pull-up resistor to give a 1.
+- Simulation > Timing diagram shows the signals over time.
 - Press F2 to name the selected component. The right mouse button opens a menu.
 - Gates with 3, 4, 6 and 8 inputs are at the end of the list.
 
@@ -34,10 +38,12 @@ driven) dotted, `X` (unknown or conflict) dashed.
 | Ctrl+S, Ctrl+Shift+S | Save, save as |
 | F1 | List of all keys |
 | F2 | Name the selected component |
+| F3 | Edit the data of a ROM or data sequencer |
 | F5 | Run or pause |
 | F6 | Pause and go to the next change |
 | F7 | Reset |
-| Enter | Use the selected switches and buttons |
+| Enter | Use the selected switches, buttons and key pads |
+| T, Shift+T | Timing diagram, show the selected wire in it |
 | W | Wire tool: also start a wire on another wire |
 | R, Shift+R | Rotate |
 | ] and [ | More or fewer gate inputs |

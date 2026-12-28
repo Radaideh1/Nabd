@@ -310,8 +310,8 @@ rise more than once, so all bits become X and not only the lowest.
   search leaves it out, or everything in it would be found twice.
 - The other chips are grouped by what they do, and these groups are closed at first.
 - Pins come from the data sheets of Texas Instruments and from the sheet of the course
-  (74139, 74151, 74157, 74283). The 7483 and the 4081 are from memory and not yet
-  compared with a data sheet.
+  (74139, 74151, 74157, 74283). The 7483 and the 4081 were from memory at first; see
+  entry 41.
 - The sheet of the course calls the 74163 a BCD decade counter. It is a 4-bit binary
   counter; the decade counter with a clocked clear is the 74162.
 - Decade counters: what follows a loaded number above 9 differs between makers, so it
@@ -321,8 +321,8 @@ rise more than once, so all bits become X and not only the lowest.
   TTL input would mostly reset the chip.
 - 4000 series: gates have the pin names 1A, 1B, 1Y instead of the letters A to M of
   the data sheet, to match the 74 series.
-- Left out: chips with pins that are input and output (74245) and analog switches
-  (4051, 4066). They need wires that work in both directions.
+- Left out: analog switches (4051, 4066). They need wires that work in both
+  directions. Chips with pins that are input and output came with entry 40.
 
 ## 39. Timing diagram
 
@@ -337,3 +337,46 @@ rise more than once, so all bits become X and not only the lowest.
 - 0 is a thin low line, 1 a thick high one, Z a dotted line in the middle and X a
   hatched box, so no value depends on color. Changes that are too close for the
   screen are drawn as one gray block.
+
+## 40. Open outputs, pull resistors and pins for both directions
+
+- An open-collector output gives 0 or Z, as the real one. The 1 comes from a pull-up
+  resistor, which is a component of its own and counts only while nothing else drives
+  the net. Forgetting it shows Z, which is the usual mistake in the lab.
+- A pull-up and a pull-down on one net give X.
+- A pin for both directions is an input and an output on the same net, which the builder
+  of the netlist joins. The scheduler knows nothing of it.
+- Outputs that may share a wire say so in their type. The warning about joined outputs
+  leaves them out.
+- 74242 and 74243 with both directions on are a loop and keep their value, as the real
+  chips do.
+
+## 41. 124 more chips
+
+- The chips are divided into files by function: gates, registers, counters, selectors and
+  arithmetic. In the list of the window they also have groups by function, both for the
+  74 series and the 4000 series.
+- Pins were compared with data sheets or with the library of KiCad. The 4000 is the
+  exception: its pins are from memory. The 7483 and 4081 of entry 38 were compared with
+  KiCad since then and are right.
+- Seven chips are left out, because no source was certain or two sources disagree; see
+  `library.md`.
+- A test gives every chip random inputs with X and checks that a known output never
+  depends on the unknown ones.
+- Schmitt triggers work like plain gates: with 0 and 1 only there is no slow edge.
+- The 74181 is named for active-high data. The 4522 is the decade version of the 4526.
+
+## 42. Instruments and memories
+
+- Key pad, pulser and data sequencer are instruments and not chips, so they start with
+  known values and need no reset. The RAM is a memory: it starts unknown.
+- The pulser gives one pulse of 100 units for each press, however long it is held.
+- The bytes of a ROM, of a sequencer and the key of a key pad are an optional `data` list
+  in the project file. `formatVersion` stays 1: older files are read as before. An older
+  program that ignores the list would lose it, but none has been released.
+- The key pad keeps its number like a switch keeps its position (entry 26): pressing a
+  key is not an edit, but it is saved.
+- The dialog for the bytes shows the bits as well as hexadecimal numbers, and can fill
+  the bytes with a text for the ASCII display.
+- In a search with several words, a single digit is a number of its own: "nand 3" means
+  three inputs and not every chip with a 3.

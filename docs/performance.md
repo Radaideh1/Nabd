@@ -13,6 +13,10 @@ Release, four runs in a row, each the best of five parts. An earlier single run
 reached 24.6 and 12.4 million; the likely reason is the processor's variable
 clock speed, so compare numbers only when they were measured together.
 
+Measured again on 2026-12-28, after the timing diagram, pull resistors and two-way
+pins were added to the engine: 23.5 and 12.2 million, in two runs. That is the level
+of the earlier single run, so the additions cost nothing that can be seen.
+
 The benchmark also checks that running the engine allocates no memory. ctest
 runs a short version for that check only, not for the speed. The check is off
 in MSVC Debug builds, where every `std::vector` allocates a debugging helper.
