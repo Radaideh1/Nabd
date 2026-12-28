@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "examples.h"
 
+#include "core/chips.h"
 #include "edit.h"
 
 #include <QCoreApplication>
+
+#include <string_view>
 
 namespace app {
 namespace {
@@ -208,6 +211,52 @@ Document oneOfFour() {
   return d.doc;
 }
 
+// Pin of a chip by its number on the package.
+std::uint32_t chipPin(const char *type, std::size_t number) {
+  for (const core::Chip &chip : core::chips())
+    if (std::string_view(chip.id) == type) return chip.pins[number - 1].index;
+  return 0;
+}
+
+Document firstChip() {
+  Drawing d;
+  const auto pin = [](std::size_t number) { return chipPin("7400", number); };
+  const ItemId chip = d.add("7400", {0, 0});
+  const ItemId a = d.add("switch", {-20, -12}, "A"), b = d.add("switch", {-20, -5}, "B"), led = d.add("led", {-20, 2}, "Y");
+  edit::rotateItems(d.doc, {led}, 2);
+  d.wire(a, 0, chip, pin(1));
+  d.wire(b, 0, chip, pin(2));
+  d.wire(chip, pin(3), led, 0);
+  d.wire(d.add("const0", {-20, 9}, "GND"), 0, chip, pin(7));
+  const ItemId supply = d.add("const1", {17, -6}, "VCC");
+  edit::rotateItems(d.doc, {supply}, 2);
+  d.wire(supply, 0, chip, pin(14));
+  return d.doc;
+}
+
+Document decadeCounter() {
+  Drawing d;
+  const auto pin = [](std::size_t number) { return chipPin("74161", number); };
+  const auto drive = [](std::size_t number) { return chipPin("7447", number); };
+  const ItemId run = d.add("switch", {-22, -11}, "Run"), clock = d.add("clock", {-22, -4}, "Clock"), zero = d.add("const0", {-22, 3});
+  const ItemId counter = d.add("74161", {0, 0}), nand = d.add("nand", {21, 19}), driver = d.add("7447", {38, 0});
+  const ItemId display = d.add("segdisplayca", {64, 0});
+  d.wire(run, 0, counter, pin(1));
+  d.wire(clock, 0, counter, pin(2));
+  for (const std::size_t data : {3U, 4U, 5U, 6U}) d.wire(zero, 0, counter, pin(data));
+  d.wire(counter, pin(14), driver, drive(7)); // QA to A
+  d.wire(counter, pin(13), driver, drive(1));
+  d.wire(counter, pin(12), driver, drive(2));
+  d.wire(counter, pin(11), driver, drive(6));
+  // 9 = 1001: the next clock loads 0 instead of counting on.
+  d.wire(counter, pin(14), nand, 0);
+  d.wire(counter, pin(11), nand, 1);
+  d.wire(nand, 2, counter, pin(9));
+  constexpr std::size_t kSegments[] = {13, 12, 11, 10, 9, 15, 14};
+  for (std::uint32_t i = 0; i < 7; ++i) d.wire(driver, drive(kSegments[i]), display, i);
+  return d.doc;
+}
+
 Document bus() {
   Drawing d;
   const ItemId a = d.add("switch", {0, 0}, "A"), sendA = d.add("switch", {0, 7}, "Send A");
@@ -229,6 +278,7 @@ const std::vector<Example> &examples() {
   static const char *const gates = QT_TRANSLATE_NOOP("Examples", "Gates");
   static const char *const memory = QT_TRANSLATE_NOOP("Examples", "Memory");
   static const char *const blocks = QT_TRANSLATE_NOOP("Examples", "Building blocks");
+  static const char *const series74 = QT_TRANSLATE_NOOP("Examples", "74 series");
   static const std::vector<Example> all = {
       {gates, QT_TRANSLATE_NOOP("Examples", "Clock with enable"),
        QT_TRANSLATE_NOOP("Examples", "The AND gate lets the clock through only while Enable is on. Click Enable, then change the clock speed."), gatedClock},
@@ -256,6 +306,10 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Set a number with the switches, then press Store. The display keeps it until you press Store again. 10 to 15 are shown as A to F."), storedNumber},
       {blocks, QT_TRANSLATE_NOOP("Examples", "Counter with display"),
        QT_TRANSLATE_NOOP("Examples", "Press Reset first. The counter counts from 0 to 15 (F), and the decoder chooses the segments of each digit."), counterWithDisplay},
+      {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
+       QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
+      {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),
+       QT_TRANSLATE_NOOP("Examples", "Turn on Run. The 74161 counts, the NAND gate sees the 9 and lets the next clock load 0, and the 7447 drives the display."), decadeCounter},
   };
   return all;
 }

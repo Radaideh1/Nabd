@@ -19,6 +19,7 @@ To start with a finished circuit, open one under File > Examples.
 - Click the title of a group in the list to open or close it.
 - Latches, flip-flops, registers and counters start unknown (X). Give them a reset
   or a value first.
+- The 74 series chips have the pins of the real ones. VCC and GND may stay open.
 - Press F2 to name the selected component. The right mouse button opens a menu.
 - Gates with 3, 4, 6 and 8 inputs are at the end of the list.
 

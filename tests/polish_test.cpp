@@ -113,7 +113,7 @@ TEST_CASE("components can be named", "[polish]") {
 
 TEST_CASE("a name stays readable and off the wires when turned", "[polish]") {
   Polish w;
-  for (const char *type : {"switch", "led", "and", "not", "tristate", "srlatch", "dff", "jkff", "mux4", "counter4", "hexdisplay"}) {
+  for (const char *type : {"switch", "led", "and", "not", "tristate", "srlatch", "dff", "jkff", "mux4", "counter4", "hexdisplay", "7400", "74193"}) {
     const ItemId id = w.drop(type, {0, 0});
     w.window.scene().setLabel(id, "Name");
     for (int turn = 0; turn < 4; ++turn) {
@@ -150,6 +150,14 @@ TEST_CASE("gates with more inputs come from the palette and work", "[polish]") {
     w.window.scene().placeComponent(bad, {0, 0});
     CHECK((w.doc() == before));
   }
+
+  w.drop("74161", {-14, 0}), w.drop("7476", {14, 0});
+  w.trigger("Rotate");
+  w.window.findChild<QTreeWidget *>()->scrollToBottom();
+  w.trigger("Fit circuit");
+  w.screenshot("chips");
+  w.trigger("Select all");
+  w.key(Qt::Key_Delete);
 
   int y = -20;
   for (const char *type : {"and:3", "nor:4", "xor:6"}) w.window.scene().setLabel(w.drop(type, {0, y += 12}), type);
@@ -316,6 +324,22 @@ TEST_CASE("the examples do what they say", "[polish]") {
   w.open("One of four");
   for (int n = 0; n < 4; ++n)
     for (int i = 0; i < 4; ++i) CHECK(w.gives({{"A0", bit(n, 0)}, {"A1", bit(n, 1)}}, std::to_string(i), i == n ? L1 : L0));
+
+  w.open("One NAND of a 7400");
+  for (int n = 0; n < 4; ++n) CHECK(w.gives({{"A", bit(n, 0)}, {"B", bit(n, 1)}}, "Y", n == 3 ? L0 : L1));
+
+  w.open("Counter from 0 to 9");
+  const ItemId digit = typed("segdisplayca");
+  const unsigned lit[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7C, 0x07, 0x7F, 0x67};
+  sim.advance(0.01);
+  CHECK(pins(digit, 7) == static_cast<int>(~lit[0] & 127));
+  sim.toggle(w.named("Run"));
+  sim.advance(0.01);
+  for (unsigned count = 0; count < 23; ++count) {
+    CHECK(pins(digit, 7) == static_cast<int>(~lit[count % 10] & 127));
+    if (count == 5) w.screenshot("decade");
+    period();
+  }
 
   w.open("Latch and flip-flop");
   period(); // the clock is low again after 1.0 s, high from 0.5 s

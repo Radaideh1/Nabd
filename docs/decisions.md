@@ -278,3 +278,27 @@ color and moving a component left a trail of thin lines. The background is now
 filled without smoothing and a little past the edge. The test screen of Qt never
 showed this, so one test draws the background directly, and the screen test can
 also be run in a real window.
+
+## 37. Chips of the 74 series
+
+- Pin numbers and function were compared with the data sheets of Texas Instruments.
+  Recent sheets of the 7400 swap A and B of gates 3 and 4; we use the order of the
+  7408, 7432 and 7486. A and B do the same thing.
+- A chip is one table of pin names in package order and one function that uses pin
+  numbers, so both can be checked against the data sheet. The editor draws the
+  package from the same table.
+- VCC and GND may stay open, so a forgotten supply wire does not stop a beginner.
+  With a wrong value there, all outputs are X and the memory is lost.
+- Control inputs have their usual value while they are not connected, as in entries
+  33 and 35. Data and clock inputs that are open are X. A real TTL input would
+  mostly read 1, but relying on that is a mistake students should see. The two
+  clocks of the 74193 count as control inputs, because the unused one must be 1.
+- The 7476 acts on the falling edge, like the 74LS76A.
+- Preset and clear together make both outputs 1, and the stored value is X after it.
+- 7447: pin 4 is only the blanking input. Its second use as an output (RBO) would
+  need a pin that is both. A dark segment is 1, although the real output is open.
+  The active-low 7-segment display (common anode, marked CA) belongs to it.
+- All delays are 1, not those of the real parts.
+
+While moving shared code, the counter was corrected: a clock that stays unknown may
+rise more than once, so all bits become X and not only the lowest.

@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <string_view>
+#include <utility>
 
 namespace app {
 namespace {
@@ -212,6 +214,7 @@ constexpr Block kDecoder3{"DEC", {"A0", "A1", "A2"}, {"E"}, {"Y0", "Y1", "Y2", "
 constexpr Block kSegmentDecoder{"7SEG", {"D0", "D1", "D2", "D3"}, {}, {"a", "b", "c", "d", "e", "f", "g"}};
 constexpr Block kRegister{"REG", {"D0", "D1", "D2", "D3", kClockPin}, {"E", "R"}, {"Q0", "Q1", "Q2", "Q3"}};
 constexpr Block kCounter{"CTR", {"E", kClockPin}, {"R"}, {"Q0", "Q1", "Q2", "Q3", "C"}};
+constexpr Block kSegmentDisplayAnode{"", {"a", "b", "c", "d", "e", "f", "g"}, {}, {}}; // lit by 0
 constexpr Block kSegmentDisplay{nullptr, {"a", "b", "c", "d", "e", "f", "g"}, {}, {}};
 constexpr Block kHexDisplay{nullptr, {"D0", "D1", "D2", "D3"}, {}, {}};
 
@@ -289,7 +292,9 @@ void drawDisplay(QPainter &g, const Params &p, const SymbolColors &colors, const
   drawBlock<B>(g, p, colors, state);
   std::array<std::optional<core::Logic>, 7> segments;
   if (state.pins.size() == 7) {
-    std::copy(state.pins.begin(), state.pins.end(), segments.begin());
+    constexpr bool litByZero = &B == &kSegmentDisplayAnode;
+    for (std::size_t i = 0; i < 7; ++i) segments[i] = litByZero ? core::invert(state.pins[i]) : core::asInput(state.pins[i]);
+    if (litByZero) drawText(g, "CA", {3.2, halfHeight(B) - 0.8}, state.rotation, 9);
   } else if (state.pins.size() == 4) {
     unsigned digit = 0;
     bool known = true;
@@ -310,6 +315,92 @@ void displayIcon(QPainter &g, const SymbolColors &colors) {
   std::array<std::optional<core::Logic>, 7> two;
   for (std::size_t i = 0; i < 7; ++i) two[i] = core::fromBool((core::segmentsOf(2) >> i & 1) != 0);
   drawDigit(g, colors, colors.line, two, 0.85);
+}
+
+// --- Chips of the 74 series, seen from above: pin 1 at the top left ---
+
+template <std::size_t I> const core::Chip &chip() { return core::chips()[I]; }
+
+template <std::size_t I> QRectF chipBody(const Params &) {
+  const double half = static_cast<double>(chip<I>().pins.size()) / 2;
+  return {-6, -half, 12, 2 * half};
+}
+
+Point chipPin(std::size_t place, std::size_t count) { // place 0 is pin 1
+  const int side = static_cast<int>(count) / 2, i = static_cast<int>(place);
+  return i < side ? Point{-7, 2 * i - (side - 1)} : Point{7, (side - 1) - 2 * (i - side)};
+}
+
+template <std::size_t I> std::vector<PinShape> chipPins(const Params &) {
+  const auto package = chip<I>().pins;
+  std::vector<PinShape> pins(package.size());
+  for (std::size_t i = 0; i < package.size(); ++i) {
+    const Point at = chipPin(i, package.size());
+    pins[package[i].index] = {at, at.x < 0 ? kLeft : kRight};
+  }
+  return pins;
+}
+
+template <std::size_t I>
+void drawChip(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
+  const QRectF body = chipBody<I>(p);
+  g.setBrush(colors.fill);
+  g.drawRect(body);
+  g.drawArc(QRectF(-0.8, body.top() - 0.8, 1.6, 1.6), 180 * 16, 180 * 16); // the notch
+  // The names turn with the chip, or they would not fit beside each other.
+  const int turn = state.rotation >= 2 ? 2 : 0;
+  const auto package = chip<I>().pins;
+  for (std::size_t i = 0; i < package.size(); ++i) {
+    const Point at = chipPin(i, package.size());
+    const int out = at.x < 0 ? -1 : 1;
+    line(g, at.x, at.y, at.x - out, at.y);
+    drawText(g, std::to_string(i + 1).c_str(), QPointF(at.x - 0.45 * out, at.y - 0.65), turn, 7);
+    const double width = 0.62 * static_cast<double>(std::string_view(package[i].name).size());
+    drawText(g, package[i].name, QPointF(at.x - out * (1.4 + width / 2), at.y), turn, 11, package[i].activeLow);
+  }
+  drawText(g, chip<I>().id, {0, 0}, turn, 15);
+}
+
+template <std::size_t I> void chipIcon(QPainter &g, const SymbolColors &colors) {
+  for (const double y : {-1.5, -0.5, 0.5, 1.5}) line(g, -3.3, y, 3.3, y);
+  g.setBrush(colors.fill);
+  g.drawRect(QRectF(-2.7, -2.2, 5.4, 4.4));
+  g.drawArc(QRectF(-0.5, -2.7, 1, 1), 180 * 16, 180 * 16);
+  drawText(g, chip<I>().id, {0, 0.2}, 0, std::string_view(chip<I>().id).size() > 4 ? 15 : 18);
+}
+
+struct ChipName {
+  const char *type, *name, *keywords;
+};
+constexpr ChipName kChipNames[] = {
+    {"7400", QT_TRANSLATE_NOOP("Symbols", "7400 quad NAND"), "gate"},
+    {"7402", QT_TRANSLATE_NOOP("Symbols", "7402 quad NOR"), "gate"},
+    {"7404", QT_TRANSLATE_NOOP("Symbols", "7404 hex inverter"), "gate not"},
+    {"7408", QT_TRANSLATE_NOOP("Symbols", "7408 quad AND"), "gate"},
+    {"7432", QT_TRANSLATE_NOOP("Symbols", "7432 quad OR"), "gate"},
+    {"7486", QT_TRANSLATE_NOOP("Symbols", "7486 quad XOR"), "gate exclusive"},
+    {"7474", QT_TRANSLATE_NOOP("Symbols", "7474 dual D flip-flop"), "memory clock"},
+    {"7476", QT_TRANSLATE_NOOP("Symbols", "7476 dual JK flip-flop"), "memory clock"},
+    {"74161", QT_TRANSLATE_NOOP("Symbols", "74161 4-bit counter"), "clock count"},
+    {"74193", QT_TRANSLATE_NOOP("Symbols", "74193 up/down counter"), "clock count"},
+    {"74164", QT_TRANSLATE_NOOP("Symbols", "74164 8-bit shift register"), "clock serial parallel"},
+    {"74138", QT_TRANSLATE_NOOP("Symbols", "74138 decoder 3 to 8"), "demultiplexer"},
+    {"74153", QT_TRANSLATE_NOOP("Symbols", "74153 dual multiplexer 4 to 1"), "mux"},
+    {"7447", QT_TRANSLATE_NOOP("Symbols", "7447 7-segment decoder"), "display driver bcd"},
+};
+
+template <std::size_t... I> void addChips(std::vector<Symbol> &all, const char *category, std::index_sequence<I...>) {
+  // Matched by type, so that the order of the two lists does not matter.
+  const auto add = [&](const char *type, const Symbol &symbol) {
+    for (const ChipName &chip : kChipNames)
+      if (std::string_view(chip.type) == type) {
+        all.push_back(symbol);
+        all.back().type = chip.type;
+        all.back().name = chip.name;
+        all.back().keywords = chip.keywords;
+      }
+  };
+  (add(chip<I>().id, {"", "", category, "", false, chipPins<I>, chipBody<I>, drawChip<I>, chipIcon<I>}), ...);
 }
 
 template <bool One>
@@ -347,7 +438,9 @@ const std::vector<Symbol> &symbols() {
   static const char *const memory = QT_TRANSLATE_NOOP("Symbols", "Memory");
   static const char *const counters = QT_TRANSLATE_NOOP("Symbols", "Registers and counters");
   static const char *const selectors = QT_TRANSLATE_NOOP("Symbols", "Multiplexers and decoders");
-  static const std::vector<Symbol> all = {
+  static const char *const series74 = QT_TRANSLATE_NOOP("Symbols", "74 series chips");
+  static const std::vector<Symbol> all = [] {
+    std::vector<Symbol> list = {
       {"switch", "Switch", in, "input toggle", false, sourcePins, sourceBody, drawSwitch},
       {"button", "Push button", in, "input press", false, sourcePins, sourceBody, drawButton},
       {"clock", "Clock", in, "input oscillator pulse", false, sourcePins, sourceBody, drawClock},
@@ -356,6 +449,7 @@ const std::vector<Symbol> &symbols() {
       {"led", "LED", out, "output light lamp", false, ledPins, ledBody, drawLed},
       {"hexdisplay", "Digit display", out, "output hexadecimal number 7-segment seven", false, blockPins<kHexDisplay>, blockBody<kHexDisplay>, drawDisplay<kHexDisplay>, displayIcon},
       {"segdisplay", "7-segment display", out, "output digit seven number", false, blockPins<kSegmentDisplay>, blockBody<kSegmentDisplay>, drawDisplay<kSegmentDisplay>, displayIcon},
+      {"segdisplayca", "7-segment display, active low", out, "output digit seven number common anode 7447", false, blockPins<kSegmentDisplayAnode>, blockBody<kSegmentDisplayAnode>, drawDisplay<kSegmentDisplayAnode>, displayIcon},
       {"and", "AND", gates, "gate", true, gatePins, gateBody, drawGate<Shape::And, false>},
       {"or", "OR", gates, "gate", true, gatePins, gateBody, drawGate<Shape::Or, false>},
       {"not", "NOT", gates, "gate inverter", false, singlePins, singleBody, drawTriangle<true>},
@@ -377,7 +471,10 @@ const std::vector<Symbol> &symbols() {
       {"decoder2", "Decoder 2 to 4", selectors, "demultiplexer demux address", false, blockPins<kDecoder2>, blockBody<kDecoder2>, drawBlock<kDecoder2>, blockIcon<kDecoder2>},
       {"decoder3", "Decoder 3 to 8", selectors, "demultiplexer demux address", false, blockPins<kDecoder3>, blockBody<kDecoder3>, drawBlock<kDecoder3>, blockIcon<kDecoder3>},
       {"segdecoder", "7-segment decoder", selectors, "digit display seven bcd hexadecimal", false, blockPins<kSegmentDecoder>, blockBody<kSegmentDecoder>, drawBlock<kSegmentDecoder>, blockIcon<kSegmentDecoder>},
-  };
+    };
+    addChips(list, series74, std::make_index_sequence<std::size(kChipNames)>());
+    return list;
+  }();
   return all;
 }
 
