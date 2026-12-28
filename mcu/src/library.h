@@ -18,7 +18,7 @@ enum class Lib : std::uint16_t {
   IsDigit, IsLetter, IsLetterOrDigit, IsSpace, IsUpper, IsLower, IsPunctuation, IsHexDigit, ToUpper, ToLower,
   TextLength, TextCompare, TextCompareN, TextCopy, TextCopyN, TextAppend, TextToInt, TextToFloat, MemorySet, MemoryCopy,
   SerialBegin, SerialEnd, SerialAvailable, SerialRead, SerialPeek, SerialWrite, SerialFlush, SerialReady, SerialReadString, SerialReadUntil, SerialParseInt, SerialParseFloat, SerialTimeout,
-  PrintWhole, PrintReal, PrintText, PrintCharacter, PrintLine, PrintFormat, FormatTo, FormatToN,
+  PrintWhole, PrintReal, PrintText, PrintCharacter, PrintLine, PrintFormat, FormatTo, FormatToN, FormatText,
   // Of String. They start with the String, or with its address if they change it.
   Join, SameText, OrderText, FromWhole, FromReal, FromCharacter, FromText,
   Length, CharacterAt, Part, IndexOf, IndexOfCharacter, LastIndexOf, LastIndexOfCharacter, ToInt, ToFloat, Equals, EqualsIgnoreCase, StartsWith, EndsWith, ToCharArray,

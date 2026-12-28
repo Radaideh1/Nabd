@@ -19,7 +19,7 @@ std::string_view headerOf(std::string_view name) {
     constexpr std::string_view kClass = "\nclass ";
     for (std::size_t at = source.text.find(kClass); at != std::string_view::npos; at = source.text.find(kClass, at + 1)) {
       const std::string_view rest = source.text.substr(at + kClass.size());
-      if (rest.starts_with(name) && rest.substr(name.size()).starts_with(" {")) return source.name;
+      if (rest.starts_with(name) && (rest.substr(name.size()).starts_with(" {") || rest.substr(name.size()).starts_with(" : "))) return source.name;
     }
   }
   return {};

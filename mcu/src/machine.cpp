@@ -1016,11 +1016,13 @@ void Machine::State::library(const Instruction &i) {
   case Lib::PrintCharacter: return send(std::string(1, static_cast<char>(whole(0))));
   case Lib::PrintLine: return send("\r\n");
   case Lib::PrintFormat:
+  case Lib::FormatText:
   case Lib::FormatTo:
   case Lib::FormatToN: {
-    const int first = id == Lib::PrintFormat ? 0 : id == Lib::FormatTo ? 1 : 2, last = i.count - 1;
+    const int first = id == Lib::PrintFormat || id == Lib::FormatText ? 0 : id == Lib::FormatTo ? 1 : 2, last = i.count - 1;
     const std::string result = formatted(textAt(static_cast<std::uint32_t>(whole(first))), program->kinds[static_cast<std::size_t>(whole(last))],
                                          std::span<const Cell>(a + first + 1, a + last), [this](std::uint32_t at_) { return textAt(at_); }, [this](std::string text) { note(std::move(text)); });
+    if (id == Lib::FormatText) return push(newText(result));
     const auto to = static_cast<std::uint32_t>(whole(0));
     const std::int64_t size = id == Lib::FormatToN ? whole(1) : static_cast<std::int64_t>(result.size()) + 1;
     if (id != Lib::PrintFormat && size > 0) {

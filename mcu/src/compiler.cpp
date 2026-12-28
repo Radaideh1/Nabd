@@ -1423,6 +1423,15 @@ private:
     const Record &r = *v.type->record;
     const std::string full = r.name + "::" + name;
     const auto it = functions_.find(full);
+    // printf() of a class that is made from Print: any number of values, which only the table of functions can have.
+    if (const auto print = functions_.find(r.name + "::__text"); name == "printf" && it == functions_.end() && print != functions_.end()) {
+      const Signature &f = print->second[0];
+      if (v.where != Value::Where::Place && v.where != Value::Where::Stack) pushAddress(v, e.line);
+      libraryCall(e, *findFunction("__format"), name, 0);
+      used_.insert(f.number);
+      emit(Op::Call, -1, Form::None, static_cast<std::int32_t>(f.number));
+      return stacked(f.result);
+    }
     if (it == functions_.end() || name == r.name) {
       if (r.members.contains(name)) fail(e.line, name + " is a field of " + r.name + " and not a function. Write it without ( ).");
       std::string best;

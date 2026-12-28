@@ -16,6 +16,7 @@ using TKind = Token::Kind;
 
 // So that no text can use up the memory for calls.
 constexpr int kMaxNesting = 100;
+constexpr std::size_t kMaxTokens = 2'000'000;
 constexpr int kMaxHeight = 120; // of an expression, for example 1 + 1 + 1 ...
 
 const std::map<std::string, std::string, std::less<>> kSimpleTypes{
@@ -354,19 +355,42 @@ private:
     if (!chosen.empty()) tag = chosen;
     Structure s{line, std::move(tag), {}};
     if (s.name.empty()) fail(line, "A struct needs a name.");
-    if (now().is(":")) fail(line, "A class that is made from another one is not supported in the simulator yet.");
+    // Only some classes of our own libraries can be the start of another one: their
+    // text is read once more inside of it.
+    std::vector<Token> other;
+    if (accept(":")) {
+      if (!acceptName("public")) acceptName("private");
+      const auto it = bases_.find(now().text);
+      if (it == bases_.end() && now().isName("Print")) fail(line, "Print needs its library. Write at the top: #include <Print.h>");
+      if (it == bases_.end()) fail(line, "A class that is made from another one is not supported in the simulator yet. Only Print can be the other one.");
+      other = it->second;
+      ++at_;
+    }
     if (types_.contains(s.name)) fail(line, s.name + " is defined twice.");
     types_.insert(s.name);
     classes_.insert(s.name);
     expect("{", "this struct");
+    const std::size_t begin = at_, ownPart = at_ + other.size();
+    if (t_.size() + other.size() > kMaxTokens) fail(line, "The program is too long.");
+    t_.insert(t_.begin() + static_cast<std::ptrdiff_t>(at_), other.begin(), other.end());
+    const bool privateAtFirst = isPrivate;
     std::vector<Function> functions;
+    std::size_t given = 0; // so many of them come from the other class, and can be replaced
     const auto take = [&](Function f, bool isStatic) {
+      const auto end = functions.begin() + static_cast<std::ptrdiff_t>(given);
+      const auto old = std::find_if(functions.begin(), end, [&f](const Function &o) {
+        return o.name == f.name && std::equal(o.parameters.begin(), o.parameters.end(), f.parameters.begin(), f.parameters.end(), [](const Variable &a, const Variable &b) { return a.type.name == b.type.name && a.type.pointers == b.type.pointers; });
+      });
+      if (old != end) functions.erase(old), --given;
+      if (at_ <= ownPart) ++given;
       f.isInside = true;
       f.isStatic = isStatic;
       f.isPrivate = isPrivate;
       functions.push_back(std::move(f));
     };
-    while (!accept("}")) {
+    while (true) {
+      if (at_ == ownPart) isPrivate = privateAtFirst;
+      if (accept("}")) break;
       if (now().kind == TKind::End) expect("}", "the struct " + s.name);
       if ((now().isName("public") || now().isName("private") || now().isName("protected")) && now(1).is(":")) {
         isPrivate = !now().isName("public");
@@ -374,6 +398,10 @@ private:
         continue;
       }
       if (accept(";")) continue;
+      if (!other.empty() && now().isName("using") && now(2).is("::")) { // using Print::write;
+        at_ += 4;
+        continue;
+      }
       for (const char *word : {"friend", "template", "typedef", "using", "union", "class"})
         if (now().isName(word)) fail(now().line, std::string(word) + " inside of a class is not supported in the simulator yet.");
       if (now().isName("struct") && now(2).is("{")) fail(now().line, "A struct inside of another one is not supported in the simulator yet. Put it before.");
@@ -412,12 +440,14 @@ private:
       for (std::size_t i = before; i < s.fields.size(); ++i) s.fields[i].isPrivate = isPrivate;
       expect(";", "this field");
     }
-    TypeName base;
-    base.name = s.name;
+    if (t_[begin - 1].line == 0 && (s.name == "Print" || s.name == "Adafruit_GFX"))
+      bases_[s.name].assign(t_.begin() + static_cast<std::ptrdiff_t>(begin), t_.begin() + static_cast<std::ptrdiff_t>(at_ - 1));
+    TypeName type;
+    type.name = s.name;
     add(Tree::Item::Kind::Structure, tree_.structures.size());
     tree_.structures.push_back(std::move(s));
     for (Function &f : functions) keep(std::move(f));
-    if (chosen.empty() && !accept(";")) variablesOf(base, "struct " + base.name);
+    if (chosen.empty() && !accept(";")) variablesOf(type, "struct " + type.name);
   }
 
   // Up to its }. The rest can be variables of this type.
@@ -830,6 +860,7 @@ private:
 
   std::set<std::string, std::less<>> types_; // structs, enums and typedefs so far
   std::set<std::string, std::less<>> classes_; // of those the structs and classes
+  std::map<std::string, std::vector<Token>> bases_; // what stands in the { } of classes that others can start with
   std::map<std::string, TypeName, std::less<>> aliases_; // what a typedef stands for
   Tree tree_;
 };

@@ -105,6 +105,7 @@ constexpr LibraryFunction kFunctions[] = {
     {"printf", Lib::PrintFormat, 'i', "s*", 2000},
     {"sprintf", Lib::FormatTo, 'i', "ps*", 2000},
     {"snprintf", Lib::FormatToN, 'i', "pus*", 2000},
+    {"__format", Lib::FormatText, 'S', "s*", 2000},
 };
 
 constexpr LibraryFunction kSerial[] = {
