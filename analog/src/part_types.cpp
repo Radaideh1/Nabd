@@ -2,6 +2,7 @@
 #include "analog/part_type.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace analog {
 namespace {
@@ -27,6 +28,12 @@ constexpr Parameter kBridge[] = {{"Forward voltage of each diode", "V", 0.7, 0.1
 constexpr Parameter kLight[] = {{"Forward voltage", "V", 2, 1, 5, false, "The forward voltage decides the color: up to 2 V red, 2.1 V yellow, 2.4 V green, 3 V blue."},
                                 {"Highest current", "A", 30e-3, 1e-4, 10}};
 constexpr Parameter kZener[] = {{"Zener voltage", "V", 5.1, 1, 500, true, "The Zener voltage is the one at 5 mA."}, {"Highest power", "W", 0.5, 1e-3, 1e3}};
+constexpr Parameter kBipolar[] = {{"Current gain", "", 100, 1, 1e5, false, "The collector carries the base current times the gain."}, {"Highest current", "A", 1, 1e-3, 1e3}};
+constexpr const char *kSquareLaw = "Beyond the threshold the current is K / 2 × (VGS - threshold)², as long as VDS is large enough.";
+constexpr Parameter kNmos[] = {{"Threshold voltage", "V", 2, 0.1, 20}, {"K", "A/V²", 0.1, 1e-6, 1e3, false, kSquareLaw}, {"Highest current", "A", 1, 1e-3, 1e3}};
+constexpr Parameter kPmos[] = {{"Threshold voltage", "V", -2, -20, -0.1}, {"K", "A/V²", 0.1, 1e-6, 1e3, false, kSquareLaw}, {"Highest current", "A", 1, 1e-3, 1e3}};
+constexpr Measure kBipolarMeasures[] = {{"VBE", 0, 2}, {"VCE", 1, 2}, {"IB", 0}, {"IC", 1}};
+constexpr Measure kFieldMeasures[] = {{"VGS", 0, 2}, {"VDS", 1, 2}, {"ID", 1}};
 
 void buildResistor(const Part &p, Builder &b) { b.resistor(0, 1, p.values[0]); }
 // Pin 2 is the wiper; at setting 0 it stands at pin 0.
@@ -72,6 +79,27 @@ void buildBridge(const Part &p, Builder &b) {
   }
 }
 
+
+// Bipolar transistor of Ebers and Moll. Pin 0 is the base, 1 the collector, 2
+// the emitter.
+template <bool Pnp> void buildBipolar(const Part &p, Builder &b) {
+  constexpr double kVolts = 0.7, kAmperes = 0.01, kOhms = 0.2, kBackwardShare = 0.5;
+  const double share = p.values[0] / (p.values[0] + 1);
+  b.junction(0, 2, 1, {kVolts, kAmperes, 1, kOhms}, share, Pnp);
+  // Collector and emitter with changed places. Both halves have the same
+  // current between collector and emitter for the same voltage.
+  const double backward = kAmperes * share / kBackwardShare;
+  b.junction(0, 1, 2, {kVolts + (backward - kAmperes) * kOhms, backward, 1, kOhms}, kBackwardShare, Pnp);
+  for (const std::uint32_t pin : {1u, 2u}) b.diode(Pnp ? 0 : pin, Pnp ? pin : 0, {1000, 1e-3, 2, kOhms}); // breaks through
+}
+// Pin 0 is the gate, 1 the drain, 2 the source. The body is at the source, and
+// makes a diode to the drain.
+void buildField(const Part &p, Builder &b) {
+  b.channel(0, 1, 2, {p.values[0], p.values[1], 0.002});
+  b.resistor(0, 2, 1e12); // an open gate has the voltage of the source
+  p.values[0] > 0 ? addDiode(b, 2, 1, 0.7, 1, 0.1) : addDiode(b, 1, 2, 0.7, 1, 0.1);
+}
+
 void buildContact(const Part &p, Builder &b) {
   if (p.setting != 0) b.join(0, 1);
 }
@@ -85,6 +113,12 @@ std::optional<double> current(const PartResult &r) { return r.currents.empty() ?
 double lightLoad(const Part &p, const PartResult &r) { return r.currents.empty() ? 0 : std::max(0.0, r.currents[0]) / p.values[1]; }
 double zenerLoad(const Part &p, const PartResult &r) { return std::max(0.0, r.power().value_or(0)) / p.values[1]; }
 
+template <std::size_t Limit> double pinLoad(const Part &p, const PartResult &r) {
+  double most = 0;
+  for (const double current : r.currents) most = std::max(most, std::abs(current));
+  return most / p.values[Limit];
+}
+
 constexpr PartType kTypes[] = {
     {"ground", 1, {}, buildGround},
     {"resistor", 2, kResistance, buildResistor},
@@ -97,6 +131,10 @@ constexpr PartType kTypes[] = {
     {"zener", 2, kZener, buildZener, Setting::None, nullptr, "", zenerLoad},
     {"lightdiode", 2, kLight, buildLight, Setting::None, nullptr, "", lightLoad},
     {"bridge", 4, kBridge, buildBridge},
+    {"npn", 3, kBipolar, buildBipolar<false>, Setting::None, nullptr, "", pinLoad<1>, kBipolarMeasures},
+    {"pnp", 3, kBipolar, buildBipolar<true>, Setting::None, nullptr, "", pinLoad<1>, kBipolarMeasures},
+    {"nmos", 3, kNmos, buildField, Setting::None, nullptr, "", pinLoad<2>, kFieldMeasures},
+    {"pmos", 3, kPmos, buildField, Setting::None, nullptr, "", pinLoad<2>, kFieldMeasures},
     {"battery", 2, kBattery, buildBattery},
     {"vsource", 2, kVoltage, buildVoltage},
     {"isource", 2, kCurrent, buildCurrent},

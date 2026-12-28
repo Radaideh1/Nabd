@@ -11,6 +11,7 @@ add_executable(unit_tests
   analog_diode_test.cpp
   analog_test.cpp
   analog_time_test.cpp
+  analog_transistor_test.cpp
   api_test.cpp
   blocks_test.cpp
   board.h
@@ -60,7 +61,7 @@ if(BUILD_APP)
   add_test(NAME app_simulation COMMAND app_tests "[simulation]")
   add_test(NAME app_timing COMMAND app_tests "[timing]")
   add_test(NAME app_instruments COMMAND app_tests "[instruments-ui]")
-  foreach(part 1 2 3 4)
+  foreach(part 1 2 3 4 5 6 7 8)
     add_test(NAME app_random_edits_${part} COMMAND app_tests "[random${part}]")
     list(APPEND qt_tests app_random_edits_${part})
   endforeach()

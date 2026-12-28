@@ -9,6 +9,7 @@ namespace analog {
 
 bool LinearSystem::factor(const std::vector<double> &matrix, std::size_t size) {
   size_ = size;
+  negative_ = false;
   matrix_ = matrix;
   factors_ = matrix;
   scale_.assign(size, 0);
@@ -26,6 +27,7 @@ bool LinearSystem::factor(const std::vector<double> &matrix, std::size_t size) {
     if (bestSize == 0) return false;
     std::swap(row_[k], row_[best]);
     const double *pivot = &factors_[row_[k] * size];
+    negative_ = negative_ != ((best != k) != (pivot[k] < 0));
     for (std::size_t r = k + 1; r < size; ++r) {
       double *line = &factors_[row_[r] * size];
       if (line[k] == 0) continue; // most entries are 0

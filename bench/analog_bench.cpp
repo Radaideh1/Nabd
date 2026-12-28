@@ -54,6 +54,31 @@ std::vector<Part> rectifiers(std::uint32_t count) {
   return parts;
 }
 
+// Inverters in a row behind a square wave, two transistors each.
+std::vector<Part> inverters(std::uint32_t count) {
+  std::vector<Part> parts{{findPartType("ground"), {}, 0, {0}}, {findPartType("vsource"), {5}, 0, {1, 0}}, {findPartType("square"), {5, 0, 1000}, 0, {2, 0}}};
+  for (std::uint32_t n = 2; n < 2 + count; ++n) {
+    parts.push_back({findPartType("pmos"), {-2, 0.1, 1}, 0, {n, n + 1, 1}});
+    parts.push_back({findPartType("nmos"), {2, 0.1, 1}, 0, {n, n + 1, 0}});
+  }
+  return parts;
+}
+
+// Amplifiers with one bipolar transistor at one source.
+std::vector<Part> amplifiers(std::uint32_t count) {
+  std::vector<Part> parts{{findPartType("ground"), {}, 0, {0}}, {findPartType("vsource"), {12}, 0, {1, 0}}, {findPartType("sine"), {0.1, 1000, 0}, 0, {2, 0}}};
+  for (std::uint32_t i = 0; i < count; ++i) {
+    const std::uint32_t base = 3 + 3 * i, collector = base + 1, emitter = base + 2;
+    parts.push_back({findPartType("capacitor"), {2.2e-7}, 0, {2, base}});
+    parts.push_back({findPartType("resistor"), {47000}, 0, {1, base}});
+    parts.push_back({findPartType("resistor"), {10000}, 0, {base, 0}});
+    parts.push_back({findPartType("resistor"), {4700}, 0, {1, collector}});
+    parts.push_back({findPartType("resistor"), {1000}, 0, {emitter, 0}});
+    parts.push_back({findPartType("npn"), {100, 1}, 0, {base, collector, emitter}});
+  }
+  return parts;
+}
+
 } // namespace
 
 int main() {
@@ -91,5 +116,8 @@ int main() {
   follow("50 low-pass filters", filters(50), 52);
   follow("1 bridge rectifier", rectifiers(1), 4);
   follow("10 bridge rectifiers", rectifiers(10), 13);
+  follow("1 transistor amplifier", amplifiers(1), 6);
+  follow("10 transistor amplifiers", amplifiers(10), 33);
+  follow("10 CMOS inverters", inverters(10), 13);
   return solved ? EXIT_SUCCESS : EXIT_FAILURE;
 }

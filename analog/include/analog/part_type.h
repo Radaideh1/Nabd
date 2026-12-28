@@ -23,6 +23,13 @@ struct Diode {
   double ohms;     // resistance in line, above 0 and with less than `volts` at `amperes`
 };
 
+// The way between drain and source of a field-effect transistor.
+struct Channel {
+  double threshold;   // volts from gate to source; below 0 for a p-channel
+  double strength;    // amperes for a square volt
+  double lengthening; // more current for each volt at the drain
+};
+
 // Ideal elements that parts are made of. The solver knows only these, so a new
 // part does not change it. An end is a pin of the part or an inner node.
 class Builder {
@@ -35,6 +42,11 @@ public:
   virtual void capacitor(std::uint32_t a, std::uint32_t b, double farads) = 0; // empty at the start
   virtual void inductor(std::uint32_t a, std::uint32_t b, double henries) = 0; // without current at the start
   virtual void diode(std::uint32_t anode, std::uint32_t cathode, const Diode &diode) = 0;
+  // Half of a bipolar transistor. All of the current passes the emitter side of
+  // the junction, but this share of it goes over the collector, and only the
+  // rest over the base. The base is the anode (NPN) or the cathode (PNP).
+  virtual void junction(std::uint32_t base, std::uint32_t emitter, std::uint32_t collector, const Diode &diode, double share, bool pnp) = 0;
+  virtual void channel(std::uint32_t gate, std::uint32_t drain, std::uint32_t source, const Channel &channel) = 0; // no current in the gate
   virtual void current(std::uint32_t from, std::uint32_t to, double amperes) = 0; // direction inside the part
   virtual void join(std::uint32_t a, std::uint32_t b) = 0;
   virtual void ground(std::uint32_t a) = 0;
@@ -78,6 +90,13 @@ enum class Setting : std::uint8_t {
   Slider,  // from 0 to 1
 };
 
+// Something to tell about a part with more than two pins.
+struct Measure {
+  const char *name;
+  std::uint32_t pin;
+  std::uint32_t from = Part::kOpen; // the voltage is counted from there; kOpen: the current of the pin
+};
+
 struct PartType {
   std::string_view id;
   std::uint32_t pins = 2;
@@ -89,6 +108,7 @@ struct PartType {
   const char *readingUnit = "";
   // For parts that too much current destroys: 1 is the most they stand.
   double (*load)(const Part &, const PartResult &) = nullptr;
+  std::span<const Measure> measures = {};
 };
 
 std::span<const PartType> partTypes();

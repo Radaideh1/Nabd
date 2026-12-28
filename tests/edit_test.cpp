@@ -195,7 +195,7 @@ TEST_CASE("a copy contains the wiring between the copied components", "[edit]") 
 
 // Random edits keep every promise of edit.h, and all of them can be undone.
 static void checkRandomEdits(std::uint32_t firstSeed) {
-  for (std::uint32_t seed = firstSeed; seed < firstSeed + 10; ++seed) {
+  for (std::uint32_t seed = firstSeed; seed < firstSeed + 5; ++seed) {
     std::mt19937 rng(seed);
     const auto pick = [&rng](std::size_t n) { return static_cast<int>(rng() % n); };
     Editor editor;
@@ -263,11 +263,15 @@ static void checkRandomEdits(std::uint32_t firstSeed) {
   }
 }
 
-// Four parts, so that ctest can run them side by side.
+// Eight parts, so that ctest can run them side by side.
 TEST_CASE("random edits, part 1", "[random1]") { checkRandomEdits(0); }
-TEST_CASE("random edits, part 2", "[random2]") { checkRandomEdits(10); }
-TEST_CASE("random edits, part 3", "[random3]") { checkRandomEdits(20); }
-TEST_CASE("random edits, part 4", "[random4]") { checkRandomEdits(30); }
+TEST_CASE("random edits, part 2", "[random2]") { checkRandomEdits(5); }
+TEST_CASE("random edits, part 3", "[random3]") { checkRandomEdits(10); }
+TEST_CASE("random edits, part 4", "[random4]") { checkRandomEdits(15); }
+TEST_CASE("random edits, part 5", "[random5]") { checkRandomEdits(20); }
+TEST_CASE("random edits, part 6", "[random6]") { checkRandomEdits(25); }
+TEST_CASE("random edits, part 7", "[random7]") { checkRandomEdits(30); }
+TEST_CASE("random edits, part 8", "[random8]") { checkRandomEdits(35); }
 
 TEST_CASE("lines of one net get a dot where they branch", "[edit]") {
   CHECK(branchPoints({{{0, 0}, {10, 0}}, {{0, 0}, {4, 0}, {4, 5}}}) == std::vector<Point>{{4, 0}});

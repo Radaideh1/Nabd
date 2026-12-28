@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "analog/solver.h"
 
+#include "channel_curve.h"
 #include "diode_curve.h"
 #include "linear.h"
 
@@ -39,8 +40,9 @@ private:
 };
 
 struct Element {
-  enum class Kind : std::uint8_t { Resistor, Voltage, Wave, Capacitor, Inductor, Diode, Current };
+  enum class Kind : std::uint8_t { Resistor, Voltage, Wave, Capacitor, Inductor, Diode, Channel, Current };
   static constexpr int kInner = -1;
+  static constexpr Node kNoNode = 0xFFFFFFFFu;
   Kind kind;
   Node a, b; // current is counted from a through the element to b
   double value;
@@ -49,18 +51,26 @@ struct Element {
   Wave wave = {};
   std::int64_t half = 0; // of a square wave: number of the half period
   std::size_t store = 0; // of capacitors and inductors: index of the charge or current
-  std::size_t curve = 0; // of diodes
-  double point = 0;      // of diodes: the voltage at which the curve was last looked at
+  // Of diodes and channels. Their current can also use a third node: this much
+  // of it goes into the element at a, b and c.
+  double shareA = 1, shareB = -1, shareC = 0;
+  Node c = kNoNode;
+  int pinC = kInner;
+  std::size_t curve = 0;
+  double offset = 0;               // of channels: added to the voltage of the gate
+  double point = 0, gatePoint = 0; // the voltages at which the curve was last looked at
   std::size_t column = 0; // of the current in the equations
   bool known = false;     // the current is determined
   double current = 0;
+  double flow = 0; // of curved elements: the current without the leak
 
   bool isSource() const { // that does something
     return kind == Kind::Wave ? wave.amplitude != 0 || wave.offset != 0 : (kind == Kind::Voltage || kind == Kind::Current) && value != 0;
   }
   bool fixesVoltage() const { return kind == Kind::Voltage || kind == Kind::Wave; }
   bool stores() const { return kind == Kind::Capacitor || kind == Kind::Inductor; }
-  bool hasColumn() const { return kind != Kind::Resistor && kind != Kind::Diode && kind != Kind::Current; }
+  bool hasColumn() const { return kind != Kind::Resistor && !isCurved() && kind != Kind::Current; }
+  bool isCurved() const { return kind == Kind::Diode || kind == Kind::Channel; }
   bool changes() const { return kind == Kind::Wave || stores(); }
 
   double voltageAt(double time) const {
@@ -117,6 +127,19 @@ public:
     list.back().curve = curves.size();
     curves.emplace_back(diode);
   }
+  void junction(std::uint32_t base, std::uint32_t emitter, std::uint32_t collector, const Diode &junction, double share, bool pnp) override {
+    pnp ? diode(emitter, base, junction) : diode(base, emitter, junction);
+    Element &e = list.back();
+    third(e, collector);
+    e.shareC = pnp ? -share : share;
+    (pnp ? e.shareB : e.shareA) -= e.shareC;
+  }
+  void channel(std::uint32_t gate, std::uint32_t drain, std::uint32_t source, const Channel &channel) override {
+    add(Element::Kind::Channel, drain, source, 0);
+    third(list.back(), gate);
+    list.back().curve = channels.size();
+    channels.emplace_back(channel);
+  }
   void current(std::uint32_t from, std::uint32_t to, double amperes) override {
     // With an open pin the source is not in use yet, which is no fault.
     if (isOpenPin(from) || isOpenPin(to)) return;
@@ -135,11 +158,16 @@ public:
   std::vector<Element> list;
   std::vector<std::pair<Node, Node>> joins;
   std::vector<DiodeCurve> curves;
+  std::vector<ChannelCurve> channels;
   std::size_t stores = 0;
 
 private:
   bool isPin(std::uint32_t end) const { return end < pins.back().size(); }
   bool isOpenPin(std::uint32_t end) const { return isPin(end) && current_[end] >= firstExtra; }
+  void third(Element &e, std::uint32_t end) {
+    e.c = current_[end];
+    e.pinC = isPin(end) ? static_cast<int>(end) : Element::kInner;
+  }
   void add(Element::Kind kind, std::uint32_t a, std::uint32_t b, double value) {
     const auto pin = [this](std::uint32_t end) { return isPin(end) ? static_cast<int>(end) : Element::kInner; };
     list.push_back({kind, current_[a], current_[b], value, pins.size() - 1, pin(a), pin(b)});
@@ -173,16 +201,19 @@ struct Area {
   bool grounded = false;
   bool solved = false;
   bool changes = false; // with time
-  bool diodes = false;
+  bool curved = false; // has diodes or transistors
+  std::size_t channels = 0;
   // Capacitors in a loop with sources, or inductors that alone carry a current:
   // their current or voltage would be endless for a moment when something jumps.
   bool jumps = false;
   std::size_t size = 0; // of the equations
   std::vector<double> right, x;
   std::vector<std::optional<LinearSystem>> systems; // for each length of a step, when needed
-  // With diodes: the same, but without them, and the one that is changed.
+  // With curved elements: the same, but without them, and the one that is changed.
   std::vector<std::vector<double>> matrices;
-  std::vector<double> matrix, diodeRight;
+  std::vector<double> matrix, curvedRight;
+  std::vector<double> pull; // towards these voltages of the nodes
+  std::optional<bool> passiveSign; // of the determinant, if nothing would amplify
   LinearSystem system;
 };
 
@@ -198,7 +229,14 @@ constexpr double kSmallest = 1e-6;     // volts or amperes that are worth being 
 
 // A diode that blocks lets this through for each volt, so that no node is loose.
 constexpr double kLeak = 1e-12;
-constexpr int kMaxLooks = 60; // at the curves of the diodes, for one solution
+constexpr double kPush = 0.02;    // volts
+constexpr double kUnlike = 1e-6;  // volts
+// Always the same numbers from -0.5 to 0.5, and no two are alike.
+double uneven(std::size_t n) {
+  const double turns = static_cast<double>(n + 1) * std::numbers::phi;
+  return turns - std::floor(turns) - 0.5;
+}
+constexpr std::size_t kMaxLooks = 60; // at the curves, for one solution; and a few more for each transistor
 
 // Which system of an area: for a moment, for the shortest step, for a level.
 constexpr std::size_t kInstant = 0, kShortest = 1, kFirstLevel = 2;
@@ -230,8 +268,10 @@ struct Simulator::State {
   void chooseUnit();
   void showNow();
   std::vector<double> matrixOf(const Area &area, double length);
-  bool solveDiodes(Area &area, const std::vector<double> &matrix);
-  bool lookAtDiodes(Area &area, const std::vector<double> &matrix, double leak);
+  bool solveCurved(Area &area, const std::vector<double> &matrix);
+  bool followCurves(Area &area, const std::vector<double> &matrix, double leak, double pull = 0);
+  bool letGo(Area &area, const std::vector<double> &matrix);
+  bool isStable(Area &area, const std::vector<double> &matrix);
   bool solveArea(Area &area, std::size_t system, double length, double time);
   void fail(Area &area);
   double tryStep(double length, std::size_t system);
@@ -262,6 +302,9 @@ void Simulator::State::analyse() {
     if (e.a == e.b) continue;
     used[e.a] = used[e.b] = true;
     if (e.a != ground && e.b != ground) areaOf.join(e.a, e.b);
+    if (e.c == Element::kNoNode || (e.c = joined.find(e.c)) == ground) continue;
+    used[e.c] = true;
+    areaOf.join(e.c, e.a != ground ? e.a : e.b);
   }
 
   std::vector<std::size_t> areaIndex(nodeCount, 0);
@@ -292,13 +335,13 @@ void Simulator::State::analyse() {
     }
     Area &area = areas[areaIndex[areaOf.find(e.a != ground ? e.a : e.b)]];
     area.elements.push_back(&e);
-    area.grounded = area.grounded || e.a == ground || e.b == ground;
+    area.grounded = area.grounded || e.a == ground || e.b == ground || e.c == ground;
   }
 
   column.assign(nodeCount, 0);
   Groups fixed(nodeCount);      // joined by voltages
   Groups withStores(nodeCount); // and by capacitors
-  Groups solid(nodeCount);      // joined by all but inductors, diodes (they may block) and currents
+  Groups solid(nodeCount);      // joined by all but inductors, curved elements (they may block) and currents
   Groups determined(nodeCount); // joined by all but currents
   for (std::size_t index = 0; index < areas.size(); ++index) {
     Area &area = areas[index];
@@ -307,8 +350,9 @@ void Simulator::State::analyse() {
     bool capacitorLoop = false;
     for (const Element *e : area.elements) {
       if (e->kind != Element::Kind::Current) determined.join(e->a, e->b);
-      if (e->kind == Element::Kind::Diode) area.diodes = true;
-      if (e->kind != Element::Kind::Current && e->kind != Element::Kind::Inductor && e->kind != Element::Kind::Diode) solid.join(e->a, e->b);
+      if (e->isCurved()) area.curved = true;
+      if (e->kind == Element::Kind::Channel) ++area.channels;
+      if (e->kind != Element::Kind::Current && e->kind != Element::Kind::Inductor && !e->isCurved()) solid.join(e->a, e->b);
       if (e->isSource()) sources.push_back(e->part);
       if ((e->fixesVoltage() || e->kind == Element::Kind::Capacitor) && !withStores.join(e->a, e->b)) capacitorLoop = true;
       if (!e->fixesVoltage()) continue;
@@ -349,7 +393,7 @@ void Simulator::State::analyse() {
       area.changes = area.changes || e->changes();
     }
     area.right.resize(area.size);
-    if (area.diodes) area.matrices.resize(kFirstLevel + kLevels);
+    if (area.curved) area.matrices.resize(kFirstLevel + kLevels);
     else area.systems.resize(kFirstLevel + kLevels);
     changes = changes || area.changes;
   }
@@ -389,7 +433,7 @@ std::optional<std::int64_t> Simulator::State::nextEdge() {
   return next;
 }
 
-// The equations of an area without its diodes. Over `length` a capacitor changes
+// The equations of an area without its curved elements. Over `length` a capacitor changes
 // by length * i / C and an inductor by length * v / L.
 std::vector<double> Simulator::State::matrixOf(const Area &area, double length) {
   const Node ground = wires->find(kGround);
@@ -399,7 +443,7 @@ std::vector<double> Simulator::State::matrixOf(const Area &area, double length) 
     if (n != ground) matrix[row * size + column[n]] += value;
   };
   for (const Element *e : area.elements) {
-    if (e->kind == Element::Kind::Current || e->kind == Element::Kind::Diode) continue;
+    if (e->kind == Element::Kind::Current || e->isCurved()) continue;
     if (e->kind == Element::Kind::Resistor) {
       for (const auto &[n, other] : {std::pair(e->a, e->b), std::pair(e->b, e->a)})
         if (n != ground) add(column[n], n, 1 / e->value), add(column[n], other, -1 / e->value);
@@ -416,58 +460,138 @@ std::vector<double> Simulator::State::matrixOf(const Area &area, double length) 
   return matrix;
 }
 
-// Newton's method: each diode is replaced by the tangent of its curve, until
-// the result is on the curve. `leak` is a conductance beside every diode.
-bool Simulator::State::lookAtDiodes(Area &area, const std::vector<double> &matrix, double leak) {
+// Newton's method: each curved element is replaced by the tangent of its curve,
+// until the result is on the curve. `leak` is a conductance beside every one, and
+// `pull` one from each node to its voltage in area.pull.
+bool Simulator::State::followCurves(Area &area, const std::vector<double> &matrix, double leak, double pull) {
   const Node ground = wires->find(kGround);
   const std::size_t size = area.size;
   const auto volts = [&](Node n) { return n == ground ? 0 : area.x[column[n]]; };
-  for (int look = 0; look < kMaxLooks; ++look) {
-    area.matrix = matrix;
-    area.diodeRight = area.right;
-    for (const Element *e : area.elements) {
-      if (e->kind != Element::Kind::Diode) continue;
-      const auto [current, steepness] = elements->curves[e->curve].at(e->point);
-      const double conductance = steepness + leak, rest = current - steepness * e->point;
-      for (const auto &[n, other, sign] : {std::tuple(e->a, e->b, 1), std::tuple(e->b, e->a, -1)}) {
-        if (n == ground) continue;
-        area.matrix[column[n] * size + column[n]] += conductance;
-        if (other != ground) area.matrix[column[n] * size + column[other]] -= conductance;
-        area.diodeRight[column[n]] -= sign * rest;
-      }
+  struct Tangent {
+    double current, slope, gateSlope; // at the point
+  };
+  const auto tangentOf = [&](const Element &e, double v, double gate) -> Tangent {
+    if (e.kind == Element::Kind::Diode) {
+      const auto [amperes, steepness] = elements->curves[e.curve].at(v);
+      return {amperes, steepness, 0};
     }
-    if (!area.system.factor(area.matrix, size) || !area.system.solve(area.diodeRight, area.x)) return false;
+    const auto [amperes, overGate, overDrain] = elements->channels[e.curve].at(gate, v);
+    return {amperes, overDrain, overGate};
+  };
+  // In a chain of amplifiers one after the other comes to rest.
+  const std::size_t most = kMaxLooks + 4 * area.channels;
+  for (std::size_t look = 0; look < most; ++look) {
+    area.matrix = matrix;
+    area.curvedRight = area.right;
+    if (pull > 0)
+      for (std::size_t n = 0; n < area.nodes.size(); ++n) area.matrix[n * size + n] += pull, area.curvedRight[n] += pull * area.pull[n]; // nodes have the first columns
+    for (const Element *e : area.elements) {
+      if (!e->isCurved()) continue;
+      const Tangent t = tangentOf(*e, e->point, e->gatePoint);
+      const double rest = t.current - t.slope * e->point - t.gateSlope * (e->gatePoint - e->offset);
+      const auto add = [&](Node row, Node n, double value) {
+        if (n != ground && value != 0) area.matrix[column[row] * size + column[n]] += value;
+      };
+      const auto stamp = [&](Node row, double share, double leaks) {
+        if (row == ground) return;
+        add(row, e->a, share * t.slope + leaks);
+        add(row, e->b, -share * (t.slope + t.gateSlope) - leaks);
+        if (t.gateSlope != 0) add(row, e->c, share * t.gateSlope);
+        area.curvedRight[column[row]] -= share * rest;
+      };
+      stamp(e->a, e->shareA, leak);
+      stamp(e->b, e->shareB, -leak);
+      if (e->shareC != 0) stamp(e->c, e->shareC, 0);
+    }
+    if (!area.system.factor(area.matrix, size) || !area.system.solve(area.curvedRight, area.x)) return false;
     bool found = true;
     for (Element *e : area.elements) {
-      if (e->kind != Element::Kind::Diode) continue;
-      const DiodeCurve &curve = elements->curves[e->curve];
-      const auto [before, steepness] = curve.at(e->point);
-      const double v = volts(e->a) - volts(e->b), tangent = before + steepness * (v - e->point);
-      e->current = tangent + leak * v;
-      const double real = curve.at(v).current;
-      if (std::abs(real - tangent) <= 1e-9 * std::abs(real) + 1e-18) {
-        e->point = v;
+      if (!e->isCurved()) continue;
+      const Tangent t = tangentOf(*e, e->point, e->gatePoint);
+      const double v = volts(e->a) - volts(e->b), gate = e->kind == Element::Kind::Channel ? volts(e->c) - volts(e->b) + e->offset : 0;
+      e->flow = t.current + t.slope * (v - e->point) + t.gateSlope * (gate - e->gatePoint);
+      e->current = e->flow + leak * v;
+      const double real = tangentOf(*e, v, gate).current;
+      if (std::abs(real - e->flow) <= 1e-9 * std::abs(real) + 1e-18) {
+        e->point = v, e->gatePoint = gate;
         continue;
       }
       found = false;
+      if (e->kind == Element::Kind::Channel) {
+        // A parabola goes anywhere from far away, so the way is limited.
+        const auto towards = [](double from, double to) { return std::clamp(to, from - 2 - std::abs(from), from + 2 + std::abs(from)); };
+        e->point = towards(e->point, v);
+        e->gatePoint = towards(e->gatePoint, gate);
+        continue;
+      }
       // The curve is so steep that the current is the better guide: a voltage
       // far beyond the knee would need many looks to come back.
-      if (v > e->point) e->point = std::min(v, std::max(curve.knee(), tangent > 0 ? curve.voltageFor(tangent) : curve.knee()));
-      else e->point = tangent > 0 ? curve.voltageFor(tangent) : v;
+      const DiodeCurve &curve = elements->curves[e->curve];
+      if (v > e->point) e->point = std::min(v, std::max(curve.knee(), e->flow > 0 ? curve.voltageFor(e->flow) : curve.knee()));
+      else e->point = e->flow > 0 ? curve.voltageFor(e->flow) : v;
     }
     if (found) return true;
   }
   return false;
 }
 
-bool Simulator::State::solveDiodes(Area &area, const std::vector<double> &matrix) {
-  if (lookAtDiodes(area, matrix, kLeak)) return true;
-  // Begins with an easy circuit, in which every diode has a resistor beside
-  // it, and takes these away little by little.
-  for (Element *e : area.elements) e->point = 0;
-  for (double leak = 1; leak > kLeak * 2; leak /= 10)
-    if (!lookAtDiodes(area, matrix, leak)) return false;
-  return lookAtDiodes(area, matrix, kLeak);
+bool Simulator::State::solveCurved(Area &area, const std::vector<double> &matrix) {
+  if (followCurves(area, matrix, kLeak)) {
+    if (isStable(area, matrix)) return true;
+    // On the tip of a hill: a small push, and it goes to one of its sides.
+    area.pull.assign(area.x.begin(), area.x.begin() + static_cast<std::ptrdiff_t>(area.nodes.size()));
+    for (std::size_t n = 0; n < area.pull.size(); ++n) area.pull[n] += kPush * uneven(n);
+    if (letGo(area, matrix)) return true;
+  }
+  // Begins with an easy circuit, in which every curved element has a resistor
+  // beside it, and takes these away little by little.
+  for (Element *e : area.elements) e->point = e->gatePoint = 0;
+  bool easy = true;
+  for (double leak = 1; easy && leak > kLeak * 2; leak /= 10) easy = followCurves(area, matrix, leak);
+  if (easy && followCurves(area, matrix, kLeak) && isStable(area, matrix)) return true;
+  // A chain of amplifiers exactly in the middle makes the rounding of its first
+  // voltage as large as the supply. Real transistors are never quite alike.
+  for (Element *e : area.elements) {
+    e->point = e->gatePoint = 0;
+    if (e->kind == Element::Kind::Channel) e->offset = kUnlike * uneven(e->part);
+  }
+  area.pull.assign(area.nodes.size(), 0);
+  return letGo(area, matrix);
+}
+
+// Follows the circuit as if each node had a small capacitor that begins with
+// the voltage in area.pull, in steps that get longer and longer. So it comes to
+// rest where a real one does.
+bool Simulator::State::letGo(Area &area, const std::vector<double> &matrix) {
+  for (double pull = 1; pull > kLeak; pull /= 2) {
+    if (!followCurves(area, matrix, kLeak, pull)) return false;
+    std::copy_n(area.x.begin(), area.pull.size(), area.pull.begin());
+  }
+  return followCurves(area, matrix, kLeak);
+}
+
+// Transistors that amplify each other can also be in balance where the smallest
+// change grows, like a ball on the tip of a hill. The determinant of the
+// tangents then has the other sign than in a circuit that amplifies nothing.
+bool Simulator::State::isStable(Area &area, const std::vector<double> &matrix) {
+  if (std::none_of(area.elements.begin(), area.elements.end(), [](const Element *e) { return e->c != Element::kNoNode; })) return true;
+  if (!area.passiveSign) {
+    const Node ground = wires->find(kGround);
+    const std::size_t size = area.size;
+    area.matrix = matrix;
+    for (const Element *e : area.elements) {
+      if (!e->isCurved()) continue;
+      for (const auto &[n, other] : {std::pair(e->a, e->b), std::pair(e->b, e->a)}) {
+        if (n == ground) continue;
+        area.matrix[column[n] * size + column[n]] += 1;
+        if (other != ground) area.matrix[column[n] * size + column[other]] -= 1;
+      }
+    }
+    LinearSystem passive;
+    if (!passive.factor(area.matrix, size)) return true;
+    area.passiveSign = passive.negative();
+  }
+  return area.system.negative() == *area.passiveSign;
 }
 
 // Finds the voltages and currents of an area at `time`, `length` after the
@@ -479,7 +603,8 @@ bool Simulator::State::solveArea(Area &area, std::size_t system, double length, 
   for (const Element *e : area.elements) {
     switch (e->kind) {
     case Element::Kind::Resistor:
-    case Element::Kind::Diode: break;
+    case Element::Kind::Diode:
+    case Element::Kind::Channel: break;
     case Element::Kind::Voltage:
     case Element::Kind::Wave: area.right[e->column] = e->voltageAt(at); break;
     case Element::Kind::Capacitor: area.right[e->column] = base[e->store]; break;
@@ -490,10 +615,10 @@ bool Simulator::State::solveArea(Area &area, std::size_t system, double length, 
       break;
     }
   }
-  if (area.diodes) {
+  if (area.curved) {
     std::vector<double> &matrix = area.matrices[system];
     if (matrix.empty()) matrix = matrixOf(area, length);
-    return solveDiodes(area, matrix);
+    return solveCurved(area, matrix);
   }
   if (!area.systems[system] && !area.systems[system].emplace().factor(matrixOf(area, length), area.size)) return false;
   return area.systems[system]->solve(area.right, area.x);
@@ -559,7 +684,7 @@ double Simulator::State::tryStep(double length, std::size_t system) {
     for (const Element *e : area.elements)
       if (e->stores()) base[e->store] = stores[e->store];
     if (!solveArea(area, system, part, time() + part)) {
-      if (area.diodes && level > 0) return std::numeric_limits<double>::infinity(); // a shorter step is easier
+      if (area.curved && level > 0) return std::numeric_limits<double>::infinity(); // a shorter step is easier
       fail(area);
       continue;
     }
@@ -570,7 +695,7 @@ double Simulator::State::tryStep(double length, std::size_t system) {
         base[e->store] = stores[e->store] + (length - part) * slope[e->store];
       }
     if (!solveArea(area, system, part, time() + length)) {
-      if (area.diodes && level > 0) return std::numeric_limits<double>::infinity();
+      if (area.curved && level > 0) return std::numeric_limits<double>::infinity();
       fail(area);
       continue;
     }
@@ -611,6 +736,11 @@ void Simulator::State::publish() {
     if (elements->joined[e.part]) continue;
     if (e.pinA != Element::kInner) currents[static_cast<std::size_t>(e.pinA)] += e.current;
     if (e.pinB != Element::kInner) currents[static_cast<std::size_t>(e.pinB)] -= e.current;
+    if (e.c == Element::kNoNode || e.pinC == Element::kInner) continue;
+    // What takes the way over the third pin.
+    currents[static_cast<std::size_t>(e.pinC)] += e.shareC * e.flow;
+    if (e.pinA != Element::kInner) currents[static_cast<std::size_t>(e.pinA)] += (e.shareA - 1) * e.flow;
+    if (e.pinB != Element::kInner) currents[static_cast<std::size_t>(e.pinB)] += (e.shareB + 1) * e.flow;
   }
 }
 
@@ -634,7 +764,13 @@ bool Simulator::setCircuit(std::vector<Part> parts, std::uint32_t netCount) {
   s.newStores.assign(stores, 0);
   s.slope.assign(stores, 0);
   s.firstSlope.assign(stores, 0);
+  std::vector<std::pair<double, double>> points;
+  if (same)
+    for (const Element &e : s.elements->list) points.emplace_back(e.point, e.gatePoint);
   s.analyse();
+  // A circuit of transistors can have two states, and stays in the one it has.
+  if (points.size() == s.elements->list.size())
+    for (std::size_t i = 0; i < points.size(); ++i) std::tie(s.elements->list[i].point, s.elements->list[i].gatePoint) = points[i];
   s.peak.clear();
   for (const double value : s.stores) s.peak.push_back(std::abs(value));
   s.chooseUnit();
