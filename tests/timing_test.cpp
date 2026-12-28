@@ -180,3 +180,26 @@ TEST_CASE("the engine knows since when it is busy") {
   runTo(sim, 600);
   CHECK(sim.lastSettled() == 600);
 }
+
+TEST_CASE("changes of watched nets are recorded at their exact time") {
+  Circuit c;
+  const auto a = c.input();
+  const NetId n = c.net(), y = c.net();
+  c.add("not", {a.net, n});
+  c.add("and", {a.net, n, y});
+  Simulator sim = c.simulator();
+  settle(sim);
+  CHECK(sim.takeChanges().empty()); // nothing is watched yet
+  sim.watch({a.net, y});
+  sim.setInput(a.id, L1);
+  const Tick start = sim.now();
+  settle(sim);
+  // The static hazard: one unit wide.
+  CHECK(sim.takeChanges() == std::vector<NetChange>{{start + 1, a.net, L1}, {start + 2, y, L1}, {start + 3, y, L0}});
+  CHECK(sim.takeChanges().empty());
+  sim.setInput(a.id, L0);
+  settle(sim);
+  sim.reset();
+  CHECK(sim.takeChanges().empty()); // belongs to the time before the reset
+  CHECK_THROWS_AS(sim.watch({NetId{99}}), std::out_of_range);
+}

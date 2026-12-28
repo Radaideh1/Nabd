@@ -41,6 +41,7 @@ void Simulation::setDocument(const io::Document &doc) {
     if (!sameParts) simulator_.emplace(io::buildNetlist(next, registry_));
     circuit_ = std::move(next);
     if (!sameParts) {
+      log_.clear();
       fraction_ = 0;
       for (const auto &[id, value] : positions_)
         simulator_->setInput(core::ComponentId{*circuit_.partOf(id)}, value);
@@ -50,6 +51,7 @@ void Simulation::setDocument(const io::Document &doc) {
     // The editor cannot make such a document; a damaged one just stays dark.
     qWarning("The circuit cannot be simulated: %s", error.what());
     simulator_.reset();
+    log_.clear();
     circuit_ = {};
     setUnstable({});
   }
@@ -66,6 +68,7 @@ void Simulation::checkOutputs() {
 
 void Simulation::clear() {
   simulator_.reset();
+  log_.clear();
   circuit_ = {};
   positions_.clear();
   released_.clear();
@@ -104,6 +107,20 @@ std::optional<Logic> Simulation::pinValue(io::ItemId component, std::uint32_t pi
 std::optional<std::uint32_t> Simulation::wireNet(io::ItemId wire) const {
   const auto it = circuit_.wireNets.find(wire);
   return it == circuit_.wireNets.end() ? std::nullopt : std::optional(it->second);
+}
+
+std::optional<std::uint32_t> Simulation::pinNet(io::ItemId component, std::uint32_t pin) const {
+  const auto part = circuit_.partOf(component);
+  if (!part || pin >= circuit_.parts[*part].nets.size() || circuit_.parts[*part].nets[pin] == io::Circuit::kOpen) return std::nullopt;
+  return circuit_.parts[*part].nets[pin];
+}
+
+void Simulation::record(const std::set<std::uint32_t> &nets) {
+  if (!simulator_) return;
+  std::vector<core::NetId> watched;
+  for (const std::uint32_t net : nets) watched.push_back(core::NetId{net});
+  simulator_->watch(watched);
+  log_.setNets(nets, *simulator_);
 }
 
 bool Simulation::hasType(io::ItemId component, const char *type) const {
@@ -158,7 +175,10 @@ void Simulation::setRunning(bool on) {
 void Simulation::setClockFrequency(double hertz) { clockFrequency_ = hertz; }
 
 void Simulation::reset() {
-  if (simulator_) simulator_->reset();
+  if (simulator_) {
+    simulator_->reset();
+    log_.restart(*simulator_);
+  }
   fraction_ = 0;
   setUnstable({});
   emit valuesChanged();
@@ -189,6 +209,7 @@ void Simulation::advance(double seconds) {
 }
 
 void Simulation::afterRun() {
+  log_.add(simulator_->takeChanges());
   for (const io::ItemId id : std::exchange(released_, {})) setInput(id, Logic::Zero);
   checkStability();
   emit valuesChanged();

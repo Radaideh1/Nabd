@@ -12,9 +12,11 @@ add_library(app_ui STATIC
   src/items.cpp src/items.h
   src/main_window.cpp src/main_window.h
   src/palette.cpp src/palette.h
+  src/signal_log.cpp src/signal_log.h
   src/simulation.cpp src/simulation.h
   src/symbols.cpp src/symbols.h
   src/theme.cpp src/theme.h
+  src/timing_diagram.cpp src/timing_diagram.h
   src/value_legend.cpp src/value_legend.h
   src/value_style.cpp src/value_style.h)
 set_target_properties(app_ui PROPERTIES AUTOMOC ON)

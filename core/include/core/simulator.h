@@ -4,6 +4,7 @@
 #include "core/event_queue.h"
 #include "core/netlist.h"
 
+#include <utility>
 #include <vector>
 
 namespace core {
@@ -21,6 +22,13 @@ struct SettleResult {
   // Only for DidNotSettle, in increasing order: the nets that changed in the
   // second half of the run or still have a change pending.
   std::vector<NetId> changingNets;
+};
+
+struct NetChange {
+  Tick time;
+  NetId net;
+  Logic value;
+  bool operator==(const NetChange &) const = default;
 };
 
 // Runs a netlist. One time step first applies all events due at that time and
@@ -52,6 +60,12 @@ public:
   // Runs whole time steps until one of them changes a net. False if nothing
   // is left to do, or if no net changed in `maxSteps` steps.
   bool stepToChange(std::uint32_t maxSteps = 10'000);
+
+  // Records every change of these nets, in order of time, instead of those
+  // given before. Throws std::out_of_range for an unknown net.
+  void watch(const std::vector<NetId> &nets);
+  // What was recorded since the last call.
+  std::vector<NetChange> takeChanges() { return std::exchange(changes_, {}); }
 
   Tick now() const noexcept { return now_; }
   // The last time at which no output change was pending. It stays far behind
@@ -87,6 +101,9 @@ private:
   std::vector<std::uint32_t> markedNets_, markedComponents_;
   std::vector<std::uint8_t> netMarked_, componentMarked_;
   std::vector<Logic> requested_; // outputs of the component being evaluated
+
+  std::vector<std::uint8_t> watched_; // flag for each net
+  std::vector<NetChange> changes_;
 };
 
 } // namespace core

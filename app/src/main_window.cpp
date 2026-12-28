@@ -9,6 +9,7 @@
 #include "palette.h"
 #include "symbols.h"
 #include "theme.h"
+#include "timing_diagram.h"
 #include "value_legend.h"
 
 #include <QActionGroup>
@@ -33,6 +34,8 @@
 #include <QToolBar>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace app {
 namespace {
 
@@ -54,6 +57,7 @@ QLabel *banner(const QString &text, const char *background) {
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent), scene_(new EditorScene(editor_, simulation_, this)), view_(new EditorView(*scene_)), palette_(new Palette),
+      timing_(new TimingDiagram(editor_, simulation_)), timingDock_(new QDockWidget(tr("Timing diagram"), this)),
       warning_(banner(tr("⚠ This circuit does not settle: the marked wires keep changing."), "#FFE860")),
       joined_(banner(tr("⚠ Outputs are wired together. The wire shows X when they differ. Use one gate, or tri-state buffers."), "#FFC8B8")),
       info_(banner({}, "#CFE6FA")), welcome_(new QLabel), selectionMenu_(new QMenu(this)) {
@@ -86,6 +90,17 @@ MainWindow::MainWindow(QWidget *parent)
   dock->setFeatures(QDockWidget::DockWidgetMovable);
   dock->setWidget(palette_);
   addDockWidget(Qt::LeftDockWidgetArea, dock);
+
+  timingDock_->setObjectName("timing");
+  timingDock_->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
+  timingDock_->setWidget(timing_);
+  addDockWidget(Qt::BottomDockWidgetArea, timingDock_);
+  resizeDocks({timingDock_}, {220}, Qt::Vertical);
+  timingDock_->hide();
+  connect(timing_, &TimingDiagram::signalClicked, this, [this](io::ItemId item) {
+    scene_->select({item});
+    for (QGraphicsItem *selected : scene_->selectedItems()) view_->ensureVisible(selected);
+  });
 
   connect(palette_, &Palette::componentChosen, this, &MainWindow::place);
   // Later, when the mouse event that asked for them is finished.
@@ -346,6 +361,33 @@ void MainWindow::createSimulationActions() {
       ->setToolTip(tr("Pause and go to the next change (F6)"));
   add(tr("R&eset"), QKeySequence("F7"), [this] { simulation_.reset(); })
       ->setToolTip(tr("Start again from time 0; switches keep their position (F7)"));
+
+  menu->addSeparator();
+  QAction *timing = timingDock_->toggleViewAction();
+  timing->setText(tr("&Timing diagram"));
+  timing->setShortcut(QKeySequence("T"));
+  timing->setToolTip(tr("Show the signals over time (T)"));
+  menu->addAction(timing);
+  bar->addAction(timing);
+  QAction *addWires = new QAction(tr("&Wire in the timing diagram"), this);
+  addWires->setShortcut(QKeySequence("Shift+T"));
+  connect(addWires, &QAction::triggered, this, [this] {
+    std::vector<io::ItemId> wires;
+    for (const io::ItemId id : scene_->selectedIds())
+      if (editor_.document().wires.contains(id)) wires.push_back(id);
+    if (wires.empty()) return;
+    timing_->toggleWires(wires);
+    timingDock_->show();
+  });
+  menu->addAction(addWires);
+  selectionMenu_->addSeparator();
+  selectionMenu_->addAction(addWires);
+  const auto updateWires = [this, addWires] {
+    const auto ids = scene_->selectedIds();
+    addWires->setEnabled(std::any_of(ids.begin(), ids.end(), [this](io::ItemId id) { return editor_.document().wires.contains(id); }));
+  };
+  connect(scene_, &QGraphicsScene::selectionChanged, addWires, updateWires);
+  updateWires();
 
   auto *speed = new QComboBox;
   speed->setAccessibleName(tr("Clock speed"));

@@ -6,6 +6,7 @@
 
 #include <QMainWindow>
 
+class QDockWidget;
 class QLabel;
 class QMenu;
 
@@ -15,6 +16,7 @@ class EditorScene;
 class EditorView;
 struct Example;
 class Palette;
+class TimingDiagram;
 
 class MainWindow : public QMainWindow {
   Q_OBJECT
@@ -27,6 +29,7 @@ public:
   Simulation &simulation() { return simulation_; }
   EditorScene &scene() { return *scene_; }
   EditorView &view() { return *view_; }
+  TimingDiagram &timing() { return *timing_; }
 
   // Both show a message and return false if it did not work.
   bool openFile(const QString &path);
@@ -63,6 +66,8 @@ private:
   EditorScene *scene_;
   EditorView *view_;
   Palette *palette_;
+  TimingDiagram *timing_;
+  QDockWidget *timingDock_;
   QLabel *warning_;  // the circuit does not settle
   QLabel *joined_;   // outputs are wired together
   QLabel *info_;     // about the open example

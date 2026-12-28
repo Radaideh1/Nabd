@@ -323,3 +323,17 @@ rise more than once, so all bits become X and not only the lowest.
   the data sheet, to match the 74 series.
 - Left out: chips with pins that are input and output (74245) and analog switches
   (4051, 4066). They need wires that work in both directions.
+
+## 39. Timing diagram
+
+- The engine records the changes of watched nets itself, so a glitch of one unit is
+  never missed, however fast the simulation runs. Other nets only cost one test of a
+  flag. The window takes the changes after every slice.
+- Clocks, switches, buttons and LEDs are shown without any setup, from top to bottom
+  as drawn. Wires in between are added by the user. This choice is not saved in the
+  project file yet.
+- The record starts again with every new connection, like the simulation itself.
+  Moving a part keeps it. It is limited to the last 20,000 to 40,000 changes of a signal.
+- 0 is a thin low line, 1 a thick high one, Z a dotted line in the middle and X a
+  hatched box, so no value depends on color. Changes that are too close for the
+  screen are drawn as one gray block.

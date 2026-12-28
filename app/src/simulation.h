@@ -3,6 +3,7 @@
 
 #include "core/simulator.h"
 #include "io/circuit.h"
+#include "signal_log.h"
 
 #include <QElapsedTimer>
 #include <QObject>
@@ -41,6 +42,8 @@ public:
   std::optional<core::Logic> pinValue(io::ItemId component, std::uint32_t pin) const;
   // Number of the net a wire belongs to.
   std::optional<std::uint32_t> wireNet(io::ItemId wire) const;
+  // Number of the net at a pin; empty for a pin without a wire.
+  std::optional<std::uint32_t> pinNet(io::ItemId component, std::uint32_t pin) const;
   // Where a switch or button stands; empty for other components.
   std::optional<core::Logic> inputPosition(io::ItemId component) const;
 
@@ -51,6 +54,10 @@ public:
   // True when outputs that always drive are wired together: a beginner's
   // mistake that gives X as soon as they differ.
   bool outputsJoined() const { return outputsJoined_; }
+
+  // Records these nets from now on. A changed circuit starts a new record.
+  void record(const std::set<std::uint32_t> &nets);
+  const SignalLog &log() const { return log_; }
 
   // Runs for this much time on the user's clock. Called by the timer.
   void advance(double seconds);
@@ -83,6 +90,7 @@ private:
   core::Registry registry_;
   io::Circuit circuit_;
   std::optional<core::Simulator> simulator_;
+  SignalLog log_;
   std::map<io::ItemId, core::Logic> positions_; // of switches and buttons
   std::set<io::ItemId> released_; // buttons that go up after the next run
 

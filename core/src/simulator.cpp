@@ -14,7 +14,7 @@ Simulator::Simulator(Netlist netlist)
       state_(netlist_.stateWords_),
       queue_(netlist_.outputNets_.size() + netlist_.components_.size()),
       netMarked_(netlist_.netCount_), componentMarked_(netlist_.components_.size()),
-      requested_(netlist_.maxOutputs_) {
+      requested_(netlist_.maxOutputs_), watched_(netlist_.netCount_) {
   external_.reserve(netlist_.params_.size());
   for (const Params &p : netlist_.params_) external_.push_back(p.initial);
   markedNets_.reserve(netlist_.netCount_);
@@ -27,6 +27,7 @@ void Simulator::reset() {
   totalEvents_ = 0;
   lastSettled_ = 0;
   netsChanged_ = false;
+  changes_.clear();
   queue_.clear();
   pendingOutputs_ = 0;
   std::fill(state_.begin(), state_.end(), 0);
@@ -45,6 +46,12 @@ void Simulator::setInput(ComponentId component, Logic value) {
   if (external_[c] == value) return;
   external_[c] = value;
   markComponent(c);
+}
+
+void Simulator::watch(const std::vector<NetId> &nets) {
+  std::vector<std::uint8_t> watched(nets_.size());
+  for (const NetId net : nets) watched.at(static_cast<std::uint32_t>(net)) = 1;
+  watched_ = std::move(watched);
 }
 
 Logic Simulator::pin(ComponentId component, std::uint32_t pin) const {
@@ -142,6 +149,7 @@ std::uint64_t Simulator::step() noexcept {
     nets_[net] = value;
     netChangedAt_[net] = totalEvents_;
     netsChanged_ = true;
+    if (watched_[net]) changes_.push_back({now_, NetId{net}, value});
     for (std::uint32_t i = netlist_.readerStart_[net]; i < netlist_.readerStart_[net + 1]; ++i)
       markComponent(netlist_.readers_[i]);
   }
