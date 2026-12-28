@@ -3,6 +3,7 @@
 
 #include "core/basic_components.h"
 #include "core/block_components.h"
+#include "core/chips.h"
 #include "core/sequential_components.h"
 
 namespace core {
@@ -12,6 +13,7 @@ inline void registerComponents(Registry &registry) {
   registerBasicComponents(registry);
   registerSequentialComponents(registry);
   registerBlockComponents(registry);
+  registerChips(registry);
 }
 
 } // namespace core

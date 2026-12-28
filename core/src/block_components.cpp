@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/block_components.h"
 
-#include <optional>
+#include "helpers.h"
 
 namespace core {
 namespace {
@@ -10,48 +10,31 @@ template <std::uint32_t In, std::uint32_t Out> PinLayout pins(const Params &) { 
 
 void evalNothing(EvalContext &) {}
 
-// Calls f with every number the inputs may stand for: more than one when
-// some of them are unknown.
-template <std::size_t Bits, class F> void eachNumber(const EvalContext &c, std::size_t first, F f) {
-  for (unsigned n = 0; n < 1u << Bits; ++n) {
-    bool possible = true;
-    for (std::size_t bit = 0; bit < Bits; ++bit) {
-      const Logic v = asInput(c.in(first + bit));
-      possible = possible && (v == Logic::X || (v == Logic::One) == ((n >> bit & 1) != 0));
-    }
-    if (possible) f(n);
-  }
+// N inputs, from the given one on.
+template <std::size_t N> Bits<N> inputs(const EvalContext &c, std::size_t first) {
+  Bits<N> bits;
+  for (std::size_t i = 0; i < N; ++i) bits[i] = asInput(c.in(first + i));
+  return bits;
 }
 
-// Collects possible results: known only if all agree.
-class Merged {
-public:
-  void add(Logic v) { value_ = value_ ? either(*value_, v) : v; }
-  Logic value() const { return value_.value_or(Logic::X); }
-
-private:
-  std::optional<Logic> value_;
-};
-
-template <std::size_t Bits> void evalMux(EvalContext &c) {
+template <std::size_t N> void evalMux(EvalContext &c) {
   Merged y;
-  eachNumber<Bits>(c, std::size_t{1} << Bits, [&](unsigned n) { y.add(asInput(c.in(n))); });
+  eachNumber(inputs<N>(c, std::size_t{1} << N), [&](unsigned n) { y.add(asInput(c.in(n))); });
   c.out(0, y.value());
 }
 
-template <std::size_t Bits> void evalDecoder(EvalContext &c) {
-  const Logic enable = c.in(Bits) == Logic::Z ? Logic::One : c.in(Bits);
-  for (unsigned i = 0; i < 1u << Bits; ++i) {
+template <std::size_t N> void evalDecoder(EvalContext &c) {
+  for (unsigned i = 0; i < 1u << N; ++i) {
     Merged y;
-    eachNumber<Bits>(c, 0, [&](unsigned n) { y.add(fromBool(n == i)); });
-    c.out(i, enable == Logic::Zero ? Logic::Zero : enable == Logic::One ? y.value() : either(y.value(), Logic::Zero));
+    eachNumber(inputs<N>(c, 0), [&](unsigned n) { y.add(fromBool(n == i)); });
+    c.out(i, both(whenOpen(c.in(N), Logic::One), y.value()));
   }
 }
 
 void evalSegments(EvalContext &c) {
   for (unsigned i = 0; i < 7; ++i) {
     Merged segment;
-    eachNumber<4>(c, 0, [&](unsigned n) { segment.add(fromBool((segmentsOf(n) >> i & 1) != 0)); });
+    eachNumber(inputs<4>(c, 0), [&](unsigned n) { segment.add(fromBool((segmentsOf(n) >> i & 1) != 0)); });
     c.out(i, segment.value());
   }
 }
@@ -70,6 +53,7 @@ void registerBlockComponents(Registry &r) {
   r.add({.id = "decoder3", .pins = pins<4, 8>, .evaluate = evalDecoder<3>});
   r.add({.id = "segdecoder", .pins = pins<4, 7>, .evaluate = evalSegments});
   r.add({.id = "segdisplay", .pins = pins<7, 0>, .evaluate = evalNothing});
+  r.add({.id = "segdisplayca", .pins = pins<7, 0>, .evaluate = evalNothing});
   r.add({.id = "hexdisplay", .pins = pins<4, 0>, .evaluate = evalNothing});
 }
 

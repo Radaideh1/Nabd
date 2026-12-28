@@ -266,3 +266,18 @@ TEST_CASE("unknown inputs never give a wrong known value") {
   CHECK(known > 2000);
   CHECK(unknown > 500);
 }
+
+TEST_CASE("an unknown clock may rise more than once") {
+  Circuit c;
+  const auto clock = c.input(), reset = c.input(L1);
+  std::vector<NetId> q;
+  for (int i = 0; i < 4; ++i) q.push_back(c.net());
+  c.add("counter4", {kNoNet, clock.net, reset.net, q[0], q[1], q[2], q[3], kNoNet});
+  Simulator sim = c.simulator();
+  settle(sim);
+  sim.setInput(reset.id, L0);
+  settle(sim);
+  sim.setInput(clock.id, LX);
+  settle(sim);
+  for (const NetId net : q) CHECK(sim.net(net) == LX);
+}
