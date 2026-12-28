@@ -19,6 +19,7 @@ Pins, symbols and texts are our own work.
 | Analog switches | switch and push button in a line, changeover switch, relay, fuse |
 | Analog chips | op-amp, comparator, optocoupler, ULN2003, regulators 7805, 7812, AMS1117 and LM317 |
 | Sensors | photo resistor, photo diode, photo transistor, NTC, PTC, LM35, TMP36, soil moisture, water level, rain, gas, force, flex, microphone, reed switch, Hall sensor, tilt, vibration, touch, motion |
+| Boards with a program | ESP32 DevKit ([programs.md](programs.md)) |
 | Lamps, motors and sound | lamp, RGB LED, buzzer, DC motor, fan, water pump, solenoid |
 | Analog diodes | diode, Schottky diode, Zener diode, LED with two pins, bridge rectifier |
 | Analog transistors | NPN and PNP transistor, N-channel and P-channel MOSFET |

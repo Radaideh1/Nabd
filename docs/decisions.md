@@ -593,4 +593,40 @@ General teaching models. What they leave out:
   work and stay worse than the one that students use anyway.
 - A board in the circuit points to a file (`.ino`). CircuitLab opens it in Visual Studio Code, watches it and takes
   it over after each saving. It works with any other editor too.
-- What executes the program is still open, see `docs/iot.md`.
+- What executes the program is in entry 58.
+
+## 58. An interpreter runs the programs, and the ESP32 comes first
+
+- The project owner wants it simple: write in VS Code, choose the file, and it runs. So nothing else may have to be installed. That
+  rules out compilers and emulators, see `docs/iot.md`.
+- `mcu/` is a library of its own without Qt. It knows neither the circuit nor the window. It translates a sketch into
+  simple instructions and runs them with a time in nanoseconds: 20 ns for each instruction, 1 us for each round of `loop()`,
+  and for functions about what they need on the real board. It is right for `delay()`, `millis()` and PWM, and only an estimate
+  for the speed of a calculation.
+- What it does not know gives a message with the number of the line, never a wrong result.
+- Mistakes that a real board would hide are told: an array index out of range, a division by zero, an input that nothing decides,
+  a pin that cannot be an output, a missing `Serial.begin()`.
+
+## 59. A board is an analog part whose pins the program drives
+
+- `analog::Drive` says what a pin does: nothing, a voltage behind 30 ohms, pulses, or a resistor of 45 kohm to 3.3 V or
+  ground. The solver knows nothing of programs.
+- `io::Boards` keeps the time of each processor together with that of the circuit, inside `io::Bridge`. While the voltages do not
+  change, the program goes first, up to the next moment that matters. While they change, the circuit goes first; if the program
+  does something before the end of that step, the step is taken back and made shorter (`remember()` and `goBack()`).
+- An input reads HIGH above 75 % and LOW below 25 % of 3.3 V and keeps its level in between. The moment at which a level changes is
+  found as in entry 53. So interrupts and `pulseIn()` have the right time, and nothing depends on the size of the slices.
+- PWM is a square wave with a share (`Wave::duty`), not a mean voltage, so a filter behind it has its real ripple.
+- Several boards run at most 5 us apart, unless all of them sleep.
+- More than 40 mA at a pin, 500 mA at 3V3, more than 3.6 V or less than -0.3 V are too much, and the board is marked.
+- With a board in the circuit, one second of the circuit is one second on the wall, so that `delay(1000)` looks right.
+
+## 60. Program files
+
+- The project keeps the text of the program and the path of its file. The file wins if it is there; else the text runs. So a
+  project can be passed on alone.
+- A new version of a file is no step of undo: the board starts again, the circuit goes on. Choosing another file can be undone.
+- The path is relative if the file is in the folder of the project or below it.
+- A project may come from someone else. Therefore only files with the endings .ino, .cpp, .c and .h are read or opened, and
+  nothing at a network address: Windows would send the name of the user there.
+- VS Code is started directly and not through its script, because a script would read the path as a command line once more.

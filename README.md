@@ -2,7 +2,7 @@
 
 A free desktop circuit simulator for students, for Windows and Linux.
 Digital logic came first, and analog circuits are being added step by step;
-IoT with microcontrollers comes next (docs/iot.md).
+IoT with microcontrollers has begun with an ESP32 board (docs/iot.md).
 
 **Status:** early development. Circuits can be drawn, work live, and can be
 saved and opened again.
@@ -44,6 +44,10 @@ To start with a finished circuit, open one under File > Examples.
 - Sensors have a slider for what they feel: light, temperature, moisture and more. Click along it. Reed, Hall, tilt
   and motion sensors change with a click; hold the push button, touch and vibration sensor down.
 - A fuse that melted is replaced by Simulation > Reset. Try File > Examples > Sensors and outputs.
+- Boards with a program: place an ESP32 and double-click it to choose an `.ino` file, or let it make one. Write it in Visual
+  Studio Code or any other editor: each time you save, the board starts with the new version. The Board panel shows mistakes with
+  their line, and what the program sends with `Serial.print()`. Try File > Examples > Boards with a program;
+  [docs/programs.md](docs/programs.md) lists what programs can use.
 - Press F2 to name the selected component. The right mouse button opens a menu.
 - Gates with 3, 4, 6 and 8 inputs are at the end of the list.
 
@@ -57,12 +61,12 @@ driven) dotted, `X` (unknown or conflict) dashed.
 | Ctrl+S, Ctrl+Shift+S | Save, save as |
 | F1 | List of all keys |
 | F2 | Name the selected component |
-| F3 | Edit the value of an analog part, or the data of a ROM or data sequencer |
+| F3 | Edit the value of an analog part, the data of a ROM or data sequencer, or the program of a board |
 | F5 | Run or pause |
 | F6 | Pause and go to the next change |
 | F7 | Reset |
 | Enter | Use the selected switches, buttons, key pads and potentiometers |
-| T, G | Timing diagram, curves of voltage and current |
+| T, G, B | Timing diagram, curves of voltage and current, board with its serial monitor |
 | Shift+T | Show the selected wire or part there |
 | W | Wire tool: also start a wire on another wire |
 | R, Shift+R | Rotate |

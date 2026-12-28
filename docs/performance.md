@@ -58,12 +58,15 @@ Transistors, with 1 kHz at the input:
 |---|---|---|
 | 1 amplifier | 5.3 us | 130 |
 | 10 amplifiers side by side | 74 us | 130 |
-| 10 CMOS inverters in a row, square wave | 44 us | 150 |
+| 10 CMOS inverters in a row, square wave | 120 us | 4 |
 | 1 op-amp, gain of 10 | 8.6 us | 130 |
 | 10 op-amps at the same supplies | 320 us | 130 |
 
 An op-amp has several nodes inside, and ten at the same supplies are one large area, so this is the slowest circuit
 here. With automatic speed the window shows one period in a second, which takes 42 ms of work.
+
+The inverters have no capacitor, so nothing happens between two edges, and since 2026-12-28 one long step covers
+that time. Before, it took 150 short ones.
 
 Both engines in one circuit (`mixed_bench`): digital outputs that drive an LED each and all
 change at the same moment. Every change sets up the analog circuit anew.
@@ -73,6 +76,21 @@ change at the same moment. Every change sets up the analog circuit anew.
 | 1 | 13 us |
 | 10 | 91 us |
 | 30 | 290 us |
+
+An ESP32 board with a program (`board_bench`). The time is what one second of the simulated circuit needs:
+
+| Program | Work for one second |
+|---|---|
+| Blink with an LED | 0.1 ms |
+| Reads a button all the time | 45 ms |
+| The same, beside a capacitor that charges | 83 ms |
+| `analogRead()` all the time | 9 ms |
+| PWM of 1 kHz on an LED | 15 ms |
+| PWM of 5 kHz on an LED | 74 ms |
+| PWM of 1 kHz on a capacitor | 30 ms |
+| Calculates with `float` all the time | 160 ms |
+
+So even a program that never waits leaves more than 80 % of the time free.
 
 With automatic speed the window needs a few hundred steps per second, so there is much
 room. A circuit that is too large for the chosen speed runs slower and does not block.

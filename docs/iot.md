@@ -11,8 +11,8 @@ and has a test.
 |---|------|-----------|
 | I1 | Digital and analog parts in one circuit | **Done.** A gate drives an LED through a resistor and a transistor |
 | I2 | Sensors and outputs that need no program | **Done.** A light sensor with a comparator switches a lamp through a relay |
-| I3 | The first board with a program: pins, analog inputs, PWM, time, serial monitor | "Blink", "button" and "read a potentiometer" run on an Arduino UNO |
-| I4 | More boards, and circuits with 3.3 V | The same program runs on an ESP32; 5 V at one of its pins gives a warning |
+| I3 | The first board with a program: pins, analog inputs, PWM, time, serial monitor | **Done.** "Blink", "button" and "read a potentiometer" run on an ESP32 |
+| I4 | More boards, among them the Arduino UNO with 5 V | The same program runs on an Arduino UNO, and both boards in one circuit |
 | I5 | Buses (UART, I²C, SPI, 1-Wire) and the sensors on them | A weather station prints temperature, humidity and pressure |
 | I6 | Displays, clocks and memory | The weather station shows its values on an OLED and stores them |
 | I7 | Movement: motors, drivers, distance and motion sensors | A program steers a servo by the distance that is measured |
@@ -31,7 +31,10 @@ switch, touch sensor, PIR motion sensor; push button, changeover switch. Lamp, a
 (the passive one needs a program: I3), DC motor, fan, pump, solenoid, relay, fuse, RGB LED. Op-amp (LM358), comparator (LM393),
 opto isolator (PC817), Darlington driver (ULN2003); regulators 7805, 7812, LM317, AMS1117.
 
-**I3 and I4, boards.** Arduino UNO, NANO, MEGA 2560; ESP32 DevKit, ESP32-S3, ESP32-C3, ESP8266;
+**I3, the first board (done).** ESP32 DevKit with 30 pins. It came before the Arduino UNO because the project owner wished so.
+5 V at one of its pins already gives a warning. What its programs can use is listed in [programs.md](programs.md).
+
+**I4, more boards.** Arduino UNO, NANO, MEGA 2560; ESP32-S3, ESP32-C3, ESP8266;
 Raspberry Pi Pico and Pico W; STM32 Nucleo, Blue Pill, Black Pill. Level shifters (BSS138, TXS0108E).
 
 **I5, buses and sensors.** DHT11, DHT22, DS18B20, SHT31, AHT20, BME280, BMP280, BME680; BH1750, VEML7700,
@@ -74,15 +77,12 @@ has a file (`.ino`):
 
 An extension for VS Code, with the simulation or its messages inside of it, can come later. It is not needed for this.
 
-## Open question
+## What runs the program
 
-VS Code writes a program but does not run it. What executes it in the circuit must be decided before I3:
+VS Code writes a program but does not run it. CircuitLab does that with an interpreter of its own (`mcu/`), decided on 2026-12-28.
+It works offline and without installing anything, is the same for all boards, and can say in plain words what is wrong in which line.
+It knows a part of C++ and the usual functions, see [programs.md](programs.md), and not every library.
 
-- **Built-in interpreter for Arduino programs.** Works offline and without installing anything, is the same for all
-  boards, can show each line and variable. It supports a part of C++ and the usual functions
-  and libraries, not every library.
-- **Emulation of the processor.** Runs real firmware exactly, but needs one emulator for each family (AVR, Xtensa, RISC-V, ARM) and
-  a compiler that the student must install.
-
-The first one is recommended. The emulation of an ATmega328P with a `.hex` file that PlatformIO made in VS Code can
-follow later, for programs that need a library which the interpreter does not know.
+The other way was to imitate the processor itself. That runs real firmware, but needs an emulator for each family
+(AVR, Xtensa, RISC-V, ARM) and a compiler that the student must install. It can follow later for programs that need a library which
+the interpreter does not know.
