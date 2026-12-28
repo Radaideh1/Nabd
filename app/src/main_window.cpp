@@ -386,7 +386,8 @@ void MainWindow::createSimulationActions() {
     const auto ids = scene_->selectedIds();
     addWires->setEnabled(std::any_of(ids.begin(), ids.end(), [this](io::ItemId id) { return editor_.document().wires.contains(id); }));
   };
-  connect(scene_, &QGraphicsScene::selectionChanged, addWires, updateWires);
+  // For `this`, so that the destructor of the window ends it before the document is gone.
+  connect(scene_, &QGraphicsScene::selectionChanged, this, updateWires);
   updateWires();
 
   auto *speed = new QComboBox;
