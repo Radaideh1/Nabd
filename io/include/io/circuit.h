@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "analog/part_type.h"
 #include "core/netlist.h"
 #include "io/document.h"
 
@@ -25,19 +26,31 @@ struct Circuit {
     bool operator==(const Part &) const = default;
   };
 
-  std::vector<Part> parts; // in order of item id
+  std::vector<Part> parts; // digital ones, in order of item id
+  std::vector<analog::Part> analogParts;
+  std::vector<ItemId> analogItems; // the same order
+
+  // Nets from digitalNets on belong to analog parts only. An analog part on a
+  // net below that touches a digital circuit, which cannot be simulated yet.
+  std::uint32_t digitalNets = 0;
   std::uint32_t netCount = 0;
   std::map<ItemId, std::uint32_t> wireNets;
   std::map<ItemId, std::uint32_t> junctionNets;
 
-  // Number of the part, which is also its core::ComponentId.
+  // Number of the digital part, which is also its core::ComponentId.
   std::optional<std::uint32_t> partOf(ItemId item) const;
+  std::optional<std::size_t> analogPartOf(ItemId item) const;
+  // Analog parts that are wired to digital ones.
+  std::vector<ItemId> mixedItems() const;
 };
+
+// Throws std::invalid_argument for an unknown type.
+std::uint32_t pinCount(const Component &component, const core::Registry &registry);
 
 // Both throw std::invalid_argument for a document that makes no sense, such as
 // an unknown component type or a wire that ends on a missing pin.
 Circuit findCircuit(const Document &doc, const core::Registry &registry);
-// Net n of the circuit becomes core::NetId{n}.
+// The digital part of the circuit. Net n becomes core::NetId{n}.
 core::Netlist buildNetlist(const Circuit &circuit, const core::Registry &registry);
 
 // True when an output that always drives shares a net with another output. The

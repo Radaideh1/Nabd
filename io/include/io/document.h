@@ -24,11 +24,14 @@ struct Point {
 using ItemId = std::uint32_t;
 
 struct Component {
-  std::string type; // id in core::Registry
+  std::string type; // id in core::Registry or of an analog::PartType
   Point position;
   int rotation = 0; // quarter turns clockwise, 0 to 3
   core::Params params;
   std::string label = {}; // name given by the user, UTF-8
+  // Analog parts: one for each analog::Parameter. Their switches use
+  // params.initial, their sliders params.data with a number of percent.
+  std::vector<double> values = {};
   bool operator==(const Component &) const = default;
 };
 

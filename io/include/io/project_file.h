@@ -11,7 +11,8 @@ namespace io {
 
 // Value of the "formatVersion" field. Raise it when older programs could no
 // longer read a new file correctly, and keep reading the older versions.
-inline constexpr int kFormatVersion = 1;
+// Version 2 added analog parts with "values".
+inline constexpr int kFormatVersion = 2;
 
 // Longest component name that is accepted, in bytes of UTF-8.
 inline constexpr std::size_t kMaxLabelBytes = 400;

@@ -110,3 +110,37 @@ TEST_CASE("outputs that share a net are found") {
   doc.wires.erase(7); // the second switch is alone again
   CHECK_FALSE(io::hasJoinedOutputs(io::findCircuit(doc, registry()), registry()));
 }
+
+TEST_CASE("analog parts are kept apart from the digital circuit") {
+  io::Document doc = example();
+  const io::Circuit before = io::findCircuit(doc, registry());
+  CHECK(before.digitalNets == before.netCount);
+  const io::ItemId first = 1000;
+  doc.components[first] = {.type = "battery", .position = {90, 0}, .params = {}, .values = {9, 0}};
+  doc.components[first + 1] = {.type = "resistor", .position = {99, 0}, .params = {}, .values = {1000}};
+  doc.components[first + 2] = {.type = "contact", .position = {99, 9}, .params = {.initial = core::Logic::One}};
+  doc.wires[first + 3] = {WireEnd::ofPin(first, 0), WireEnd::ofPin(first + 1, 0), {}};
+  const io::Circuit c = io::findCircuit(doc, registry());
+  CHECK(c.parts == before.parts);
+  CHECK(c.digitalNets == before.netCount);
+  CHECK(c.netCount == before.netCount + 1);
+  CHECK(c.wireNets.at(first + 3) == before.netCount);
+  REQUIRE(c.analogParts.size() == 3);
+  CHECK(c.analogParts[0].nets == std::vector<std::uint32_t>{before.netCount, analog::Part::kOpen});
+  CHECK(c.analogParts[1].values == std::vector<double>{1000});
+  CHECK(c.analogParts[2].setting == 1);
+  CHECK(c.analogPartOf(first + 1) == 1u);
+  CHECK_FALSE(c.analogPartOf(first + 3));
+  CHECK_FALSE(c.partOf(first));
+  CHECK(c.mixedItems().empty());
+  io::buildNetlist(c, registry());
+  CHECK(io::hasJoinedOutputs(c, registry()) == io::hasJoinedOutputs(before, registry()));
+
+  // A wire to a digital part.
+  const io::ItemId digital = doc.components.begin()->first;
+  doc.wires[first + 4] = {WireEnd::ofPin(first + 1, 1), WireEnd::ofPin(digital, 0), {}};
+  CHECK(io::findCircuit(doc, registry()).mixedItems() == std::vector<io::ItemId>{first + 1});
+
+  // The two sorts of types never share a name.
+  for (const analog::PartType &type : analog::partTypes()) CHECK_FALSE(registry().find(type.id));
+}

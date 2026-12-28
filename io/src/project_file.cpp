@@ -80,11 +80,27 @@ WireEnd endFrom(const Json &value, const std::string &where) {
                         static_cast<std::uint32_t>(integerField(value, "pin", 0, kMaxId, where)));
 }
 
+void checkAnalog(Component &c, const analog::PartType &type, const Json &value, const std::string &where) {
+  if (!type.parameters.empty()) {
+    const Json &values = arrayField(value, "values", where);
+    if (values.size() != type.parameters.size()) fail(where, "\"values\" has the wrong length");
+    for (std::size_t i = 0; i < values.size(); ++i) {
+      if (!values[i].is_number()) fail(where, "a value is not a number");
+      const double number = values[i].get<double>();
+      if (!(number >= type.parameters[i].low && number <= type.parameters[i].high)) fail(where, "a value is out of range");
+      c.values.push_back(number);
+    }
+  }
+  if (type.setting == analog::Setting::Slider && (c.params.data.size() != 1 || c.params.data[0] > 100))
+    fail(where, "the slider needs a number from 0 to 100");
+}
+
 Component componentFrom(const Json &value, const core::Registry &registry, const std::string &where) {
   Component c;
   c.type = textField(value, "type", where);
   const core::ComponentType *type = registry.find(c.type);
-  if (!type) fail(where, "unknown component type \"" + c.type + "\"");
+  const analog::PartType *analogType = analog::findPartType(c.type);
+  if (!type && !analogType) fail(where, "unknown component type \"" + c.type + "\"");
   c.position = pointFrom(field(value, "position", where), where);
   c.rotation = static_cast<int>(integerField(value, "rotation", 0, 3, where));
   c.params.inputs = static_cast<std::uint32_t>(integerField(value, "inputs", 0, 64, where));
@@ -106,8 +122,11 @@ Component componentFrom(const Json &value, const core::Registry &registry, const
     if (c.label.size() > kMaxLabelBytes || control) fail(where, "the name is too long or has unusable characters");
   }
   // Before anything relies on the number of pins.
-  if (type->check)
+  if (analogType) {
+    checkAnalog(c, *analogType, value, where);
+  } else if (type->check) {
     if (const std::string_view error = type->check(c.params); !error.empty()) fail(where, std::string(error));
+  }
   return c;
 }
 
@@ -168,6 +187,7 @@ std::string toJson(const Document &doc) {
                           {"halfPeriod", c.params.halfPeriod},
                           {"initial", kValueNames[static_cast<int>(c.params.initial)]}});
     if (!c.params.data.empty()) components.back()["data"] = c.params.data;
+    if (!c.values.empty()) components.back()["values"] = c.values;
     if (!c.label.empty()) components.back()["label"] = c.label;
   }
   Json &junctions = root["junctions"] = Json::array();

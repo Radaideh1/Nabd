@@ -23,6 +23,10 @@ Document example() {
   doc.wires[10] = {WireEnd::ofJunction(7), WireEnd::ofPin(3, 6), {}};
   doc.wires[11] = {WireEnd::ofPin(5, 0), WireEnd::ofJunction(7), {}};
   doc.components[12] = {.type = "rom", .position = {30, 0}, .rotation = 0, .params = {.data = {0, 255, 18}}};
+  doc.components[13] = {.type = "resistor", .position = {40, 0}, .rotation = 1, .params = {}, .label = "R1", .values = {4.7e-3}};
+  doc.components[14] = {.type = "battery", .position = {50, 0}, .rotation = 0, .params = {}, .values = {1.1, 0.1}};
+  doc.components[15] = {.type = "potentiometer", .position = {60, 0}, .rotation = 0, .params = {.data = {37}}, .values = {1e6}};
+  doc.wires[16] = {WireEnd::ofPin(13, 1), WireEnd::ofPin(14, 0), {{41, 9}}};
   doc.components[2].label = "مدخل \"A\" \\ é";
   doc.nextId = 40;
   return doc;
@@ -70,6 +74,28 @@ TEST_CASE("a file of format version 1 can be read") {
   CHECK((io::fromJson(text, registry()) == doc));
 }
 
+TEST_CASE("a file of format version 2 can be read") {
+  const std::string text = R"({"format": "logic-circuit", "formatVersion": 2, "nextId": 4,
+    "components": [
+      {"id": 1, "type": "resistor", "position": [0, 0], "rotation": 0, "inputs": 2, "delay": 0, "halfPeriod": 500, "initial": "0", "values": [4700], "label": "R1"},
+      {"id": 2, "type": "potentiometer", "position": [20, 0], "rotation": 0, "inputs": 2, "delay": 0, "halfPeriod": 500, "initial": "0", "data": [25], "values": [1e4]}],
+    "junctions": [],
+    "wires": [{"id": 3, "from": {"component": 1, "pin": 1}, "to": {"component": 2, "pin": 0}, "bends": []}]})";
+  Document doc;
+  doc.components[1] = {.type = "resistor", .position = {0, 0}, .rotation = 0, .params = {}, .label = "R1", .values = {4700}};
+  doc.components[2] = {.type = "potentiometer", .position = {20, 0}, .rotation = 0, .params = {.data = {25}}, .values = {10'000}};
+  doc.wires[3] = {WireEnd::ofPin(1, 1), WireEnd::ofPin(2, 0), {}};
+  doc.nextId = 4;
+  CHECK((io::fromJson(text, registry()) == doc));
+  CHECK_THAT(errorOf(replaced(text, "[4700]", "[0]")), ContainsSubstring("out of range"));
+  CHECK_THAT(errorOf(replaced(text, "[4700]", "[1e999]")), !ContainsSubstring("no error"));
+  CHECK_THAT(errorOf(replaced(text, "[4700]", "[1, 2]")), ContainsSubstring("wrong length"));
+  CHECK_THAT(errorOf(replaced(text, "[4700]", "[\"1\"]")), ContainsSubstring("not a number"));
+  CHECK_THAT(errorOf(replaced(text, "\"values\": [4700], ", "")), ContainsSubstring("missing"));
+  CHECK_THAT(errorOf(replaced(text, "[25]", "[101]")), ContainsSubstring("slider"));
+  CHECK_THAT(errorOf(replaced(text, "\"component\": 1, \"pin\": 1", "\"component\": 1, \"pin\": 2")), ContainsSubstring("ends nowhere"));
+}
+
 TEST_CASE("invalid files are refused with a reason") {
   const std::string good = io::toJson(example());
   CHECK_THAT(errorOf(""), ContainsSubstring("damaged"));
@@ -81,8 +107,8 @@ TEST_CASE("invalid files are refused with a reason") {
     CHECK_THAT(errorOf(other), ContainsSubstring("not a circuit project"));
 
   const auto after = [&](const std::string &from, const std::string &to) { return errorOf(replaced(good, from, to)); };
-  CHECK_THAT(after("\"formatVersion\": 1", "\"formatVersion\": 2"), ContainsSubstring("newer version"));
-  CHECK_THAT(after("\"formatVersion\": 1", "\"formatVersion\": \"1\""), ContainsSubstring("whole number"));
+  CHECK_THAT(after("\"formatVersion\": 2", "\"formatVersion\": 3"), ContainsSubstring("newer version"));
+  CHECK_THAT(after("\"formatVersion\": 2", "\"formatVersion\": \"2\""), ContainsSubstring("whole number"));
   CHECK_THAT(after("\"type\": \"nand\"", "\"type\": \"magic\""), ContainsSubstring("unknown component type"));
   CHECK_THAT(after("\"inputs\": 8", "\"inputs\": 9"), ContainsSubstring("2 to 8 inputs"));
   CHECK_THAT(after("\"inputs\": 8", "\"inputs\": 4000000000"), ContainsSubstring("out of range"));
