@@ -35,6 +35,7 @@ void addAnalogChipSymbols(std::vector<Symbol> &all);
 void addBoardSymbols(std::vector<Symbol> &all);
 void addModuleSymbols(std::vector<Symbol> &all);
 void addDisplaySymbols(std::vector<Symbol> &all);
+void addMotorSymbols(std::vector<Symbol> &all);
 void addSensorSymbols(std::vector<Symbol> &all);
 void addOutputSymbols(std::vector<Symbol> &all);
 

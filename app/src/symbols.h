@@ -17,7 +17,7 @@ namespace app {
 // Looks of the component types. A type of core::Registry becomes usable in the
 // editor by adding one entry in symbols.cpp, or in chip_symbols.cpp for a chip.
 // Those of analog::partTypes() are in analog_symbols.cpp, device_symbols.cpp,
-// board_symbols.cpp, module_symbols.cpp and display_symbols.cpp.
+// board_symbols.cpp, module_symbols.cpp, display_symbols.cpp and motor_symbols.cpp.
 
 struct SymbolColors {
   QColor line;

@@ -974,7 +974,7 @@ void loop() {
 
 // --- Sensors with a program ---
 
-constexpr std::uint32_t kPin22 = 16, kPin21 = 19, kPin18 = 21, kPin5 = 22, kPin4 = 25, kFiveVoltPin = 14;
+constexpr std::uint32_t kPin22 = 16, kPin21 = 19, kPin19 = 20, kPin18 = 21, kPin5 = 22, kPin17 = 23, kPin4 = 25, kFiveVoltPin = 14;
 
 void path(Drawing &d, ItemId from, std::uint32_t fromPin, ItemId to, std::uint32_t toPin, const edit::Path &corners) {
   const WireEnd a = WireEnd::ofPin(from, fromPin), b = WireEnd::ofPin(to, toPin);
@@ -1438,6 +1438,190 @@ Document motorSwitch() {
   return d.doc;
 }
 
+// The 5 V are at the other side of the board; this way leads below it.
+void toFiveVolts(Drawing &d, ItemId board, ItemId to, std::uint32_t pin, int x, int y) {
+  path(d, board, kFiveVoltPin, to, pin, {{-11, 14}, {-11, 20}, {x, 20}, {x, y}});
+}
+void addKnob(Drawing &d, ItemId board) {
+  const ItemId knob = d.addAnalog("potentiometer", {-20, -8}, 1, {10'000}, "Knob");
+  d.wire(board, kPin34, knob, 2);
+  d.wire(board, kSupplyPin, knob, 0);
+  d.toGround(knob, 1, {-20, 0});
+}
+
+Document servoAndKnob() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// The servo goes where the knob stands.
+#include <ESP32Servo.h>
+
+const int knob = 34;
+Servo servo;
+
+void setup() {
+  servo.attach(18);
+}
+
+void loop() {
+  int value = analogRead(knob);              // 0 to 4095
+  int angle = map(value, 0, 4095, 0, 180);   // degrees
+  servo.write(angle);
+  delay(20);
+}
+)");
+  const ItemId servo = d.addAnalog("sg90", {24, -4});
+  toFiveVolts(d, board, servo, 0, 14, -6);
+  path(d, board, kGroundPin, servo, 1, {{16, 12}, {16, -4}});
+  path(d, board, kPin18, servo, 2, {});
+  addKnob(d, board);
+  return d.doc;
+}
+
+Document servoAndDistance() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// A pointer for the distance: 0 degrees at 0 cm, 180 degrees at 200 cm.
+#include <ESP32Servo.h>
+
+const int trigger = 5, echo = 18;
+Servo servo;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(trigger, OUTPUT);
+  pinMode(echo, INPUT);
+  servo.attach(19);
+}
+
+void loop() {
+  digitalWrite(trigger, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(trigger, LOW);
+  float cm = pulseIn(echo, HIGH) * 0.0343 / 2;
+
+  int angle = constrain(cm * 180 / 200, 0, 180);
+  servo.write(angle);
+  Serial.printf("%.0f cm, %d degrees\n", cm, angle);
+  delay(100);
+}
+)");
+  const ItemId sensor = d.addAnalog("hcsr04", {36, 7}), servo = d.addAnalog("sg90", {36, -10});
+  const ItemId r1 = d.addAnalog("resistor", {20, 8}, 0, {1000}, "R1"), r2 = d.addAnalog("resistor", {14, 13}, 1, {2000}, "R2");
+  path(d, board, kFiveVoltPin, sensor, 0, {{-11, 14}, {-11, 24}, {26, 24}, {26, 4}});
+  path(d, board, kFiveVoltPin, servo, 0, {{-11, 14}, {-11, 24}, {26, 24}, {26, -12}});
+  path(d, board, kPin5, sensor, 1, {{29, 0}, {29, 6}});
+  path(d, r1, 1, sensor, 2, {});
+  path(d, board, kPin18, r1, 0, {{14, -2}, {14, 8}});
+  path(d, r1, 0, r2, 0, {{14, 8}});
+  path(d, board, kPin19, servo, 2, {{20, -4}, {20, -8}});
+  const ItemId ground = d.addAnalog("ground", {14, 20});
+  path(d, r2, 1, ground, 0, {});
+  path(d, sensor, 3, ground, 0, {{29, 10}, {29, 18}});
+  path(d, servo, 1, ground, 0, {{24, -10}, {24, 18}});
+  path(d, board, kGroundPin, ground, 0, {{11, 12}, {11, 18}});
+  return d.doc;
+}
+
+Document motorWithDriver() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// One knob for direction and speed: the middle is stop.
+const int knob = 34;
+const int enable = 18, in1 = 5, in2 = 17;  // of the L298N
+
+void setup() {
+  pinMode(in1, OUTPUT);
+  pinMode(in2, OUTPUT);
+}
+
+void loop() {
+  int speed = map(analogRead(knob), 0, 4095, -255, 255);
+  if (abs(speed) < 30) speed = 0;  // so that the middle is easy to find
+
+  digitalWrite(in1, speed > 0);    // the two inputs choose the direction
+  digitalWrite(in2, speed < 0);
+  analogWrite(enable, abs(speed)); // and PWM the speed
+  delay(20);
+}
+)");
+  const ItemId driver = d.addAnalog("l298n", {26, 0}), motor = d.addAnalog("motor", {38, -5}, 1, {12, 200, 0.8}, "Wheel");
+  const ItemId battery = d.addAnalog("battery", {14, -13}, 0, {12, 0});
+  path(d, battery, 0, driver, 0, {{19, -16}, {19, -8}});
+  path(d, battery, 1, driver, 1, {{14, -6}});
+  path(d, board, kGroundPin, driver, 1, {{11, 12}, {11, -6}});
+  path(d, board, kPin18, driver, 3, {});
+  path(d, board, kPin5, driver, 4, {});
+  path(d, board, kPin17, driver, 5, {});
+  path(d, driver, 9, motor, 0, {});
+  path(d, driver, 10, motor, 1, {});
+  addKnob(d, board);
+  return d.doc;
+}
+
+Document stepperWithDarlingtons() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// A quarter turn there and back. The motor needs 2048 steps for a whole one.
+#include <Stepper.h>
+
+// Pins for I1, I3, I2, I4: the coils follow each other in this order.
+Stepper motor(2048, 19, 5, 18, 17);
+
+void setup() {
+  motor.setSpeed(12);  // turns in a minute; more than 17 is too fast for it
+}
+
+void loop() {
+  motor.step(512);
+  delay(500);
+  motor.step(-512);
+  delay(500);
+}
+)");
+  const ItemId driver = d.addAnalog("uln2003", {18, 3}), motor = d.addAnalog("byj48", {34, 0});
+  path(d, board, kPin19, driver, 0, {});
+  path(d, board, kPin18, driver, 1, {});
+  path(d, board, kPin5, driver, 2, {});
+  path(d, board, kPin17, driver, 3, {});
+  path(d, board, kGroundPin, driver, 7, {{11, 12}, {11, 10}});
+  for (std::uint32_t coil = 0; coil < 4; ++coil) path(d, driver, 15 - coil, motor, coil, {});
+  toFiveVolts(d, board, motor, 4, 26, 4);
+  path(d, driver, 8, motor, 4, {{26, 10}, {26, 4}});
+  return d.doc;
+}
+
+Document stepperWithA4988() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Whole turns that start and stop softly, as in a 3D printer.
+#include <AccelStepper.h>
+
+AccelStepper motor(AccelStepper::DRIVER, 18, 5);  // STEP and DIR
+
+void setup() {
+  motor.setMaxSpeed(400);      // steps in a second
+  motor.setAcceleration(400);  // and how fast that changes
+}
+
+void loop() {
+  if (motor.distanceToGo() == 0) {
+    delay(500);
+    motor.moveTo(motor.currentPosition() == 0 ? 400 : 0);  // 200 steps are one turn
+  }
+  motor.run();  // as often as possible
+}
+)");
+  const ItemId driver = d.addAnalog("a4988", {24, -7}), motor = d.addAnalog("nema17", {40, -7});
+  const ItemId battery = d.addAnalog("battery", {33, -21}, 0, {12, 0.1});
+  path(d, board, kPin18, driver, 6, {});
+  path(d, board, kPin5, driver, 7, {});
+  path(d, driver, 4, driver, 5, {{16, -6}, {16, -4}});
+  path(d, driver, 13, motor, 1, {});
+  path(d, driver, 12, motor, 0, {});
+  path(d, driver, 11, motor, 2, {});
+  path(d, driver, 10, motor, 3, {});
+  path(d, battery, 0, driver, 8, {{31, -24}, {31, -14}});
+  path(d, battery, 1, driver, 9, {{33, -12}});
+  path(d, board, kSupplyPin, driver, 14, {{33, 14}, {33, -2}});
+  path(d, board, kGroundPin, driver, 15, {{31, 12}, {31, 0}});
+  return d.doc;
+}
+
 const std::vector<Example> &examples() {
   static const char *const gates = QT_TRANSLATE_NOOP("Examples", "Gates");
   static const char *const memory = QT_TRANSLATE_NOOP("Examples", "Memory");
@@ -1448,6 +1632,7 @@ const std::vector<Example> &examples() {
   static const char *const boards = QT_TRANSLATE_NOOP("Examples", "Boards with a program");
   static const char *const modules = QT_TRANSLATE_NOOP("Examples", "Sensors with a program");
   static const char *const displays = QT_TRANSLATE_NOOP("Examples", "Displays with a program");
+  static const char *const motors = QT_TRANSLATE_NOOP("Examples", "Motors with a program");
   static const char *const series74 = QT_TRANSLATE_NOOP("Examples", "74 series");
   static const char *const series4000 = QT_TRANSLATE_NOOP("Examples", "4000 series");
   static const std::vector<Example> all = {
@@ -1567,6 +1752,16 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "The first signs of both lines are drawn by the program. Turn the contrast down and up to see what happens."), thermometerOnLcd},
       {displays, QT_TRANSLATE_NOOP("Examples", "Overview on a large LCD"),
        QT_TRANSLATE_NOOP("Examples", "Four lines show all values at the same time. An LCD needs 5 V, the sensor gets 3.3 V."), overviewOnLcd},
+      {motors, QT_TRANSLATE_NOOP("Examples", "Servo follows a knob"),
+       QT_TRANSLATE_NOOP("Examples", "Click along the knob: the servo goes to the same angle. It gets 5 V, because 3.3 V are too little for it."), servoAndKnob},
+      {motors, QT_TRANSLATE_NOOP("Examples", "Servo shows a distance"),
+       QT_TRANSLATE_NOOP("Examples", "Move the slider of the HC-SR04: the servo points to the distance that the program measures."), servoAndDistance},
+      {motors, QT_TRANSLATE_NOOP("Examples", "Motor forwards and backwards"),
+       QT_TRANSLATE_NOOP("Examples", "Click along the knob: the middle is stop, the ends are full speed in both directions. The slider of the motor is its load."), motorWithDriver},
+      {motors, QT_TRANSLATE_NOOP("Examples", "Stepper motor 28BYJ-48"),
+       QT_TRANSLATE_NOOP("Examples", "A quarter turn there and back, step by step. Move the slider far to the right: with too much load it loses steps."), stepperWithDarlingtons},
+      {motors, QT_TRANSLATE_NOOP("Examples", "Stepper motor with an A4988"),
+       QT_TRANSLATE_NOOP("Examples", "Two turns there and back, starting and stopping softly. The program only gives steps and a direction, the A4988 does the rest."), stepperWithA4988},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),

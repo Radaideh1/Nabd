@@ -368,6 +368,7 @@ void Simulation::describe(io::ItemId component, std::string &chosen, bool &moved
     }
   moved = analog_.solution().parts[index].moved;
   if (const auto it = turns_.find(component); it != turns_.end()) turn = it->second;
+  if (const auto stands = boards_.turn(component, analog_.time())) turn = *stands;
   if (index < currents_.size()) currents = currents_[index];
 }
 
@@ -459,6 +460,12 @@ std::optional<double> Simulation::wireVoltage(io::ItemId wire) const {
 
 std::string Simulation::reading(io::ItemId component) const {
   const analog::Part *part = analogPart(component);
+  if (const auto turn = boards_.turn(component, analog_.time())) {
+    // A servo has 180 degrees, a stepper motor counts all of them, with parts.
+    const bool servo = hasPower(component).has_value();
+    const double shown = servo ? std::round(*turn) : std::round(*turn * 10) / 10;
+    return QString::number(shown == 0 ? 0 : shown, 'f', servo ? 0 : 1).toStdString() + "\u00B0";
+  }
   if (!part || !part->type->reading) return {};
   const auto value = part->type->reading(*part, analog_.solution().parts.at(*circuit_.analogPartOf(component)));
   const std::string_view unit = part->type->readingUnit;
@@ -486,6 +493,8 @@ QString Simulation::details(io::ItemId component) const {
     const devices::DeviceType &type = *devices::findDeviceType(part->type->id);
     list.prepend(tr("No supply: it needs %1 to %2 V").arg(type.lowest).arg(type.highest));
   }
+  if (const std::string_view trouble = boards_.trouble(component, analog_.time()); !trouble.empty())
+    list.prepend(QCoreApplication::translate("Devices", std::string(trouble).c_str()));
   if (const auto shown = picture(component); shown && shown->on < 0.2) list.prepend(tr("Nothing can be seen: it needs 5 V and more contrast"));
   for (std::size_t i = 0; i < part->type->sliders(); ++i) {
     const analog::Quantity &q = part->type->quantityOf(i);
