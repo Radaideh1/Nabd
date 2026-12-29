@@ -24,7 +24,7 @@ struct Module {
   constexpr int leftRows() const { return static_cast<int>(left.size()); }
   constexpr int rightRows() const { return static_cast<int>(right.size()); }
   constexpr double height() const { return std::max({static_cast<double>(leftRows()), static_cast<double>(rightRows()), 1.2 * sliders}); }
-  constexpr double top() const { return -height() - 1.0; }
+  constexpr double top() const { return -height() - 1.4; }
   constexpr double bottom() const { return height() + 0.6; }
 };
 
