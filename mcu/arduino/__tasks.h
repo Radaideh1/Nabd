@@ -29,6 +29,7 @@ typedef void (*TimerCallbackFunction_t)(TimerHandle_t);
 #define tskNO_AFFINITY 0x7FFFFFFF
 #define PRO_CPU_NUM 0
 #define APP_CPU_NUM 1
+#define configASSERT(x) do { if (!(x)) __fail("configASSERT() found that something is missing. Was it created?"); } while (0)
 #define pdMS_TO_TICKS(ms) ((TickType_t)(ms))
 #define pdTICKS_TO_MS(ticks) ((uint32_t)(ticks))
 

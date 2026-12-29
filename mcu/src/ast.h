@@ -57,7 +57,7 @@ struct Expression {
     Index,
     Cast,        // type, one part; also int(x) and String(x, y)
     SizeOfType, SizeOfValue,
-    List,        // { ... }
+    List,        // { ... }; text: the names of .name = value, each with a space behind it
     Comma,
     Lambda,      // [ ] ( ) { }
     New,         // type; the values for its start, or with `arrow` how many

@@ -6,6 +6,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -246,4 +247,35 @@ TEST_CASE("inputs that nothing decides are explained", "[boards]") {
   REQUIRE(b.boards.machine(id)->notes().size() == 2);
   CHECK(b.boards.machine(id)->notes()[0].text.starts_with("Nothing decides the level of GPIO 4"));
   CHECK(b.boards.machine(id)->notes()[1].text.starts_with("Nothing decides the voltage at GPIO 34"));
+}
+
+TEST_CASE("a button to ground is a touch for touchRead", "[boards]") {
+  Bench b;
+  const auto id = b.board("void setup() { " + kSerial + "}\nvoid loop() { Serial.println(touchRead(T0)); delay(10); }", {{4, 1}, {-1, 0}});
+  const auto button = b.part("contact", {1, 0});
+  b.start();
+  b.run(0.005);
+  CHECK(b.output(id) == "70\r\n");
+  b.set(button, 1);
+  b.run(0.01);
+  CHECK(b.output(id) == "8\r\n");
+  CHECK(b.boards.machine(id)->notes().empty());
+}
+
+TEST_CASE("tasks run in a circuit as they do alone", "[boards]") {
+  Bench b;
+  const auto id = b.board("void blink(void *p) { int pin = (int)p; pinMode(pin, OUTPUT); for (;;) { digitalWrite(pin, HIGH); vTaskDelay(pin * 10); digitalWrite(pin, LOW); vTaskDelay(pin * 10); } }\n"
+                          "void setup() { xTaskCreate(blink, \"a\", 2048, (void *)4, 1, NULL); xTaskCreate(blink, \"b\", 2048, (void *)5, 1, NULL); }\nvoid loop() { analogRead(34); delay(3); }",
+                          {{4, 1}, {5, 2}, {34, 3}, {-2, 3}, {-1, 0}});
+  b.part("resistor", {1, 0}, {1000});
+  b.part("resistor", {2, 0}, {1000});
+  b.start();
+  std::array<double, 2> on{};
+  b.run(0.4, [&](double seconds) {
+    on[0] += b.volts(1) > 1 ? seconds : 0;
+    on[1] += b.volts(2) > 1 ? seconds : 0;
+  });
+  CHECK_THAT(on[0], WithinAbs(0.2, 1e-3)); // 40 ms on, 40 ms off
+  CHECK_THAT(on[1], WithinAbs(0.2, 1e-3)); // 50 ms on, 50 ms off
+  CHECK_FALSE(b.boards.machine(id)->error());
 }

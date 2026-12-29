@@ -284,3 +284,10 @@ TEST_CASE("texts and numbers in the flash memory", "[mcu][tasks]") {
   CHECK(outputOf("Serial.print(F(\"a\")); Serial.print(text); for (int i = 0; i < 3; i++) Serial.print(pgm_read_byte(&numbers[i])); Serial.print(pgm_read_word(words + 1)); char b[8]; strcpy_P(b, text); Serial.print(b); Serial.print(strlen_P(text));",
                  "const char text[] PROGMEM = \"bcd\";\nconst uint8_t numbers[] PROGMEM = {1, 2, 3};\nconst uint16_t words[] PROGMEM = {500, 600};") == "abcd123600bcd3");
 }
+
+TEST_CASE("an interrupt wakes a task after loop() ended itself", "[mcu][tasks]") {
+  Sketch s("SemaphoreHandle_t gave;\nhw_timer_t *timer;\nvoid IRAM_ATTR tick() { xSemaphoreGiveFromISR(gave, NULL); }\nvoid say(void *p) { for (;;) { xSemaphoreTake(gave, portMAX_DELAY); Serial.print(\"x\"); } }\n"
+           "void setup() { Serial.begin(115200); gave = xSemaphoreCreateBinary(); configASSERT(gave); xTaskCreate(say, \"say\", 2048, NULL, 2, NULL); timer = timerBegin(1000000); timerAttachInterrupt(timer, tick); timerAlarm(timer, 10000, true, 0); }\nvoid loop() { vTaskDelete(NULL); }");
+  s.until(105 * kMs);
+  CHECK(s.machine.takeOutput() == "xxxxxxxxxx");
+}

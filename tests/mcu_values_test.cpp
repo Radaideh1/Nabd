@@ -211,3 +211,16 @@ TEST_CASE("programs give the same as with a real compiler", "[mcu][values]") {
     CHECK(text == content(std::filesystem::path(LANGUAGE) / (name + ".txt")));
   }
 }
+
+TEST_CASE("the values of a struct can have names", "[mcu][values]") {
+  const std::string before = "struct In { int x; int y = 4; };\nstruct Pin { int number; const char *name; In in; float f; };";
+  CHECK(outputOf("Pin p = {.number = 3, .in = {.y = 7}, .f = 1.5}; Serial.print(p.number); Serial.print(p.name == NULL); Serial.print(p.in.x); Serial.print(p.in.y); Serial.print(p.f); Pin all[] = {{.number = 1}, {.number = 2, .in{5}}}; Serial.print(all[1].in.x); Serial.print(all[0].in.y);", before) == "31071.5054");
+  const auto mistake = [&](const std::string &line) {
+    const mcu::Compiled c = mcu::compile(before + "\nvoid setup() {\n" + line + "\n}\nvoid loop() { }", mcu::esp32());
+    return c.errors.empty() ? std::string() : std::to_string(c.errors[0].line) + ": " + c.errors[0].text;
+  };
+  CHECK(mistake("Pin p = {.f = 1, .number = 2};") == "4: number must come earlier: the names have to be in the order of the struct Pin.");
+  CHECK(mistake("Pin p = {.size = 1};") == "4: The struct Pin has no size.");
+  CHECK(mistake("Pin p = {.number = 1, \"a\"};") == "4: Either all values of this list have names, or none.");
+  CHECK(mistake("int a[2] = {.x = 1};").starts_with("4: Names inside of a list are only"));
+}

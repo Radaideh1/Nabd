@@ -210,6 +210,7 @@ void Compiler::valueAs(const Expression &e, const Type *to, const char *what) {
         if (!f.hasThis() && fits(*functionType(f)->shape, *to->shape)) return used_.insert(f.number), pushWhole(f.number);
   }
   if (e.kind == EKind::List && !to->isRecord()) {
+    if (!e.text.empty()) fail(e.line, "Names inside of a list are only for a struct without a constructor.");
     if (e.parts.size() > 1) fail(e.line, std::string(what) + " needs one value and not a list.");
     return e.parts.empty() ? to->isNumber() && isReal(to->form) ? pushReal(0) : pushWhole(0) : valueAs(*e.parts[0], to, what);
   }

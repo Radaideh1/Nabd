@@ -1553,7 +1553,11 @@ private:
     ExpressionPtr e = make(EKind::List, now().line);
     expect("{", "this list");
     while (!now().is("}")) {
-      if (now().is(".")) fail(now().line, "Names inside of a list are not supported in the simulator yet. Write only the values.");
+      if (now().is(".") != !e->text.empty() && !e->parts.empty()) fail(now().line, "Either all values of this list have names, or none.");
+      if (accept(".")) {
+        e->text += newName("a value") + " ";
+        if (!now().is("{")) expect("=", "this list");
+      }
       add(*e, now().is("{") ? list_() : assignment());
       if (!accept(",")) break;
     }

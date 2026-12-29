@@ -81,6 +81,27 @@ std::int64_t toWhole(double v, Form form) {
 std::int64_t wrap(std::uint64_t v) { return static_cast<std::int64_t>(v); }
 std::uint64_t bits(std::int64_t v) { return static_cast<std::uint64_t>(v); }
 
+// What the program waits for.
+struct Wait {
+  enum class Kind : std::uint8_t { None, Time, Pulse, Port, ReadString, ReadUntil, ReadWhole, ReadReal, Take, Put, Notice } kind = Kind::None;
+  Nanoseconds until = 0;
+  int pin = 0, phase = 0; // the number of a port, or of a pulse: before it, until it starts, until it ends
+  bool level = false;
+  Nanoseconds start = 0;
+  char end = 0;
+  // Of tasks: how to take or put (`phase`), at which queue, and where the value is.
+  std::uint32_t queue = 0, place = 0;
+  bool isBusy = false; // the processor does nothing else during it
+  bool keepsCore() const { return isBusy || (kind >= Kind::Pulse && kind <= Kind::ReadReal && kind != Kind::Port); }
+};
+// A function that is called beside the program.
+struct Call {
+  std::uint32_t function = 0; // see code.h
+  std::int64_t value = 0;
+  bool hasValue = false;
+  bool operator==(const Call &) const = default;
+};
+
 } // namespace
 
 struct Machine::State {
@@ -92,26 +113,6 @@ struct Machine::State {
     begin();
   }
 
-  // What the program waits for.
-  struct Wait {
-    enum class Kind : std::uint8_t { None, Time, Pulse, Port, ReadString, ReadUntil, ReadWhole, ReadReal, Take, Put, Notice } kind = Kind::None;
-    Nanoseconds until = 0;
-    int pin = 0, phase = 0; // the number of a port, or of a pulse: before it, until it starts, until it ends
-    bool level = false;
-    Nanoseconds start = 0;
-    char end = 0;
-    // Of tasks: how to take or put (`phase`), at which queue, and where the value is.
-    std::uint32_t queue = 0, place = 0;
-    bool isBusy = false; // the processor does nothing else during it
-    bool keepsCore() const { return isBusy || (kind >= Kind::Pulse && kind <= Kind::ReadReal && kind != Kind::Port); }
-  };
-  // A function that is called beside the program.
-  struct Call {
-    std::uint32_t function = 0; // see code.h
-    std::int64_t value = 0;
-    bool hasValue = false;
-    bool operator==(const Call &) const = default;
-  };
   struct Frame {
     std::uint32_t back; // instruction
     std::uint32_t base; // address
@@ -1130,7 +1131,7 @@ struct Machine::State {
           proceedAlarms();
           continue;
         }
-        if (interruptWaits() && (wait.kind != Wait::Kind::None || mayInterrupt(program->code[ip].op))) {
+        if (interruptWaits() && (wait.kind != Wait::Kind::None || task->isSuspended || mayInterrupt(program->code[ip].op))) {
           const Call handler = pending.front();
           pending.erase(pending.begin());
           interrupted = std::exchange(wait, {});
@@ -2094,9 +2095,9 @@ Nanoseconds Machine::sleepsUntil() const {
   if (s.interruptWaits() || s.asking >= 0 || s.transfer) return s.time;
   Nanoseconds next = s.nextEvent();
   for (const auto &t : s.tasks) {
-    const State::Wait &w = s.waitOf(*t);
+    const Wait &w = s.waitOf(*t);
     if (t->isSuspended && !(s.inInterrupt && t.get() == s.task)) continue;
-    if (w.kind == State::Wait::Kind::None || state_->isOver(w, *t)) return s.time;
+    if (w.kind == Wait::Kind::None || state_->isOver(w, *t)) return s.time;
     next = std::min(next, w.until);
   }
   return std::max(s.time, next);
@@ -2125,15 +2126,15 @@ void Machine::setLevel(int number, bool high, std::optional<Nanoseconds> since) 
   if (p.handler.function != 0 && (p.edge & (high ? 1 : 2)) != 0) s.callLater(p.handler);
   State::Task &old = *s.task;
   for (const auto &t : s.tasks) {
-    if (t.get() == &old || t->wait.kind != State::Wait::Kind::Pulse || t->wait.pin != number) continue;
+    if (t.get() == &old || t->wait.kind != Wait::Kind::Pulse || t->wait.pin != number) continue;
     s.switchTo(*t);
     s.pulseChanged(high);
     s.switchTo(old);
   }
-  if (s.wait.kind == State::Wait::Kind::Pulse && s.wait.pin == number) s.pulseChanged(high);
-  else if (s.inInterrupt && s.interrupted.kind == State::Wait::Kind::Pulse && s.interrupted.pin == number) {
+  if (s.wait.kind == Wait::Kind::Pulse && s.wait.pin == number) s.pulseChanged(high);
+  else if (s.inInterrupt && s.interrupted.kind == Wait::Kind::Pulse && s.interrupted.pin == number) {
     // The answer comes when the interrupt is over, so only its phase can go on.
-    State::Wait &w = s.interrupted;
+    Wait &w = s.interrupted;
     if (w.phase == 0 && high != w.level) w.phase = 1;
     else if (w.phase == 1 && high == w.level) w.phase = 2, w.start = s.time;
   }
@@ -2199,7 +2200,7 @@ void Machine::receive(const std::string &text) {
   if (s.error) return;
   s.input += text;
   if (s.input.size() > kSerialInput) s.input.resize(kSerialInput);
-  using Kind = State::Wait::Kind;
+  using Kind = Wait::Kind;
   State::Task &old = *s.task;
   for (const auto &t : s.tasks) {
     s.switchTo(*t);

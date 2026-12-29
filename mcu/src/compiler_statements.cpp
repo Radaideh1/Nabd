@@ -154,6 +154,7 @@ void Compiler::fill(const Value &to, const Expression &from) {
       return;
     }
     if (from.kind != EKind::List) fail(from.line, "An array needs its first values in { }.");
+    if (!from.text.empty()) fail(from.line, "Names inside of a list are only for a struct without a constructor.");
     if (from.parts.size() > to.type->count) fail(from.line, "These are " + std::to_string(from.parts.size()) + " values, but the array has only " + std::to_string(to.type->count) + " places.");
     const auto element = [&](std::size_t i) { return part(to, of, static_cast<std::uint32_t>(i) * of->size()); };
     for (std::size_t i = 0; i < from.parts.size(); ++i) fill(element(i), *from.parts[i]);
@@ -221,6 +222,7 @@ void Compiler::fillValues(const Value &to, const Arguments &given, int line) {
 }
 
 void Compiler::fillList(const Value &to, const Expression &from) {
+  if (!from.text.empty() && (!to.type->isRecord() || to.type->record->hasConstructor || isList(*to.type->record))) fail(from.line, "Names inside of a list are only for a struct without a constructor.");
   if (!to.type->isRecord()) {
     if (from.parts.size() > 1) fail(from.line, "One variable cannot have several values. An array needs [ ] after its name.");
     if (from.parts.size() == 1) fill(to, *from.parts[0]);
@@ -251,6 +253,21 @@ void Compiler::fillList(const Value &to, const Expression &from) {
     if (const Type *t = typesOf(given)[0]; t && t->isRecord() && t->record->stepsTo(&r) >= 0) return fill(to, *from.parts[0]);
   init(to, from.line);
   if (r.base && !r.base->record->fields.empty() && !from.parts.empty()) fail(from.line, "The class " + r.name + " is made from " + r.base->record->name + ", so it needs a constructor for its values.");
+  if (!from.text.empty()) { // {.first = 1, .third = 3}: in the order of the struct, as C++ wants it
+    std::size_t next = 0, start = 0;
+    for (const ExpressionPtr &value : from.parts) {
+      const std::size_t end = from.text.find(' ', start);
+      const std::string name = from.text.substr(start, end - start);
+      start = end + 1;
+      const auto field = std::find_if(fields.begin(), fields.end(), [&](const auto &f) { return f.name == name; });
+      if (field == fields.end()) fail(value->line, "The struct " + r.name + " has no " + name + ".");
+      const auto place = static_cast<std::size_t>(field - fields.begin());
+      if (place < next) fail(value->line, name + " must come earlier: the names have to be in the order of the struct " + r.name + ".");
+      next = place + 1;
+      fill(part(to, field->type, field->offset), *value);
+    }
+    return;
+  }
   // std::array<int, 3> a = {1, 2, 3}: the values of the array that is its only field
   if (fields.size() == 1 && fields[0].type->kind == Type::Kind::Array && !from.parts.empty() && from.parts[0]->kind != EKind::List && from.parts[0]->kind != EKind::Text) return fill(part(to, fields[0].type, fields[0].offset), from);
   if (from.parts.size() > fields.size()) fail(from.line, "These are more values than the struct " + r.name + " has fields.");
