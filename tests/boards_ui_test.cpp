@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Boards with a program in the real window.
 #include "board_panel.h"
+#include "devices/files.h"
 #include "examples.h"
 #include "items.h"
 #include "ui_window.h"
@@ -13,8 +14,13 @@
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPushButton>
+#include <QTabWidget>
 #include <QTemporaryDir>
+#include <QTimer>
+#include <QTreeWidget>
 
 #include <cmath>
 
@@ -421,4 +427,40 @@ TEST_CASE("what a board keeps is in the project, and an undo brings it back", "[
   w.sim.erase(board);
   w.sim.reset();
   CHECK(starts() == "0\r\n");
+}
+
+TEST_CASE("stored data shows files and values, and erases them after a question", "[boards-ui]") {
+  Lab w;
+  w.window.resize(1200, 800);
+  const ItemId board = w.drop("esp32", {0, 0}), card = w.drop("sdcard", {40, 0});
+  auto *tabs = w.window.board().findChild<QTabWidget *>();
+  tabs->setCurrentIndex(2);
+  for (QWidget *dock = w.window.board().parentWidget(); dock; dock = dock->parentWidget())
+    if (qobject_cast<QDockWidget *>(dock)) dock->show(), dock->raise();
+  devices::Files files;
+  files.makeFolder("/data");
+  files.create("/data/log.txt");
+  const std::string text = "12:00 21.5\n";
+  files.write("/data/log.txt", 0, std::vector<std::uint8_t>(text.begin(), text.end()));
+  io::Document next = w.doc();
+  next.components[card].memory = files.bytes();
+  w.window.editor().apply("Card", next);
+  w.sim.setProgramText(board, "#include <Preferences.h>\nPreferences p;\nvoid setup() { p.begin(\"app\"); p.putInt(\"n\", -7); p.putString(\"name\", \"lamp\"); }\nvoid loop() { delay(100); }");
+  w.run(0.1);
+  QTest::qWait(300);
+  w.run(0.1);
+  auto *all = w.window.board().findChild<QTreeWidget *>("stored");
+  REQUIRE(all->isVisible());
+  QStringList names;
+  for (QTreeWidgetItemIterator i(all); *i; ++i) names << (*i)->text(0) + '=' + (*i)->text(1);
+  CHECK(names.join(' ').toStdString() == "ESP32 board=4 of 504 places app= n=-7 name=\"lamp\" SD card=43 bytes data/= log.txt=11 bytes");
+  all->setCurrentItem(all->findItems("log.txt", Qt::MatchRecursive | Qt::MatchExactly).at(0));
+  CHECK(w.window.board().findChild<QPlainTextEdit *>("content")->toPlainText().toStdString() == text);
+  w.screenshot("stored-data");
+  for (const auto answer : {QMessageBox::No, QMessageBox::Yes}) {
+    QTimer::singleShot(0, [answer] { qobject_cast<QMessageBox *>(QApplication::activeModalWidget())->button(answer)->click(); });
+    w.window.board().findChild<QPushButton *>("erase")->click();
+    CHECK(w.sim.memory(card).empty() == (answer == QMessageBox::Yes));
+  }
+  CHECK_FALSE(w.sim.memory(board).empty());
 }

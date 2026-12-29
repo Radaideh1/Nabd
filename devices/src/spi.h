@@ -55,4 +55,34 @@ private:
   Nanoseconds due_ = kNever;
 };
 
+// One that understands whole bytes: what it answers to a byte comes with the next one.
+class SpiBytes : public SpiDevice {
+public:
+  using SpiDevice::SpiDevice;
+  std::uint8_t exchange(const World &w, std::uint8_t byte) override {
+    if (bits_ != 0) return SpiDevice::exchange(w, byte);
+    const std::uint8_t answer = answer_;
+    answer_ = take(w, byte);
+    out_ = (answer_ & 0x80) != 0;
+    return answer;
+  }
+
+protected:
+  virtual void begin(const World &) = 0; // it is selected
+  virtual std::uint8_t take(const World &, std::uint8_t byte) = 0;
+
+private:
+  void select(const World &w) override {
+    bits_ = 0, answer_ = 0xFF, out_ = true;
+    begin(w);
+  }
+  void rise(const World &w, bool in) override {
+    byte_ = static_cast<std::uint8_t>(byte_ << 1 | (in ? 1 : 0));
+    if (++bits_ == 8) bits_ = 0, answer_ = take(w, byte_);
+  }
+  void fall(const World &) override { out_ = (answer_ >> (7 - bits_) & 1) != 0; }
+  int bits_ = 0;
+  std::uint8_t byte_ = 0, answer_ = 0xFF;
+};
+
 } // namespace devices

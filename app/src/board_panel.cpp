@@ -2,6 +2,7 @@
 #include "board_panel.h"
 
 #include "io/boards.h"
+#include "stored_data.h"
 #include "symbols.h"
 
 #include <QComboBox>
@@ -122,6 +123,7 @@ BoardPanel::BoardPanel(Editor &editor, Simulation &simulation, ProgramFiles &fil
   for (QLayout *page : std::initializer_list<QLayout *>{serialLayout, wiresLayout}) page->setContentsMargins(4, 4, 4, 4);
   tabs_->addTab(serial, tr("Serial monitor"));
   tabs_->addTab(wires, tr("Messages on the wires"));
+  tabs_->addTab(new StoredData(editor_, simulation_), tr("Stored data"));
   auto *layout = new QVBoxLayout(this);
   layout->setContentsMargins(6, 6, 6, 6);
   layout->addLayout(top);

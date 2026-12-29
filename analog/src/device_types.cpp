@@ -75,6 +75,11 @@ constexpr Parameter kSwitchAddress[] = {{"Address: 0x70 and this number, 0 to 7"
 constexpr Parameter kFineAddress[] = {{"Address: 0x40 and this number, 0 to 15", "", 0, 0, 15, false, kAddressNote}};
 constexpr Parameter kTouchAddress[] = {{"Address: 0x5A and this number, 0 to 3", "", 0, 0, 3, false, kAddressNote}};
 
+constexpr Parameter kPageAddress[] = {{"Address: 0x50 and this number, 0 to 7", "", 7, 0, 7, false, kAddressNote}};
+constexpr const char *kDateNote = "With this date the clock begins after a reset of the simulation. A program can set another one.";
+constexpr Parameter kDate[] = {{"Year", "", 2027, 2000, 2099, false, kDateNote}, {"Month", "", 1, 1, 12, false, kDateNote}, {"Day", "", 1, 1, 31, false, kDateNote}, {"Hour", "", 12, 0, 23, false, kDateNote}, {"Minute", "", 0, 0, 59, false, kDateNote}};
+
+constexpr Measure kClock[] = {{"Supply", 0, 1}, {"SCL", 2, 1}, {"SDA", 3, 1}, {"SQW", 4, 1}, {"Current", 0}};
 constexpr Measure kOnBus[] = {{"Supply", 0, 1}, {"SCL", 2, 1}, {"SDA", 3, 1}, {"Current", 0}};
 constexpr Measure kOnWire[] = {{"Supply", 0, 2}, {"Data", 1, 2}, {"Current", 0}};
 constexpr Measure kSound[] = {{"Supply", 0, 3}, {"Trig", 1, 3}, {"Echo", 2, 3}, {"Current", 0}};
@@ -82,6 +87,8 @@ constexpr Measure kInputs[] = {{"Supply", 0, 1}, {"A0", 4, 1}, {"A1", 5, 1}, {"A
 constexpr Measure kShunt[] = {{"Supply", 0, 1}, {"Bus", 5, 1}, {"Through", 4}};
 
 constexpr Measure kFineShunt[] = {{"Supply", 0, 1}, {"VBUS", 6, 1}, {"Through", 4}};
+constexpr Measure kCard[] = {{"Supply", 0, 1}, {"SCK", 2, 1}, {"MISO", 3, 1}, {"MOSI", 4, 1}, {"CS", 5, 1}, {"Current", 0}};
+constexpr Measure kFlash[] = {{"Supply", 0, 1}, {"CLK", 5, 1}, {"DO", 3, 1}, {"DI", 4, 1}, {"CS", 2, 1}, {"Current", 0}};
 constexpr Measure kOnPort[] = {{"Supply", 0, 1}, {"RX", 2, 1}, {"TX", 3, 1}, {"PWM", 4, 1}, {"Current", 0}};
 constexpr Measure kDustPort[] = {{"Supply", 0, 1}, {"RX", 3, 1}, {"TX", 4, 1}, {"Current", 0}};
 constexpr Measure kChannels[] = {{"VDD", 8, 15}, {"VREF", 9, 15}, {"CH0", 0, 15}, {"CH1", 1, 15}, {"CS", 14, 15}};
@@ -150,6 +157,14 @@ void buildUltrasonic(const Part &p, Builder &b) {
   addDrives(p, b, 3);
 }
 
+// SQW only pulls its wire to LOW. The module of a DS3231 has a resistor for it.
+template <int Microamperes, bool Pulled> void buildClock(const Part &p, Builder &b) {
+  buildModule<Microamperes, true>(p, b);
+  if constexpr (Pulled)
+    if (p.nets[0] != Part::kOpen && p.nets[4] != Part::kOpen) b.resistor(4, 0, kPullOhms);
+  if (p.nets[1] != Part::kOpen) addDrives(p, b, 1);
+}
+
 void buildIna226(const Part &p, Builder &b) {
   buildModule<330, false>(p, b);
   if (p.nets[4] != Part::kOpen && p.nets[5] != Part::kOpen) b.resistor(4, 5, 0.1);
@@ -190,6 +205,15 @@ template <int Milliamperes> void buildSerial(const Part &p, Builder &b) {
   const std::uint32_t high = b.innerNode();
   b.voltage(high, 1, 3.3);
   addDrives(p, b, 1, high);
+}
+// The module holds CS at HIGH, so that the card is not selected by chance.
+void buildCard(const Part &p, Builder &b) {
+  buildSerial<15>(p, b);
+  if (p.nets[0] != Part::kOpen && p.nets[1] != Part::kOpen && p.nets[5] != Part::kOpen) b.resistor(5, 0, kPullOhms);
+}
+void buildFlash(const Part &p, Builder &b) {
+  addSupply(p, b, 1, 4);
+  if (p.nets[0] != Part::kOpen && p.nets[1] != Part::kOpen) addDrives(p, b, 1);
 }
 void buildMcp3008(const Part &p, Builder &b) {
   addSupply(p, b, 15, 0.4, 8);
@@ -252,6 +276,7 @@ double channelLoad(const Part &, const PartResult &r) {
     if (r.voltages[pin] && pin != 8) most = std::max({most, (*r.voltages[pin] - *r.voltages[15]) / (supply + 0.6), (*r.voltages[15] - *r.voltages[pin]) / 0.6});
   return most;
 }
+double flashLoad(const Part &, const PartResult &r) { return r.voltages[0] && r.voltages[1] ? std::abs(*r.voltages[0] - *r.voltages[1]) / 4.6 : 0; }
 double probeLoad(const Part &, const PartResult &r) { return r.voltages[0] && r.voltages[1] ? std::abs(*r.voltages[1] - *r.voltages[0]) / kMostSupply : 0; }
 double shuntLoad(const Part &p, const PartResult &r) { return std::max(voltageLoad<1>(p, r), r.currents.empty() ? 0 : std::abs(r.currents[4]) / 3.2); }
 
@@ -296,6 +321,11 @@ constexpr PartType kTypes[] = {
     {.id = "flowsensor", .pins = 3, .build = buildFlow, .setting = Setting::Slider, .load = flowLoad, .measures = kOnWire, .quantity = kFlow, .needsSupply = true},
     {.id = "anemometer", .pins = 2, .build = buildMovedContact, .setting = Setting::Slider, .quantity = kWind, .needsSupply = true},
     {.id = "raingauge", .pins = 2, .build = buildMovedContact, .setting = Setting::Slider, .quantity = kRainfall, .needsSupply = true},
+    {.id = "ds1307", .pins = 5, .parameters = kDate, .build = buildClock<1500, false>, .load = voltageLoad<1>, .measures = kClock, .needsSupply = true},
+    {.id = "ds3231", .pins = 5, .parameters = kDate, .build = buildClock<200, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kClock, .quantity = kRoom, .needsSupply = true},
+    {.id = "at24c32", .pins = 4, .parameters = kPageAddress, .build = buildModule<400, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
+    {.id = "sdcard", .pins = 6, .build = buildCard, .load = voltageLoad<1>, .measures = kCard, .needsSupply = true},
+    {.id = "w25q80", .pins = 6, .build = buildFlash, .load = flashLoad, .measures = kFlash, .needsSupply = true},
     {.id = "ssd1306", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "lcd1602", .pins = 4, .parameters = kLcdAddress, .build = buildModule<17000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kContrast, .needsSupply = true},
     {.id = "lcd2004", .pins = 4, .parameters = kLcdAddress, .build = buildModule<25000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kContrast, .needsSupply = true},

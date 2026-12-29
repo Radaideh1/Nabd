@@ -126,6 +126,17 @@ constexpr Module kPca9685{"PCA9685", "16 PWM", kLastOutputs, 0, kFirstOutputs, k
 constexpr Module kTca9548a{"TCA9548A", "8 I\u00B2C", kFirstWays, 0, kOtherWays, kSwitch};
 constexpr Module kMpr121{"MPR121", "touch", kBusTells, 0, {}, kTouch};
 
+constexpr const char *kBusWave[] = {"VCC", "GND", "SCL", "SDA", "SQW"};
+constexpr const char *kPages[] = {"0x50", "0x51", "0x52", "0x53", "0x54", "0x55", "0x56", "0x57"};
+constexpr Module kDs1307{"DS1307", "clock", kBusWave, 0};
+constexpr Module kDs3231{"DS3231", "clock", kBusWave, 1};
+constexpr Module kAt24c32{"AT24C32", "4 KB", kBus, 0, {}, kPages};
+
+constexpr const char *kCardPins[] = {"VCC", "GND", "SCK", "MISO", "MOSI", "CS"};
+constexpr const char *kFlashPins[] = {"VCC", "GND", "CS", "DO", "DI", "CLK"};
+constexpr Module kSdCard{"SD card", "SD", kCardPins, 0};
+constexpr Module kW25q80{"W25Q80", "1 MB", kFlashPins, 0};
+
 constexpr double kWide = 4; // half of it
 constexpr int rowY(int row, int rows) { return 2 * row - (rows - 1); }
 
@@ -267,6 +278,15 @@ void addModuleSymbols(std::vector<Symbol> &all) {
       symbol<kFlow>(counts, "flowsensor", QT_TRANSLATE_NOOP("Symbols", "YF-S201 water flow"), "analog iot sensor pulses litre liter pipe pump hall"),
       anemometerSymbol(counts),
       rainGaugeSymbol(counts),
+  });
+
+  static const char *const kept = QT_TRANSLATE_NOOP("Symbols", "Clocks and memory");
+  append({
+      symbol<kDs1307>(kept, "ds1307", QT_TRANSLATE_NOOP("Symbols", "DS1307 clock"), "analog iot module i2c rtc real time date calendar battery"),
+      symbol<kDs3231>(kept, "ds3231", QT_TRANSLATE_NOOP("Symbols", "DS3231 clock with alarms"), "analog iot module i2c rtc real time date calendar battery alarm temperature zs-042"),
+      symbol<kAt24c32>(kept, "at24c32", QT_TRANSLATE_NOOP("Symbols", "AT24C32 memory"), "analog iot chip i2c eeprom storage 24c32"),
+      symbol<kSdCard>(kept, "sdcard", QT_TRANSLATE_NOOP("Symbols", "SD card"), "analog iot module spi microsd storage files data logger log"),
+      symbol<kW25q80>(kept, "w25q80", QT_TRANSLATE_NOOP("Symbols", "W25Q80 flash memory"), "analog iot chip spi storage winbond w25q"),
   });
 
   static const char *const more = QT_TRANSLATE_NOOP("Symbols", "Converters, meters, more pins");

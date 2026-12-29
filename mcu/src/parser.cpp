@@ -1625,6 +1625,15 @@ private:
         i += 2;
         continue;
       }
+      // The names of FS.h.
+      if (t.isName("using") && at(i + 1).isName("namespace") && at(i + 2).isName("fs")) {
+        i += 2;
+        continue;
+      }
+      if (t.isName("fs") && at(i + 1).is("::")) {
+        ++i;
+        continue;
+      }
       if (t.isName("std") && at(i + 1).is("::") && at(i + 2).kind == TKind::Name) {
         const std::string name = at(i + 2).text;
         i += 2;

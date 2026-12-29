@@ -26,7 +26,7 @@ enum class Lib : std::uint16_t {
   Length, CharacterAt, Part, IndexOf, IndexOfCharacter, LastIndexOf, LastIndexOfCharacter, ToInt, ToFloat, Equals, EqualsIgnoreCase, StartsWith, EndsWith, ToCharArray,
   SetCharacter, MakeUpper, MakeLower, Trim, Replace, Remove, Reserve,
   WireBegin, WireExchange, // what Wire.h is made of
-  SpiBegin, SpiEnd, SpiExchange, // SPI.h
+  SpiBegin, SpiEnd, SpiExchange, SpiRepeat, // SPI.h
   UartBegin, UartEnd, UartWrite, UartCount, UartRead, UartWait, UartFlush, UartSize, // HardwareSerial.h
   FlashOpen, FlashPut, FlashGet, FlashType, FlashRemove, FlashFree, // Preferences.h and EEPROM.h
   Remark,

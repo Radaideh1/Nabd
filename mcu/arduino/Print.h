@@ -5,7 +5,7 @@
 class Print {
 public:
   virtual size_t write(uint8_t value) { return 0; }
-  size_t write(const uint8_t *values, size_t count) {
+  virtual size_t write(const uint8_t *values, size_t count) {
     size_t done = 0;
     while (done < count && write(values[done])) done++;
     return done;
@@ -13,14 +13,10 @@ public:
   size_t write(const char *text) { return write((const uint8_t *)text, strlen(text)); }
 
   size_t print(const String &text) {
-    unsigned int count = text.length();
-    for (unsigned int i = 0; i < count; i++) write((uint8_t)text.charAt(i));
-    return count;
+    return write((const uint8_t *)text.c_str(), text.length());
   }
   size_t print(const char *text) {
-    size_t count = strlen(text);
-    for (size_t i = 0; i < count; i++) write((uint8_t)text[i]);
-    return count;
+    return write((const uint8_t *)text, strlen(text));
   }
   size_t print(int value, int base = 10) { return __based(String(value, base)); } // also for bool and uint8_t
   size_t print(char letter) { return write((uint8_t)letter); }

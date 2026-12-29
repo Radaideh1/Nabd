@@ -68,17 +68,25 @@ public:
   }
   void transfer(uint8_t *data, uint32_t count) { transferBytes(data, data, count); }
   void transferBytes(const uint8_t *out, uint8_t *in, uint32_t count) {
-    for (uint32_t i = 0; i < count; i += 64) {
-      uint8_t taken[64], given[64];
-      int part = min(count - i, 64);
-      for (int k = 0; k < part; k++) given[k] = out ? out[i + k] : 0xFF;
-      __spiExchange(bus_, clock_, mode_, order_, given, taken, part);
-      if (in) memcpy(in + i, taken, part);
-    }
+    for (uint32_t i = 0; i < count; i += 32768) __spiExchange(bus_, clock_, mode_, order_, out ? out + i : nullptr, in ? in + i : nullptr, min(count - i, 32768));
   }
   void write(uint8_t value) { transfer(value); }
   void write16(uint16_t value) { transfer16(value); }
   void write32(uint32_t value) { transfer32(value); }
+  // The same bytes again and again, as for an area of one colour.
+  void writePattern(const uint8_t *data, uint8_t size, uint32_t repeat) { __spiRepeat(bus_, clock_, mode_, order_, data, size, repeat); }
+  void writePixels(const void *data, uint32_t size) { // numbers of 16 bits, the high byte first
+    const uint8_t *from = (const uint8_t *)data;
+    uint8_t turned[256];
+    for (uint32_t i = 0; i < size; i += 256) {
+      int part = min(size - i, 256);
+      for (int k = 0; k + 1 < part; k += 2) {
+        turned[k] = from[i + k + 1];
+        turned[k + 1] = from[i + k];
+      }
+      writeBytes(turned, part);
+    }
+  }
   void writeBytes(const uint8_t *data, uint32_t count) { transferBytes(data, nullptr, count); }
 
 private:

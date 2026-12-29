@@ -386,10 +386,11 @@ mcu::Reply Boards::exchangeSpi(const One &one, const mcu::Transfer &transfer, do
   for (Gadget *g : meant) {
     const devices::DeviceType::Spi &pins = g->type->spi;
     const devices::World world = g->world(now);
-    const bool hears = pins.in != devices::DeviceType::kNone, isHeard = in != Circuit::kOpen && g->nets[pins.out] == in, toIt = !hears || (out != Circuit::kOpen && g->nets[pins.in] == out);
+    const bool hears = pins.in != devices::DeviceType::kNone, answers = pins.out != devices::DeviceType::kNone; // a display only listens
+    const bool isHeard = answers && in != Circuit::kOpen && g->nets[pins.out] == in, toIt = !hears || (out != Circuit::kOpen && g->nets[pins.in] == out);
     if (reply.note.empty()) {
-      if (hears && in != Circuit::kOpen && out != Circuit::kOpen && g->nets[pins.in] == in && g->nets[pins.out] == out) reply.note = "MISO and MOSI are swapped: the output of the chip belongs to " + miso + ", and its input to " + mosi + ".";
-      else if (!isHeard) reply.note = "The output of the chip is not connected to " + miso + ".";
+      if (hears && answers && in != Circuit::kOpen && out != Circuit::kOpen && g->nets[pins.in] == in && g->nets[pins.out] == out) reply.note = "MISO and MOSI are swapped: the output of the chip belongs to " + miso + ", and its input to " + mosi + ".";
+      else if (!isHeard && answers) reply.note = "The output of the chip is not connected to " + miso + ".";
       else if (!toIt) reply.note = "The input of the chip is not connected to " + mosi + ".";
       else if ((pins.modes >> transfer.mode & 1) == 0) reply.note = "This chip does not understand SPI_MODE" + std::to_string(transfer.mode) + ", so the bits are in the wrong places. Use SPI_MODE0.";
       else if (transfer.hertz > g->device->fastest(world) * 1.001) {
@@ -413,7 +414,7 @@ mcu::Reply Boards::exchangeSpi(const One &one, const mcu::Transfer &transfer, do
       sent = sent << 8 | turned(transfer.out[i]);
       got = got << 8 | g->device->exchange(world, static_cast<std::uint8_t>(toIt ? sent >> (late ? 1 : 0) & 0xFF : 0));
       if (isHeard) reply.in[i] = static_cast<std::uint8_t>(reply.in[i] & turned(static_cast<std::uint8_t>(got >> (late ? 1 : 0) & 0xFF)));
-      else reply.in[i] = 0;
+      else if (answers) reply.in[i] = 0;
     }
   }
   return reply;

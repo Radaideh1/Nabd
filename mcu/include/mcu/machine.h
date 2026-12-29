@@ -40,7 +40,7 @@ struct Transfer {
   int sda = -1, scl = -1; // numbers of its pins
   int address = 0;        // 7 bits
   std::vector<std::uint8_t> out = {};
-  std::size_t in = 0; // bytes that it asks for. Never both, but with SPI always both.
+  std::size_t in = 0; // bytes that it asks for. Never both, but with SPI both; 0 if the program does not want them.
   bool stop = true;   // else the next one belongs to it
 
   // With SPI there is no address: the chip whose select pin is LOW is meant.

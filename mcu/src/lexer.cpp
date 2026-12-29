@@ -228,6 +228,10 @@ public:
     for (const std::string_view name : board.macros) macros_[std::string(name)].body = {one};
     one.whole = 10819;
     macros_["ARDUINO"].body = {one};
+    // Always the same moment, at which also the clocks begin.
+    one.kind = Kind::Text;
+    one.text = "Jan  1 2027", macros_["__DATE__"].body = {one};
+    one.text = "12:00:00", macros_["__TIME__"].body = {one};
   }
 
   std::vector<Token> run() {

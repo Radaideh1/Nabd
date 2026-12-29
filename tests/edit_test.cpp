@@ -35,7 +35,7 @@ void branch(Document &doc, ItemId wireId, Point at, WireEnd to) {
 TEST_CASE("every component of the engine has a matching symbol", "[edit]") {
   core::Registry registry;
   core::registerComponents(registry);
-  CHECK(symbols().size() == 360);
+  CHECK(symbols().size() == 365);
   for (const Symbol &s : symbols()) {
     CAPTURE(s.type);
     for (std::uint32_t inputs = 2; inputs <= (s.variableInputs ? 8u : 2u); ++inputs) {

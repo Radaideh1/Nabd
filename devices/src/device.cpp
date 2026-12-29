@@ -15,6 +15,10 @@ constexpr std::uint32_t kNone = DeviceType::kNone;
 constexpr DeviceType onBus(std::string_view id, std::unique_ptr<Device> (*make)(std::uint64_t), std::uint32_t listens = 0, double lowest = 3.0) {
   return {.id = id, .lowest = lowest, .highest = 5.5, .supply = 0, .ground = 1, .sda = 3, .scl = 2, .listens = listens, .make = make};
 }
+constexpr DeviceType withMemory(DeviceType type, DeviceType::Keeps keeps) {
+  type.keeps = keeps;
+  return type;
+}
 constexpr DeviceType withWays(DeviceType type, std::uint32_t first, std::uint32_t count) {
   type.ways = first, type.wayCount = count;
   return type;
@@ -58,6 +62,11 @@ constexpr DeviceType kTypes[] = {
     onBus("mcp23017", makeMcp23017, 0xFFFF << 7 | 1 << 4, 1.8),
     onBus("pca9685", makePca9685, 1 << 4, 2.3),
     withWays(onBus("tca9548a", makeTca9548a, 1 << 4, 1.65), 5, 8),
+    withMemory(onBus("ds1307", makeDs1307, 0, 4.5), DeviceType::Keeps::UntilReset),
+    withMemory(onBus("ds3231", makeDs3231, 0, 2.3), DeviceType::Keeps::UntilReset),
+    withMemory(onBus("at24c32", makeAt24c32, 0, 1.8), DeviceType::Keeps::Always),
+    {.id = "sdcard", .lowest = 3.0, .highest = 5.5, .supply = 0, .ground = 1, .listens = 0b110100, .make = makeSdCard, .keeps = DeviceType::Keeps::Always, .spi = {2, 4, 3, 5}},
+    {.id = "w25q80", .lowest = 2.7, .highest = 3.6, .supply = 0, .ground = 1, .listens = 0b110100, .make = makeW25q80, .keeps = DeviceType::Keeps::Always, .spi = {5, 4, 3, 2}},
     {.id = "hx711", .lowest = 2.6, .highest = 5.5, .supply = 0, .ground = 1, .listens = 1 << 3, .make = makeHx711},
     {.id = "flowsensor", .lowest = 4.5, .highest = 18, .supply = 0, .ground = 2, .make = makeFlow},
     contacts("encoder", 4, makeEncoder, true),

@@ -15,6 +15,7 @@ constexpr LibraryFunction kFunctions[] = {
     {"__spiBegin", Lib::SpiBegin, 'b', "iiii", 10'000},
     {"__spiEnd", Lib::SpiEnd, 'v', "i", 1000},
     {"__spiExchange", Lib::SpiExchange, 'v', "iiiippi"},
+    {"__spiRepeat", Lib::SpiRepeat, 'v', "iiiipiu"},
     {"__flashOpen", Lib::FlashOpen, 'b', "sb", 100'000},
     {"__flashPut", Lib::FlashPut, 'b', "ssipu", 300'000},
     {"__flashGet", Lib::FlashGet, 'i', "ssipu", 20'000},

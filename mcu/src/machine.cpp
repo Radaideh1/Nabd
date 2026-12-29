@@ -396,6 +396,13 @@ struct Machine::State {
     if (number >= texts.size() || offset > texts[number].size()) badAddress(a);
     return std::string_view(texts[number]).substr(offset);
   }
+  // To read only, also from a String.
+  const std::uint8_t *bytesAt(std::uint32_t a, std::size_t bytes) const {
+    if (!isText(a)) return at(a, bytes);
+    const std::string_view text = content(a);
+    if (bytes > text.size() + 1) badAddress(a);
+    return reinterpret_cast<const std::uint8_t *>(text.data());
+  }
   Cell load(std::uint32_t a, Form form) const {
     if (!isText(a)) return read(at(a, sizeOf(form)), form);
     const std::string_view text = content(a);
@@ -1816,28 +1823,40 @@ void Machine::State::library(const Instruction &i) {
       all = {};
     }
     break;
-  case Lib::SpiExchange: { // bus, clock, mode, order, out, in, count
+  case Lib::SpiRepeat: // bus, clock, mode, order, pattern, its size, how often
+  case Lib::SpiExchange: { // bus, clock, mode, order, out, in, count; without out it sends 0xFF
     const std::int64_t bus = whole(0);
-    const auto count = static_cast<std::size_t>(std::clamp<std::int64_t>(whole(6), 0, 4096));
+    const bool repeats = id == Lib::SpiRepeat;
+    const auto size = static_cast<std::size_t>(repeats ? std::clamp<std::int64_t>(whole(5), 0, 64) : 1);
+    const auto count = size * static_cast<std::size_t>(std::clamp<std::int64_t>(whole(6), 0, 65536 * 4));
+    const std::uint32_t to = repeats ? 0 : address(5);
     if (count == 0) break;
     if (bus < 0 || bus > 1 || spis[static_cast<std::size_t>(bus)].sck < 0) {
       note("SPI.begin() is missing before this.");
-      std::memset(toWrite(address(5), count), 0, count);
+      if (to != 0) std::memset(toWrite(to, count), 0, count);
       break;
     }
     const SpiPins &all = spis[static_cast<std::size_t>(bus)];
-    const std::uint8_t *from = at(address(4), count);
     Transfer next;
-    next.out.assign(from, from + count);
-    next.in = count;
+    if (address(4) == 0) {
+      next.out.assign(count, 0xFF);
+    } else if (repeats) {
+      const std::uint8_t *from = bytesAt(address(4), size);
+      next.out.reserve(count);
+      while (next.out.size() < count) next.out.insert(next.out.end(), from, from + size);
+    } else {
+      const std::uint8_t *from = bytesAt(address(4), count);
+      next.out.assign(from, from + count);
+    }
+    next.in = to != 0 ? count : 0;
     next.isSpi = true;
     next.sck = all.sck, next.miso = all.miso, next.mosi = all.mosi;
     transferClock = std::clamp<std::int64_t>(whole(1), 1000, 80'000'000);
     next.hertz = static_cast<double>(transferClock);
     next.mode = static_cast<int>(whole(2) & 3);
     next.lowFirst = whole(3) == 0;
-    transferTo = address(5);
-    toWrite(transferTo, count);
+    transferTo = to;
+    if (to != 0) toWrite(to, count);
     transferPort = static_cast<int>(bus);
     transfer = std::move(next);
     return;
@@ -2248,7 +2267,7 @@ void Machine::answer(const Reply &reply) {
   if (!reply.note.empty()) s.note(reply.note);
   using Kind = Reply::Kind;
   Talk talk{done.isSpi ? Talk::Bus::Spi : Talk::Bus::I2c, s.transferPort, s.time, s.time, done.isSpi ? -1 : done.address, done.out, {}, reply.kind == Kind::Done};
-  if (reply.kind == Kind::Done) talk.in = reply.in;
+  if (reply.kind == Kind::Done && (!done.isSpi || done.in > 0)) talk.in = reply.in;
   const auto finish = [&](Nanoseconds duration) {
     talk.end = s.time + duration;
     s.add(std::move(talk));
