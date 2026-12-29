@@ -46,8 +46,16 @@ struct Scope : Window {
       if (c.label == label) return id;
     throw std::runtime_error("no " + label);
   }
-  void run(double seconds) { // on the wall
-    for (int frames = static_cast<int>(std::lround(seconds * 50)); frames > 0; --frames) sim.advance(0.02);
+  void frames(double seconds) { // on the wall, as the window does it: a busy computer gets less far
+    for (int left = static_cast<int>(std::lround(seconds * 50)); left > 0; --left) sim.advance(0.02);
+  }
+  void run(double seconds) { // the same, and then what is missing
+    const double end = sim.analogTime() + seconds * sim.analogSpeed();
+    frames(seconds);
+    for (double before = -1; sim.analogTime() > before && end - sim.analogTime() > 1e-9 * end;) {
+      before = sim.analogTime();
+      sim.advance(std::min(0.02, (end - before) / sim.analogSpeed()));
+    }
   }
   QStringList names() {
     QStringList list;
@@ -291,7 +299,7 @@ TEST_CASE("the analog speed can be chosen", "[curves]") {
   choose(1);
   QElapsedTimer clock;
   clock.start();
-  w.run(1);
+  w.frames(1);
   CHECK(clock.elapsed() < 5000);
   CHECK(w.sim.analogTime() > 0.05);
   w.screenshot("curves_dense");

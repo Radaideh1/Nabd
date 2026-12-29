@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <limits>
 #include <map>
+#include <utility>
 
 namespace app::edit {
 namespace {
@@ -62,25 +63,6 @@ Path withEnds(Path path, Point front, Point back) {
   path = withFront(std::move(path), back);
   std::reverse(path.begin(), path.end());
   return path;
-}
-
-// Restores the wires after `change` has moved some of their ends.
-template <typename Change> void keepingWires(Document &doc, Change change) {
-  std::map<ItemId, Path> oldPaths;
-  for (const auto &[id, wire] : doc.wires) oldPaths.emplace(id, wirePath(doc, wire));
-  change();
-  for (auto &[id, wire] : doc.wires) {
-    const Point a = endPosition(doc, wire.a), b = endPosition(doc, wire.b);
-    const Path &old = oldPaths.at(id);
-    if (old.front() == a && old.back() == b) continue;
-    setPath(wire, withEnds(old, a, b));
-    // Keep the shape unless it now seems connected to something else.
-    if (a - old.front() == b - old.back()) continue;
-    if (const int before = clashes(doc, wirePath(doc, wire), id)) {
-      const Path other = route(doc, routeEnd(doc, wire.a), routeEnd(doc, wire.b), {}, id);
-      if (clashes(doc, other, id) < before) setPath(wire, other);
-    }
-  }
 }
 
 // Removes wires that lead nowhere and junctions that join less than three.
@@ -176,6 +158,10 @@ namespace {
 struct Box {
   int left, top, right, bottom;
 
+  Box(Point a, Point b) : left(a.x), top(a.y), right(b.x), bottom(b.y) {
+    if (left > right) std::swap(left, right);
+    if (top > bottom) std::swap(top, bottom);
+  }
   explicit Box(const Path &path) : left(path[0].x), top(path[0].y), right(left), bottom(top) {
     for (const Point p : path) {
       left = std::min(left, p.x), right = std::max(right, p.x);
@@ -187,49 +173,78 @@ struct Box {
 };
 
 struct WireLine {
+  ItemId id;
   Path path;
   Box box;
 };
 
-// Everything a path should keep away from.
+// Everything a path should keep away from. An edit that gives many wires new
+// paths makes this once, and tells it each path that changes.
 struct Surroundings {
-  std::vector<WireLine> wires;
+  std::vector<WireLine> wires; // in the order of their ids
   std::vector<Point> pins;
+  std::vector<QRectF> bodies;
 
-  Surroundings(const Document &doc, ItemId exceptWire) {
-    for (const auto &[id, wire] : doc.wires)
-      if (id != exceptWire) {
-        Path path = wirePath(doc, wire);
-        const Box box(path);
-        wires.push_back({std::move(path), box});
-      }
-    for (const auto &[id, c] : doc.components)
-      for (const PinShape &pin : findSymbol(c.type)->pins(c.params))
-        pins.push_back(c.position + rotated(pin.position, c.rotation));
+  explicit Surroundings(const Document &doc) {
+    std::map<ItemId, std::vector<Point>> pinsOf;
+    for (const auto &[id, c] : doc.components) {
+      const Symbol *symbol = findSymbol(c.type);
+      std::vector<Point> &own = pinsOf[id];
+      for (const PinShape &pin : symbol->pins(c.params)) own.push_back(c.position + rotated(pin.position, c.rotation));
+      pins.insert(pins.end(), own.begin(), own.end());
+      const QRectF body = QTransform().rotate(90 * c.rotation).mapRect(symbol->body(c.params));
+      bodies.push_back(body.translated(c.position.x, c.position.y).adjusted(-0.3, -0.3, 0.3, 0.3));
+    }
+    const auto place = [&](const WireEnd &end) {
+      return end.kind == Kind::Junction ? doc.junctions.at(end.item).position : pinsOf.at(end.item).at(end.pin);
+    };
+    for (const auto &[id, wire] : doc.wires) {
+      Path path{place(wire.a)};
+      path.insert(path.end(), wire.bends.begin(), wire.bends.end());
+      path.push_back(place(wire.b));
+      const Box box(path);
+      wires.push_back({id, std::move(path), box});
+    }
+  }
+  const Path &path(ItemId wire) { return find(wire).path; }
+  void change(ItemId wire, Path path) {
+    WireLine &line = find(wire);
+    line.box = Box(path);
+    line.path = std::move(path);
+  }
+
+private:
+  WireLine &find(ItemId wire) {
+    return *std::lower_bound(wires.begin(), wires.end(), wire, [](const WireLine &line, ItemId id) { return line.id < id; });
   }
 };
 
 struct Clash {
   int own = 0;     // with wires that meet the path at one of its ends
   int foreign = 0; // with everything else
+  int cost() const { return 50 * foreign + 2 * own; }
 };
 
-Clash findClashes(const Surroundings &around, const Path &path) {
+// It stops when the cost reaches `enough`, because then nobody wants the path.
+Clash findClashes(const Surroundings &around, const Path &path, ItemId exceptWire, int enough = std::numeric_limits<int>::max()) {
   const auto shared = [](int a1, int a2, int b1, int b2) {
     return std::max(0, std::min(std::max(a1, a2), std::max(b1, b2)) - std::max(std::min(a1, a2), std::min(b1, b2)));
   };
   const auto isEnd = [&path](Point p) { return p == path.front() || p == path.back(); };
   Clash result;
   const Box box(path);
-  for (const auto &[other, otherBox] : around.wires) {
-    if (!box.meets(otherBox)) continue;
+  for (const auto &[id, other, otherBox] : around.wires) {
+    if (id == exceptWire || !box.meets(otherBox)) continue;
     int count = 0;
     bool own = false;
     for (std::size_t k = 0; k + 1 < other.size(); ++k) {
       const Point c = other[k], d = other[k + 1];
+      const Box part(c, d);
+      if (!box.meets(part)) continue;
       own = own || onSegment(c, d, path.front()) || onSegment(c, d, path.back());
       for (std::size_t i = 0; i + 1 < path.size(); ++i) {
         const Point a = path[i], b = path[i + 1];
+        if (!part.meets(Box(a, b))) continue;
         if (a.y == b.y && c.y == d.y && a.y == c.y) count += shared(a.x, b.x, c.x, d.x);
         if (a.x == b.x && c.x == d.x && a.x == c.x) count += shared(a.y, b.y, c.y, d.y);
         if (i > 0 && onSegment(c, d, a)) ++count; // a corner of the path
@@ -238,6 +253,7 @@ Clash findClashes(const Surroundings &around, const Path &path) {
       }
     }
     (own ? result.own : result.foreign) += count;
+    if (result.cost() >= enough) return result;
   }
   for (const Point pin : around.pins)
     if (box.contains(pin) && !isEnd(pin))
@@ -245,24 +261,10 @@ Clash findClashes(const Surroundings &around, const Path &path) {
   return result;
 }
 
-} // namespace
-
-int clashes(const Document &doc, const Path &path, ItemId exceptWire) {
-  return findClashes(Surroundings(doc, exceptWire), path).foreign;
-}
-
-RouteEnd routeEnd(const Document &doc, const WireEnd &end) { return {endPosition(doc, end), endDirection(doc, end)}; }
-
-Path route(const Document &doc, RouteEnd from, RouteEnd to, Point heading, ItemId exceptWire) {
-  const Surroundings around(doc, exceptWire);
-  std::vector<QRectF> bodies;
-  for (const auto &[id, c] : doc.components) {
-    const QRectF body = QTransform().rotate(90 * c.rotation).mapRect(findSymbol(c.type)->body(c.params));
-    bodies.push_back(body.translated(c.position.x, c.position.y).adjusted(-0.3, -0.3, 0.3, 0.3));
-  }
-
+Path findRoute(const Surroundings &around, RouteEnd from, RouteEnd to, Point heading, ItemId exceptWire) {
   Path best;
   int bestCost = std::numeric_limits<int>::max();
+  std::map<Path, int> seen; // what each path cost before its clashes were counted
   const auto consider = [&](const Path &path, int cost) {
     Point last = heading;
     for (std::size_t i = 0; i + 1 < path.size(); ++i) {
@@ -279,15 +281,20 @@ Path route(const Document &doc, RouteEnd from, RouteEnd to, Point heading, ItemI
     for (std::size_t i = 0; i + 1 < path.size(); ++i) {
       const Point a = path[i], b = path[i + 1];
       if (a == b) continue;
-      for (const QRectF &body : bodies)
+      for (const QRectF &body : around.bodies)
         if (std::max(a.x, b.x) > body.left() && std::min(a.x, b.x) < body.right() &&
             std::max(a.y, b.y) > body.top() && std::min(a.y, b.y) < body.bottom())
           cost += 100;
     }
     if (cost >= bestCost) return;
     Path tidy = simplified(path);
-    const Clash clash = findClashes(around, tidy);
-    cost += 50 * clash.foreign + 2 * clash.own;
+    // Many shapes are the same path in the end, and it can only win if it is cheaper now.
+    const auto [before, isNew] = seen.emplace(tidy, cost);
+    if (!isNew) {
+      if (cost >= before->second) return;
+      before->second = cost;
+    }
+    cost += findClashes(around, tidy, exceptWire, bestCost - cost).cost();
     if (cost >= bestCost) return;
     bestCost = cost;
     best = std::move(tidy);
@@ -321,6 +328,40 @@ Path route(const Document &doc, RouteEnd from, RouteEnd to, Point heading, ItemI
       }
     }
   return best;
+}
+
+// Restores the wires after `change` has moved some of their ends.
+template <typename Change> void keepingWires(Document &doc, Change change) {
+  std::map<ItemId, Path> oldPaths;
+  for (const auto &[id, wire] : doc.wires) oldPaths.emplace(id, wirePath(doc, wire));
+  change();
+  Surroundings around(doc);
+  for (auto &[id, wire] : doc.wires) {
+    const Point a = around.path(id).front(), b = around.path(id).back();
+    const Path &old = oldPaths.at(id);
+    if (old.front() == a && old.back() == b) continue;
+    Path path = simplified(withEnds(old, a, b));
+    // Keep the shape unless it now seems connected to something else.
+    if (a - old.front() != b - old.back())
+      if (const int before = findClashes(around, path, id).foreign) {
+        Path other = findRoute(around, routeEnd(doc, wire.a), routeEnd(doc, wire.b), {}, id);
+        if (findClashes(around, other, id).foreign < before) path = std::move(other);
+      }
+    setPath(wire, path);
+    around.change(id, std::move(path));
+  }
+}
+
+} // namespace
+
+int clashes(const Document &doc, const Path &path, ItemId exceptWire) {
+  return findClashes(Surroundings(doc), path, exceptWire).foreign;
+}
+
+RouteEnd routeEnd(const Document &doc, const WireEnd &end) { return {endPosition(doc, end), endDirection(doc, end)}; }
+
+Path route(const Document &doc, RouteEnd from, RouteEnd to, Point heading, ItemId exceptWire) {
+  return findRoute(Surroundings(doc), from, to, heading, exceptWire);
 }
 
 std::vector<Point> branchPoints(const std::vector<Path> &paths) {
@@ -445,12 +486,15 @@ void rotateItems(Document &doc, const Ids &items, int quarterTurns) {
     }
   for (auto &[id, j] : doc.junctions)
     if (contains(items, id)) j.position = turn(j.position);
+  Surroundings around(doc);
   for (auto &[id, wire] : doc.wires) {
     const bool a = contains(items, wire.a.item), b = contains(items, wire.b.item);
+    if (!a && !b) continue;
     if (a && b)
       for (Point &p : wire.bends) p = turn(p);
-    else if (a || b)
-      setPath(wire, route(doc, routeEnd(doc, wire.a), routeEnd(doc, wire.b), {}, id));
+    else
+      setPath(wire, findRoute(around, routeEnd(doc, wire.a), routeEnd(doc, wire.b), {}, id));
+    around.change(id, wirePath(doc, wire));
   }
 }
 
@@ -514,12 +558,14 @@ void connectTouchingPins(Document &doc, const Ids &components) {
 }
 
 void repair(Document &doc) {
+  Surroundings around(doc);
   for (auto &[id, wire] : doc.wires) {
-    const Path path = wirePath(doc, wire);
+    const Path path = around.path(id);
     bool straight = true;
     for (std::size_t i = 0; i + 1 < path.size(); ++i)
       straight = straight && (path[i].x == path[i + 1].x || path[i].y == path[i + 1].y);
-    setPath(wire, straight ? path : route(doc, routeEnd(doc, wire.a), routeEnd(doc, wire.b), {}, id));
+    setPath(wire, straight ? path : findRoute(around, routeEnd(doc, wire.a), routeEnd(doc, wire.b), {}, id));
+    around.change(id, wirePath(doc, wire));
   }
   tidy(doc);
 }
