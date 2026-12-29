@@ -376,6 +376,7 @@ private:
     const bool privateAtFirst = isPrivate;
     std::vector<Function> functions;
     std::size_t given = 0; // so many of them come from the other class, and can be replaced
+    std::vector<std::string> inside; // structs inside of this one
     const auto take = [&](Function f, bool isStatic) {
       const auto end = functions.begin() + static_cast<std::ptrdiff_t>(given);
       const auto old = std::find_if(functions.begin(), end, [&f](const Function &o) {
@@ -404,10 +405,21 @@ private:
       }
       for (const char *word : {"friend", "template", "typedef", "using", "union", "class"})
         if (now().isName(word)) fail(now().line, std::string(word) + " inside of a class is not supported in the simulator yet.");
-      if (now().isName("struct") && now(2).is("{")) fail(now().line, "A struct inside of another one is not supported in the simulator yet. Put it before.");
+      if (now().isName("struct") && now(1).kind == TKind::Name && now(2).is("{")) { // its full name is Owner::Name
+        const std::string inner = now(1).text, full = s.name + "::" + inner;
+        const auto hidden = types_.contains(inner) && !aliases_.contains(inner);
+        structure(full);
+        if (hidden) fail(now().line, "The name " + inner + " is used twice for a type. Choose another one for the struct inside of " + s.name + ".");
+        types_.insert(inner);
+        TypeName type;
+        type.name = full;
+        aliases_[inner] = type;
+        inside.push_back(inner);
+        continue;
+      }
       skipIgnored();
       if (now().is("~")) fail(now().line, kNoDestructor);
-      if (now().isName(s.name) && now(1).is("(")) {
+      if (now().isName(s.name.substr(s.name.rfind(':') + 1)) && now(1).is("(")) {
         const int at = now().line;
         ++at_;
         s.hasConstructor = true;
@@ -442,6 +454,8 @@ private:
     }
     if (t_[begin - 1].line == 0 && (s.name == "Print" || s.name == "Adafruit_GFX"))
       bases_[s.name].assign(t_.begin() + static_cast<std::ptrdiff_t>(begin), t_.begin() + static_cast<std::ptrdiff_t>(at_ - 1));
+    if (t_[begin - 1].line == 0) // of a library: outside, only the full name counts
+      for (const std::string &name : inside) types_.erase(name), aliases_.erase(name);
     TypeName type;
     type.name = s.name;
     add(Tree::Item::Kind::Structure, tree_.structures.size());

@@ -4,6 +4,7 @@
 #include "code.h"
 #include "format.h"
 #include "library.h"
+#include "uart.h"
 
 #include <algorithm>
 #include <array>
@@ -30,6 +31,7 @@ constexpr std::size_t kSerialBuffer = 128, kSerialInput = 4096;
 constexpr std::size_t kTextMemory = 200 * 1024;
 constexpr int kAdcBits = 12;
 constexpr double kLedcClock = 80e6;
+constexpr std::size_t kTalks = 1000; // that nobody asked for yet
 
 struct Fault {
   std::string text;
@@ -85,9 +87,9 @@ struct Machine::State {
 
   // What the program waits for.
   struct Wait {
-    enum class Kind : std::uint8_t { None, Time, Pulse, ReadString, ReadUntil, ReadWhole, ReadReal } kind = Kind::None;
+    enum class Kind : std::uint8_t { None, Time, Pulse, Port, ReadString, ReadUntil, ReadWhole, ReadReal } kind = Kind::None;
     Nanoseconds until = 0;
-    int pin = 0, phase = 0; // of a pulse: before it, until it starts, until it ends
+    int pin = 0, phase = 0; // the number of a port, or of a pulse: before it, until it starts, until it ends
     bool level = false;
     Nanoseconds start = 0;
     char end = 0;
@@ -149,7 +151,23 @@ struct Machine::State {
   std::array<std::pair<int, int>, 2> buses; // SDA and SCL, or -1 before Wire.begin()
   std::optional<Transfer> transfer;
   std::uint32_t transferTo = 0; // where its answer goes
+  int transferPort = 0;
   std::int64_t transferClock = 0;
+  std::vector<Talk> talks; // of these and of the ports
+
+  // Serial1, Serial2 and those of SoftwareSerial. Number 0 is Serial itself, which
+  // goes over the USB.
+  struct Port {
+    Uart uart;
+    int rx = -1, tx = -1;
+  };
+  std::array<Port, 7> ports;
+  Nanoseconds portNext = kNever; // the first moment at which one of them does something
+  unsigned opened = 0;
+  struct SpiPins {
+    int sck = -1, miso = -1, mosi = -1;
+  };
+  std::array<SpiPins, 2> spis;
 
   bool serialOn = false;
   double byteTime = 0;
@@ -183,6 +201,9 @@ struct Machine::State {
     asking = -1;
     buses.fill({-1, -1});
     transfer.reset();
+    for (Port &p : ports) p = {};
+    portNext = kNever;
+    spis = {};
     serialOn = false, serialFree = time, serialTimeout = kSecond;
     randomState = 1;
     pinsOff();
@@ -430,6 +451,11 @@ struct Machine::State {
     Pin *p = isOutput ? findOutput(number) : find(number);
     if (!p) return;
     endPulses(*p);
+    for (int i = 1; i < static_cast<int>(ports.size()); ++i)
+      if (Port &port = ports[static_cast<std::size_t>(i)]; port.uart.isOpen() && (number == port.rx || number == port.tx)) {
+        note("pinMode(" + std::to_string(number) + ") takes this pin away from " + portName(i) + ". Leave it out: begin() sets both pins.");
+        (number == port.rx ? port.rx : port.tx) = -1;
+      }
     if (isOutput) return drive(*p, p->latch);
     PinState state{PinState::Mode::Input};
     if (mode == 5 || mode == 9) {
@@ -450,7 +476,7 @@ struct Machine::State {
     Pin *p = findOutput(number);
     if (!p) return;
     p->latch = high;
-    if (p->isPulsed) note(name(number) + " is used by analogWrite(), ledc or tone(). Call pinMode(" + std::to_string(number) + ", OUTPUT) before digitalWrite().");
+    if (p->isPulsed) note(name(number) + " is used by " + (std::any_of(ports.begin(), ports.end(), [&](const Port &port) { return port.tx == number; }) ? "a serial port" : "analogWrite(), ledc or tone()") + ". Call pinMode(" + std::to_string(number) + ", OUTPUT) before digitalWrite().");
     else if (p->state.mode != PinState::Mode::Output) note("pinMode(" + std::to_string(number) + ", OUTPUT) is missing, so digitalWrite() does nothing at this pin.");
     else drive(*p, high);
   }
@@ -564,6 +590,77 @@ struct Machine::State {
     return true;
   }
 
+  // --- The other serial ports ---
+
+  static std::string portName(int i) { return i < 3 ? "Serial" + std::to_string(i) : "SoftwareSerial"; }
+  Port *findPort(std::int64_t number) { return number > 0 && number < static_cast<std::int64_t>(ports.size()) && ports[static_cast<std::size_t>(number)].uart.isOpen() ? &ports[static_cast<std::size_t>(number)] : nullptr; }
+  std::string &inputOf(std::int64_t number) { return number == 0 ? input : ports[static_cast<std::size_t>(std::clamp<std::int64_t>(number, 1, static_cast<std::int64_t>(ports.size()) - 1))].uart.input; }
+
+  bool openPort(std::int64_t number, std::int64_t baud, std::int64_t form, std::int64_t rx, std::int64_t tx) {
+    const int i = static_cast<int>(number);
+    if (number < 1 || number >= static_cast<std::int64_t>(ports.size())) return note("There are no more serial ports."), false;
+    if (number < 3 && number >= board.ports) return note("This board has no " + portName(i) + ". Use Serial1 with any two pins."), false;
+    if (baud <= 0) return note(portName(i) + ".begin() needs a speed, for example 9600."), false;
+    if (number < 3 && rx < 0) rx = board.constant(number == 1 ? "RX1" : "RX2");
+    if (number < 3 && tx < 0) tx = board.constant(number == 1 ? "TX1" : "TX2");
+    Pin *const in = rx >= 0 ? find(rx) : nullptr, *const out = tx >= 0 ? findOutput(tx) : nullptr;
+    if ((rx >= 0 && !in) || (tx >= 0 && !out)) return false;
+    if (in && in == out) return note(portName(i) + " needs two different pins for RX and TX."), false;
+    Port &port = ports[static_cast<std::size_t>(i)];
+    closePort(port);
+    if (in) endPulses(*in), change(*in, {in->gpio->pulls ? PinState::Mode::PullUp : PinState::Mode::Input});
+    if (out) endPulses(*out), out->isPulsed = true, drive(*out, true);
+    port.rx = static_cast<int>(rx), port.tx = static_cast<int>(tx);
+    port.uart.open(static_cast<double>(baud), static_cast<std::uint32_t>(form), !in || in->level);
+    ++opened;
+    return true;
+  }
+  void closePort(Port &port) {
+    if (!port.uart.isOpen()) return;
+    const std::size_t size = port.uart.most;
+    for (const int number : {port.rx, port.tx})
+      if (Pin *p = number >= 0 ? find(number) : nullptr) endPulses(*p), change(*p, {});
+    port = {};
+    port.uart.most = size;
+    findPortNext();
+  }
+  void findPortNext() {
+    portNext = kNever;
+    for (const Port &port : ports) portNext = std::min(portNext, port.uart.next());
+  }
+  // Does what one of them has to do now.
+  void proceedPorts() {
+    for (std::size_t i = 1; i < ports.size(); ++i) {
+      Port &port = ports[i];
+      if (port.uart.next() > time) continue;
+      port.uart.proceed();
+      if (port.tx >= 0) drive(pins[static_cast<std::size_t>(port.tx)], port.uart.high());
+      tellPort(static_cast<int>(i));
+    }
+    findPortNext();
+  }
+  // Tells what happened at a port.
+  void tellPort(int i) {
+    Uart &uart = ports[static_cast<std::size_t>(i)].uart;
+    using Event = Uart::Event::Kind;
+    for (const Uart::Event &e : std::exchange(uart.events, {})) {
+      if (e.kind != Event::Short) {
+        Talk talk{Talk::Bus::Uart, i, e.start, e.end};
+        (e.kind == Event::Sends ? talk.out : talk.in).push_back(e.byte);
+        talk.good = e.kind == Event::Sends || e.kind == Event::Got;
+        add(std::move(talk));
+      }
+      if (e.kind == Event::GotWrong || e.kind == Event::Short) note(portName(i) + " receives something that does not fit " + std::to_string(std::llround(uart.baud())) + " baud. Both sides need the same speed.");
+      if (e.kind == Event::Lost) note(portName(i) + " has room for " + std::to_string(uart.most) + " bytes that the program did not read yet. More came, and they are lost. Read them more often.");
+    }
+  }
+  void add(Talk talk) {
+    for (std::size_t i = talks.size(), last = i > 4 ? i - 4 : 0; i-- > last;) // both directions can go on at once
+      if (join(talks[i], talk)) return;
+    if (talks.size() >= kTalks) talks.erase(talks.begin(), talks.begin() + kTalks / 4);
+    talks.push_back(std::move(talk));
+  }
+
   // --- Time ---
 
   void sleep(Nanoseconds duration) {
@@ -616,6 +713,10 @@ struct Machine::State {
             else endPulses(p), drive(p, false);
           continue;
         }
+        if (time >= portNext) {
+          proceedPorts();
+          continue;
+        }
         if (interruptWaits() && (wait.kind != Wait::Kind::None || mayInterrupt(program->code[ip].op))) {
           const std::uint32_t handler = pending.front();
           pending.erase(pending.begin());
@@ -624,14 +725,21 @@ struct Machine::State {
           enter(handler, true);
           continue;
         }
+        if (wait.kind == Wait::Kind::Port && !inputOf(wait.pin).empty()) {
+          wait = {};
+          push(1);
+          continue;
+        }
+        const Nanoseconds edge = std::min(toneEnds, portNext);
         if (wait.kind != Wait::Kind::None) {
           if (time >= wait.until) {
             if (wait.kind == Wait::Kind::Time) wait = {};
             else if (wait.kind == Wait::Kind::Pulse) endPulse(0);
+            else if (wait.kind == Wait::Kind::Port) wait = {}, push(0);
             else finishRead(true);
             continue;
           }
-          const Nanoseconds next = std::min(wait.until, toneEnds);
+          const Nanoseconds next = std::min(wait.until, edge);
           if (next >= until) return time = std::max(time, until), Stop::Time;
           time = next;
           continue;
@@ -643,7 +751,7 @@ struct Machine::State {
           execute(kNever, one);
           --budget;
         } else {
-          execute(std::min(until, toneEnds), budget);
+          execute(std::min(until, edge), budget);
         }
       }
     } catch (const Fault &fault) {
@@ -782,7 +890,14 @@ void Machine::State::execute(Nanoseconds until, std::uint64_t &budget) {
         s = cells.data() + top, at_ = ip, now = time;
         break;
       }
-      case Op::Repeat: now += kLoop; break;
+      case Op::Repeat:
+        if (now + kLoop < until) {
+          now += kLoop;
+          break;
+        }
+        save(); // something happens during this time
+        sleep(kLoop);
+        return;
       }
     }
   } catch (const Fault &) {
@@ -797,12 +912,15 @@ void Machine::State::library(const Instruction &i) {
   const auto id = static_cast<Lib>(i.value);
   const int given = static_cast<int>(i.form);
   const Nanoseconds cost = timeOf(id);
-  if (cost < kMicrosecond) time += cost;
+  // A short one goes on at once, but not past the next change of a pin.
+  const bool isShort = cost < kMicrosecond && time + cost < std::min(toneEnds, portNext);
+  if (isShort) time += cost;
   top -= i.count;
   Cell *a = cells.data() + top;
   const auto whole = [&a](int n) { return a[n].whole; };
   const auto real = [&a](int n) { return a[n].real; };
   const auto character = [&a](int n) { return static_cast<int>(a[n].whole); };
+  const auto address = [&a](int n) { return static_cast<std::uint32_t>(a[n].whole); };
 
   switch (id) {
   case Lib::PinMode: pinMode(whole(0), whole(1)); break;
@@ -1091,6 +1209,97 @@ void Machine::State::library(const Instruction &i) {
     push(1);
     break;
   }
+  case Lib::SpiBegin: {
+    const std::int64_t bus = whole(0);
+    if (bus < 0 || bus > 1) {
+      note("This board has no such bus for SPI.");
+      push(0);
+      break;
+    }
+    const std::int64_t sck = whole(1) >= 0 ? whole(1) : board.constant("SCK"), miso = whole(2) >= 0 ? whole(2) : board.constant("MISO"), mosi = whole(3) >= 0 ? whole(3) : board.constant("MOSI");
+    Pin *const clock = findOutput(sck), *const in = find(miso), *const out = findOutput(mosi);
+    if (!clock || !in || !out || clock == in || clock == out || in == out) {
+      if (clock && in && out) note("SPI needs three different pins for SCK, MISO and MOSI.");
+      push(0);
+      break;
+    }
+    spis[static_cast<std::size_t>(bus)] = {static_cast<int>(sck), static_cast<int>(miso), static_cast<int>(mosi)};
+    for (Pin *p : {clock, out}) endPulses(*p), drive(*p, false);
+    endPulses(*in), change(*in, {PinState::Mode::Input});
+    push(1);
+    break;
+  }
+  case Lib::SpiEnd:
+    if (whole(0) >= 0 && whole(0) <= 1) {
+      SpiPins &all = spis[static_cast<std::size_t>(whole(0))];
+      for (const int number : {all.sck, all.miso, all.mosi})
+        if (Pin *p = number >= 0 ? find(number) : nullptr) change(*p, {});
+      all = {};
+    }
+    break;
+  case Lib::SpiExchange: { // bus, clock, mode, order, out, in, count
+    const std::int64_t bus = whole(0);
+    const auto count = static_cast<std::size_t>(std::clamp<std::int64_t>(whole(6), 0, 4096));
+    if (count == 0) break;
+    if (bus < 0 || bus > 1 || spis[static_cast<std::size_t>(bus)].sck < 0) {
+      note("SPI.begin() is missing before this.");
+      std::memset(toWrite(address(5), count), 0, count);
+      break;
+    }
+    const SpiPins &all = spis[static_cast<std::size_t>(bus)];
+    const std::uint8_t *from = at(address(4), count);
+    Transfer next;
+    next.out.assign(from, from + count);
+    next.in = count;
+    next.isSpi = true;
+    next.sck = all.sck, next.miso = all.miso, next.mosi = all.mosi;
+    transferClock = std::clamp<std::int64_t>(whole(1), 1000, 80'000'000);
+    next.hertz = static_cast<double>(transferClock);
+    next.mode = static_cast<int>(whole(2) & 3);
+    next.lowFirst = whole(3) == 0;
+    transferTo = address(5);
+    toWrite(transferTo, count);
+    transferPort = static_cast<int>(bus);
+    transfer = std::move(next);
+    return;
+  }
+
+  case Lib::UartBegin: push(openPort(whole(0), whole(1), whole(2), whole(3), whole(4))); break;
+  case Lib::UartEnd:
+    if (Port *port = findPort(whole(0))) closePort(*port);
+    break;
+  case Lib::UartWrite:
+    if (whole(0) == 0) return send(std::string(1, static_cast<char>(whole(1))));
+    if (Port *port = findPort(whole(0))) {
+      port->uart.send(static_cast<std::uint8_t>(whole(1) & 0xFF), time);
+      if (port->tx >= 0) drive(pins[static_cast<std::size_t>(port->tx)], port->uart.high());
+      tellPort(static_cast<int>(whole(0)));
+      findPortNext();
+      if (port->uart.isFull()) return sleep(std::max<Nanoseconds>(port->uart.roomAt() - time, 0));
+    } else {
+      note(portName(static_cast<int>(whole(0))) + ".begin(9600) is missing in setup(), so nothing is sent.");
+    }
+    break;
+  case Lib::UartCount: push(static_cast<std::int64_t>(whole(0) == 0 && !serialOn ? 0 : inputOf(whole(0)).size())); break;
+  case Lib::UartRead: {
+    std::string &from = inputOf(whole(0));
+    push(from.empty() ? -1 : static_cast<std::int64_t>(static_cast<std::uint8_t>(from[0])));
+    if (!from.empty() && whole(1) == 0) from.erase(0, 1);
+    break;
+  }
+  case Lib::UartWait:
+    if (inputOf(whole(0)).empty()) wait = {Kind::Port, time + whole(1) * kMillisecond, static_cast<int>(whole(0))};
+    else push(1);
+    return;
+  case Lib::UartFlush: {
+    const Port *port = findPort(whole(0));
+    if (const Nanoseconds end = whole(0) == 0 ? serialFree : port ? port->uart.emptyAt() : 0; end > time) return sleep(end - time);
+    break;
+  }
+  case Lib::UartSize:
+    if (whole(0) > 0 && whole(0) < static_cast<std::int64_t>(ports.size())) ports[static_cast<std::size_t>(whole(0))].uart.most = static_cast<std::size_t>(std::clamp<std::int64_t>(whole(1), 1, 65536));
+    break;
+
   case Lib::WireExchange: {
     const std::int64_t bus = whole(0);
     if (bus < 0 || bus > 1 || buses[static_cast<std::size_t>(bus)].first < 0) {
@@ -1107,6 +1316,7 @@ void Machine::State::library(const Instruction &i) {
     transferTo = static_cast<std::uint32_t>(whole(5));
     if (next.in > 0) toWrite(transferTo, next.in);
     transferClock = std::clamp<std::int64_t>(whole(1), 1000, 1'000'000);
+    transferPort = static_cast<int>(bus);
     transfer = std::move(next);
     return;
   }
@@ -1116,7 +1326,7 @@ void Machine::State::library(const Instruction &i) {
   case Lib::FreeHeap: push(static_cast<std::int64_t>(280'000 - std::min<std::size_t>(textBytes, kTextMemory))); break;
   default: textFunction(id, a, given);
   }
-  if (cost >= kMicrosecond && wait.kind == Kind::None) sleep(cost);
+  if (!isShort && wait.kind == Kind::None) sleep(cost);
 }
 
 void Machine::State::textFunction(Lib id, Cell *a, int given) {
@@ -1285,7 +1495,7 @@ Nanoseconds Machine::sleepsUntil() const {
   const State &s = *state_;
   if (s.error) return kNever;
   if (s.wait.kind == State::Wait::Kind::None || s.interruptWaits() || s.asking >= 0 || s.transfer) return s.time;
-  return std::max(s.time, std::min(s.wait.until, s.toneEnds));
+  return std::max(s.time, std::min({s.wait.until, s.toneEnds, s.portNext}));
 }
 
 const Board &Machine::board() const { return state_->board; }
@@ -1296,12 +1506,18 @@ const PinState &Machine::pin(int number) const {
 
 Machine::Color Machine::color() const { return state_->color; }
 
-void Machine::setLevel(int number, bool high) {
+void Machine::setLevel(int number, bool high, std::optional<Nanoseconds> since) {
   State &s = *state_;
   if (number < 0 || static_cast<std::size_t>(number) >= s.pins.size()) return;
   State::Pin &p = s.pins[static_cast<std::size_t>(number)];
   if (p.level == high || s.error) return;
   p.level = high;
+  for (std::size_t i = 1; i < s.ports.size(); ++i)
+    if (State::Port &port = s.ports[i]; port.uart.isOpen() && port.rx == number) {
+      port.uart.wire(high, std::min(since.value_or(s.time), s.time));
+      s.tellPort(static_cast<int>(i));
+      s.findPortNext();
+    }
   if (p.handler != 0 && (p.edge & (high ? 1 : 2)) != 0 && std::find(s.pending.begin(), s.pending.end(), p.handler) == s.pending.end()) s.pending.push_back(p.handler);
   if (s.wait.kind == State::Wait::Kind::Pulse && s.wait.pin == number) s.pulseChanged(high);
   else if (s.inInterrupt && s.interrupted.kind == State::Wait::Kind::Pulse && s.interrupted.pin == number) {
@@ -1337,6 +1553,18 @@ void Machine::answer(const Reply &reply) {
   s.transfer.reset();
   if (!reply.note.empty()) s.note(reply.note);
   using Kind = Reply::Kind;
+  Talk talk{done.isSpi ? Talk::Bus::Spi : Talk::Bus::I2c, s.transferPort, s.time, s.time, done.isSpi ? -1 : done.address, done.out, {}, reply.kind == Kind::Done};
+  if (reply.kind == Kind::Done) talk.in = reply.in;
+  const auto finish = [&](Nanoseconds duration) {
+    talk.end = s.time + duration;
+    if (done.isSpi || !done.out.empty() || done.in > 0) s.add(std::move(talk)); // else it only looks who is there
+    s.sleep(duration);
+  };
+  if (done.isSpi) {
+    const std::size_t count = std::min(done.in, reply.in.size());
+    if (count > 0) std::memcpy(s.toWrite(s.transferTo, count), reply.in.data(), count);
+    return finish(8 * static_cast<std::int64_t>(done.out.size()) * kSecond / s.transferClock + kMicrosecond);
+  }
   std::int64_t bits = 11; // start, address and stop
   if (reply.kind == Kind::Done) {
     const std::size_t count = std::min(done.in, reply.in.size());
@@ -1347,7 +1575,7 @@ void Machine::answer(const Reply &reply) {
     s.push(reply.kind == Kind::NoAnswer ? -2 : reply.kind == Kind::Refused ? -3 : -5);
     if (reply.kind == Kind::Refused) bits += 9 * static_cast<std::int64_t>(reply.taken + 1);
   }
-  s.sleep(reply.kind == Kind::Stuck ? 50 * kMillisecond : bits * kSecond / s.transferClock);
+  finish(reply.kind == Kind::Stuck ? 50 * kMillisecond : bits * kSecond / s.transferClock);
 }
 
 std::string Machine::takeOutput() { return std::exchange(state_->output, {}); }
@@ -1357,8 +1585,18 @@ void Machine::receive(const std::string &text) {
   s.input += text;
   if (s.input.size() > kSerialInput) s.input.resize(kSerialInput);
   using Kind = State::Wait::Kind;
-  if (s.wait.kind != Kind::None && s.wait.kind != Kind::Time && s.wait.kind != Kind::Pulse) s.wait.until = s.time + s.serialTimeout, s.finishRead(false);
+  if (s.wait.kind != Kind::None && s.wait.kind != Kind::Time && s.wait.kind != Kind::Pulse && s.wait.kind != Kind::Port) s.wait.until = s.time + s.serialTimeout, s.finishRead(false);
 }
+
+std::vector<Machine::Port> Machine::ports() const {
+  std::vector<Port> open;
+  for (std::size_t i = 1; i < state_->ports.size(); ++i)
+    if (const State::Port &p = state_->ports[i]; p.uart.isOpen()) open.push_back({static_cast<int>(i), p.rx, p.tx, p.uart.baud()});
+  return open;
+}
+unsigned Machine::opened() const { return state_->opened; }
+std::vector<Talk> Machine::takeTalks() { return std::exchange(state_->talks, {}); }
+void Machine::remark(std::string text) { state_->note(std::move(text)); }
 
 const std::optional<Message> &Machine::error() const { return state_->error; }
 const std::vector<Message> &Machine::notes() const { return state_->notes; }

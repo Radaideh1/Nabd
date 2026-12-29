@@ -24,9 +24,10 @@ constexpr Constant kEsp32Constants[] = {
     {"LED_BUILTIN", 2}, {"BUILTIN_LED", 2}, {"TX", 1}, {"RX", 3}, {"SDA", 21}, {"SCL", 22}, {"SS", 5}, {"MOSI", 23}, {"MISO", 19}, {"SCK", 18},
     {"A0", 36}, {"A3", 39}, {"A4", 32}, {"A5", 33}, {"A6", 34}, {"A7", 35}, {"A10", 4}, {"A11", 0}, {"A12", 2}, {"A13", 15},
     {"A14", 13}, {"A15", 12}, {"A16", 14}, {"A17", 27}, {"A18", 25}, {"A19", 26}, {"DAC1", 25}, {"DAC2", 26},
+    {"RX1", 26}, {"TX1", 27}, {"RX2", 4}, {"TX2", 25},
 };
 constexpr std::string_view kEsp32Macros[] = {"ESP32", "ARDUINO_ARCH_ESP32", "ARDUINO_ESP32_DEV", "CONFIG_IDF_TARGET_ESP32"};
-constexpr Board kEsp32{.name = "ESP32", .volts = 3.3, .pins = kEsp32Pins, .constants = kEsp32Constants, .macros = kEsp32Macros, .flash = {6, 11}, .channels = 16, .buses = 2};
+constexpr Board kEsp32{.name = "ESP32", .volts = 3.3, .pins = kEsp32Pins, .constants = kEsp32Constants, .macros = kEsp32Macros, .flash = {6, 11}, .channels = 16, .buses = 2, .ports = 3};
 
 // --- The newer ones, where neighbours are alike ---
 
@@ -52,29 +53,29 @@ constexpr int kS3Light = 49 + 48, kS2Light = 47 + 18, kC3Light = 22 + 8, kC6Ligh
 
 constexpr Constant kS3Constants[] = {
     {"LED_BUILTIN", kS3Light}, {"BUILTIN_LED", kS3Light}, {"RGB_BUILTIN", kS3Light}, {"RGB_BRIGHTNESS", 64}, {"PIN_RGB_LED", 48},
-    {"TX", 43}, {"RX", 44}, {"SDA", 8}, {"SCL", 9}, {"SS", 10}, {"MOSI", 11}, {"MISO", 13}, {"SCK", 12},
+    {"TX", 43}, {"RX", 44}, {"RX1", 15}, {"TX1", 16}, {"RX2", 19}, {"TX2", 20}, {"SDA", 8}, {"SCL", 9}, {"SS", 10}, {"MOSI", 11}, {"MISO", 13}, {"SCK", 12},
     {"A0", 1}, {"A1", 2}, {"A2", 3}, {"A3", 4}, {"A4", 5}, {"A5", 6}, {"A6", 7}, {"A7", 8}, {"A8", 9}, {"A9", 10},
     {"A10", 11}, {"A11", 12}, {"A12", 13}, {"A13", 14}, {"A14", 15}, {"A15", 16}, {"A16", 17}, {"A17", 18}, {"A18", 19}, {"A19", 20},
 };
 constexpr Constant kS2Constants[] = {
     {"LED_BUILTIN", kS2Light}, {"BUILTIN_LED", kS2Light}, {"RGB_BUILTIN", kS2Light}, {"RGB_BRIGHTNESS", 64}, {"PIN_RGB_LED", 18},
-    {"TX", 43}, {"RX", 44}, {"SDA", 8}, {"SCL", 9}, {"SS", 34}, {"MOSI", 35}, {"MISO", 37}, {"SCK", 36},
+    {"TX", 43}, {"RX", 44}, {"RX1", 4}, {"TX1", 5}, {"SDA", 8}, {"SCL", 9}, {"SS", 34}, {"MOSI", 35}, {"MISO", 37}, {"SCK", 36},
     {"A0", 1}, {"A1", 2}, {"A2", 3}, {"A3", 4}, {"A4", 5}, {"A5", 6}, {"A6", 7}, {"A7", 8}, {"A8", 9}, {"A9", 10},
     {"A10", 11}, {"A11", 12}, {"A12", 13}, {"A13", 14}, {"A14", 15}, {"A15", 16}, {"A16", 17}, {"A17", 18}, {"A18", 19}, {"A19", 20},
     {"DAC1", 17}, {"DAC2", 18},
 };
 constexpr Constant kC3Constants[] = {
     {"LED_BUILTIN", kC3Light}, {"BUILTIN_LED", kC3Light}, {"RGB_BUILTIN", kC3Light}, {"RGB_BRIGHTNESS", 64}, {"PIN_RGB_LED", 8},
-    {"TX", 21}, {"RX", 20}, {"SDA", 8}, {"SCL", 9}, {"SS", 7}, {"MOSI", 6}, {"MISO", 5}, {"SCK", 4},
+    {"TX", 21}, {"RX", 20}, {"RX1", 18}, {"TX1", 19}, {"SDA", 8}, {"SCL", 9}, {"SS", 7}, {"MOSI", 6}, {"MISO", 5}, {"SCK", 4},
     {"A0", 0}, {"A1", 1}, {"A2", 2}, {"A3", 3}, {"A4", 4}, {"A5", 5},
 };
 constexpr Constant kMiniConstants[] = {
-    {"LED_BUILTIN", 8}, {"BUILTIN_LED", 8}, {"TX", 21}, {"RX", 20}, {"SDA", 8}, {"SCL", 9}, {"SS", 7}, {"MOSI", 6}, {"MISO", 5}, {"SCK", 4},
+    {"LED_BUILTIN", 8}, {"BUILTIN_LED", 8}, {"TX", 21}, {"RX", 20}, {"RX1", 18}, {"TX1", 19}, {"SDA", 8}, {"SCL", 9}, {"SS", 7}, {"MOSI", 6}, {"MISO", 5}, {"SCK", 4},
     {"A0", 0}, {"A1", 1}, {"A2", 2}, {"A3", 3}, {"A4", 4}, {"A5", 5},
 };
 constexpr Constant kC6Constants[] = {
     {"LED_BUILTIN", kC6Light}, {"BUILTIN_LED", kC6Light}, {"RGB_BUILTIN", kC6Light}, {"RGB_BRIGHTNESS", 64}, {"PIN_RGB_LED", 8},
-    {"TX", 16}, {"RX", 17}, {"SDA", 23}, {"SCL", 22}, {"SS", 18}, {"MOSI", 19}, {"MISO", 20}, {"SCK", 21},
+    {"TX", 16}, {"RX", 17}, {"RX1", 4}, {"TX1", 5}, {"SDA", 23}, {"SCL", 22}, {"SS", 18}, {"MOSI", 19}, {"MISO", 20}, {"SCK", 21},
     {"A0", 0}, {"A1", 1}, {"A2", 2}, {"A3", 3}, {"A4", 4}, {"A5", 5}, {"A6", 6},
 };
 
@@ -84,7 +85,7 @@ constexpr std::string_view kC3Macros[] = {"ESP32", "ARDUINO_ARCH_ESP32", "ARDUIN
 constexpr std::string_view kMiniMacros[] = {"ESP32", "ARDUINO_ARCH_ESP32", "ARDUINO_MAKERGO_C3_SUPERMINI", "CONFIG_IDF_TARGET_ESP32C3"};
 constexpr std::string_view kC6Macros[] = {"ESP32", "ARDUINO_ARCH_ESP32", "ARDUINO_ESP32C6_DEV", "CONFIG_IDF_TARGET_ESP32C6"};
 
-constexpr Board kS3{.name = "ESP32-S3", .volts = 3.3, .pins = kS3Pins, .constants = kS3Constants, .macros = kS3Macros, .flash = {26, 32}, .channels = 8, .colorPin = 48, .colorNumber = kS3Light, .buses = 2};
+constexpr Board kS3{.name = "ESP32-S3", .volts = 3.3, .pins = kS3Pins, .constants = kS3Constants, .macros = kS3Macros, .flash = {26, 32}, .channels = 8, .colorPin = 48, .colorNumber = kS3Light, .buses = 2, .ports = 3};
 constexpr Board kS2{.name = "ESP32-S2", .volts = 3.3, .pins = kS2Pins, .constants = kS2Constants, .macros = kS2Macros, .flash = {27, 32}, .channels = 8, .colorPin = 18, .colorNumber = kS2Light, .buses = 2};
 constexpr Board kC3{.name = "ESP32-C3", .volts = 3.3, .pins = kC3Pins, .constants = kC3Constants, .macros = kC3Macros, .flash = {11, 17}, .channels = 6, .colorPin = 8, .colorNumber = kC3Light};
 constexpr Board kC3Mini{.name = "ESP32-C3", .volts = 3.3, .pins = kC3Pins, .constants = kMiniConstants, .macros = kMiniMacros, .flash = {11, 17}, .channels = 6};

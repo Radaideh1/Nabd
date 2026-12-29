@@ -2,6 +2,7 @@
 #pragma once
 
 #include "mcu/program.h"
+#include "mcu/talk.h"
 
 #include <cstdint>
 #include <limits>
@@ -33,13 +34,20 @@ struct PinState {
   bool operator==(const PinState &) const = default;
 };
 
-// What a program sends to another chip over I2C, and wants back from it.
+// What a program sends to another chip over I2C or SPI, and wants back from it.
 struct Transfer {
   int sda = -1, scl = -1; // numbers of its pins
   int address = 0;        // 7 bits
   std::vector<std::uint8_t> out;
-  std::size_t in = 0; // bytes that it asks for. Never both.
+  std::size_t in = 0; // bytes that it asks for. Never both, but with SPI always both.
   bool stop = true;   // else the next one belongs to it
+
+  // With SPI there is no address: the chip whose select pin is LOW is meant.
+  bool isSpi = false;
+  int sck = -1, miso = -1, mosi = -1;
+  double hertz = 0;
+  int mode = 0;
+  bool lowFirst = false; // the lowest bit of each byte
 };
 struct Reply {
   enum class Kind : std::uint8_t {
@@ -84,7 +92,8 @@ public:
     std::uint8_t red = 0, green = 0, blue = 0;
   };
   Color color() const; // of the LED at board().colorPin
-  void setLevel(int number, bool high);  // as the circuit has it now
+  // As the circuit has it now, or since this moment, if the program is ahead already.
+  void setLevel(int number, bool high, std::optional<Nanoseconds> since = {});
   // Nothing outside decides the level. The pin keeps the last one, unless it has a
   // resistor inside.
   void setFloating(int number, bool floating);
@@ -96,6 +105,18 @@ public:
   std::string takeOutput();             // sent with Serial since the last call
   void receive(const std::string &text); // for Serial.read()
 
+  // The serial ports that the program uses, except for that of the USB.
+  struct Port {
+    int number;
+    int rx, tx; // its pins
+    double baud;
+  };
+  std::vector<Port> ports() const;
+  unsigned opened() const; // how often it opened one of them
+  // What went over I2C, SPI and these ports since the last call, up to a limit.
+  std::vector<Talk> takeTalks();
+
+  void remark(std::string text); // one more of notes(), from outside
   const std::optional<Message> &error() const;
   // Mistakes that do not stop the program, such as a pin that cannot be an output.
   const std::vector<Message> &notes() const;

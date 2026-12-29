@@ -372,8 +372,9 @@ private:
 
   [[noreturn]] void unknown(const std::string &name, int line) const {
     if (const std::string_view header = headerOf(name); !header.empty()) fail(line, name + " needs its library. Write at the top: #include <" + std::string(header) + ">");
-    for (const char *later : {"WiFi", "WiFiClient", "WebServer", "SPI", "Serial1", "Serial2", "EEPROM", "Preferences", "HTTPClient", "PubSubClient", "touchRead", "hallRead", "xTaskCreate", "malloc", "free", "shiftOut", "shiftIn", "esp_deep_sleep_start"})
+    for (const char *later : {"WiFi", "WiFiClient", "WebServer", "EEPROM", "Preferences", "HTTPClient", "PubSubClient", "touchRead", "hallRead", "xTaskCreate", "malloc", "free", "esp_deep_sleep_start"})
       if (name == later) fail(line, name + " is not available in the simulator yet.");
+    if (name == "Serial2") fail(line, "The " + std::string(board_.name) + " has no Serial2. Use Serial1 with any two pins: Serial1.begin(9600, SERIAL_8N1, rx, tx);");
     std::string best;
     std::size_t least = name.size() < 4 ? 1 : 2;
     const auto compare = [&](std::string_view other) {
@@ -908,7 +909,7 @@ private:
   Value unary(const Expression &e) {
     const Expression &part = *e.parts[0];
     if (e.text == "&") {
-      const Value v = expression(part);
+      const Value v = isSerial(part) ? serialObject() : expression(part);
       if (v.type->kind == Type::Kind::Array) return pushAddress(v, e.line), stacked(pointerTo(v.type->of));
       pushAddress(v, e.line);
       return stacked(pointerTo(v.type));
@@ -1236,6 +1237,14 @@ private:
     return {f.result, Value::Where::Local, at};
   }
 
+  // Serial has functions of its own. Where a program hands it on, for example to a
+  // function with a Stream &, an object of HardwareSerial.h stands for it.
+  bool isSerial(const Expression &e) const { return e.kind == EKind::Name && e.text == "Serial" && !find("Serial") && find("__serial0"); }
+  Value serialObject() const {
+    const Symbol &s = *find("__serial0");
+    return {s.type, Value::Where::Static, s.address};
+  }
+
   void argument(const Signature &f, std::size_t i, const Expression &given, const std::string &name) {
     const Variable &parameter = f.head->parameters[i];
     const Type *type = f.types[i];
@@ -1245,7 +1254,7 @@ private:
       if (const Type *t = value(given); t != type) fail(given.line, name + "() needs " + shown(type) + ", but this is " + shown(t) + ".");
       return;
     }
-    const Value v = expression(given);
+    const Value v = type->isRecord() && isSerial(given) ? serialObject() : expression(given);
     if (v.where != Value::Where::Stack && v.where != Value::Where::Letter && v.type == type) {
       if (v.isConst && !parameter.type.isConst) fail(given.line, name + "() would change this, but it is const.");
       return pushAddress(v, given.line);
@@ -1363,6 +1372,7 @@ private:
       switch (kinds[i]) {
       case 'i': valueAs(a, whole(), what.c_str()); break;
       case 'u': valueAs(a, simple(Form::U32), what.c_str()); break;
+      case 'b': valueAs(a, simple(Form::Bool), what.c_str()); break;
       case 'l': valueAs(a, simple(Form::I64), what.c_str()); break;
       case 'd': valueAs(a, simple(Form::F64), what.c_str()); break;
       case 'c': valueAs(a, simple(Form::Char), what.c_str()); break;
@@ -1382,7 +1392,7 @@ private:
         pushWhole(f0->number);
         break;
       }
-      default: break;
+      default: fail(a.line, what + " cannot be used like this."); // a letter that is missing here would leave its value out
       }
     }
     if (more) {

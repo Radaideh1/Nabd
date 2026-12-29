@@ -37,6 +37,7 @@ struct Board {
   // number that stands for it in digitalWrite() and rgbLedWrite().
   int colorPin = -1, colorNumber = -1;
   int buses = 1; // for I2C
+  int ports = 2; // for serial data, with the one of the USB
 
   std::int64_t constant(std::string_view name) const; // -1 if there is none
 

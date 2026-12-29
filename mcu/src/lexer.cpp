@@ -27,7 +27,7 @@ bool isWord(char c) { return isLetter(c) || isDigit(c); }
 constexpr std::string_view kSigns[] = {"<<=", ">>=", "...", "::", "->", "++", "--", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "##",
                                        "+", "-", "*", "/", "%", "=", "<", ">", "!", "~", "&", "|", "^", "?", ":", ";", ",", ".", "(", ")", "[", "]", "{", "}", "#"};
 
-constexpr std::string_view kHeaders[] = {"Arduino.h", "math.h", "cmath", "stdio.h", "cstdio", "stdlib.h", "cstdlib", "string.h", "cstring", "stdint.h", "cstdint", "stdbool.h", "limits.h", "climits", "WString.h", "HardwareSerial.h"};
+constexpr std::string_view kHeaders[] = {"Arduino.h", "math.h", "cmath", "stdio.h", "cstdio", "stdlib.h", "cstdlib", "string.h", "cstring", "stdint.h", "cstdint", "stdbool.h", "limits.h", "climits", "WString.h"};
 
 struct Macro {
   bool isFunction = false;
@@ -224,6 +224,11 @@ public:
   }
 
   std::vector<Token> run() {
+    // What a program can use without naming a library.
+    constexpr std::pair<std::string_view, std::string_view> kWithout[] = {
+        {"Serial1", "HardwareSerial.h"}, {"Serial2", "HardwareSerial.h"}, {"HardwareSerial", "HardwareSerial.h"}, {"Stream", "HardwareSerial.h"}, {"shiftOut", "__shift.h"}, {"shiftIn", "__shift.h"}};
+    for (const auto &[word, header] : kWithout)
+      if (mentions(word)) library(header);
     Lexer lexer(source_);
     read(lexer, false);
     Token end;
@@ -233,6 +238,27 @@ public:
   }
 
 private:
+  // Whether the program has this word, also if only in a comment. Not if it makes one of its own with this name.
+  bool mentions(std::string_view word) const {
+    bool found = false;
+    for (std::size_t at = source_.find(word); at != std::string_view::npos; at = source_.find(word, at + word.size())) {
+      const std::size_t end = at + word.size();
+      if ((at > 0 && isWord(source_[at - 1])) || (end < source_.size() && isWord(source_[end]))) continue;
+      for (const std::string_view before : {"class ", "struct ", "void ", "byte ", "uint8_t "})
+        if (source_.substr(0, at).ends_with(before)) return false;
+      found = true;
+    }
+    return found;
+  }
+  bool library(std::string_view name) {
+    const std::optional<std::string_view> source = arduinoSource(name);
+    if (!source) return false;
+    if (!included_.insert(std::string(name)).second) return true;
+    Lexer lexer(*source);
+    read(lexer, true);
+    return true;
+  }
+
   // The program, or one of our own libraries. Their lines have the number 0, so
   // that a message names the line of the program that led there.
   void read(Lexer &lexer, bool isLibrary) {
@@ -299,11 +325,7 @@ private:
     if (line.size() >= 3 && line[2].kind == Kind::Text) name = line[2].text;
     else
       for (std::size_t i = 3; i < line.size() && !line[i].is(">"); ++i) name += line[i].text;
-    if (const std::optional<std::string_view> source = arduinoSource(name)) {
-      if (!included_.insert(name).second) return;
-      Lexer lexer(*source);
-      return read(lexer, true);
-    }
+    if (library(name)) return;
     if (std::find(std::begin(kHeaders), std::end(kHeaders), name) != std::end(kHeaders)) return;
     if (line.size() >= 3 && line[2].kind == Kind::Text && name.ends_with(".h") && !name.starts_with("Adafruit")) fail(line[0].line, "The file " + name + " is not available in the simulator. A program must be in one file.");
     if (name == "Servo.h") fail(line[0].line, "Servo.h does not work with an ESP32. Write #include <ESP32Servo.h>, the rest stays the same.");
