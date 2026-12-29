@@ -30,22 +30,49 @@ The numbers at the pins are those for the program.
 | Analog | `analogRead`, `analogReadMilliVolts`, `analogReadResolution`, `analogWrite` with its resolution and frequency, `dacWrite` |
 | PWM of the ESP32 | `ledcAttach`, `ledcSetup`, `ledcAttachPin`, `ledcWrite`, `ledcWriteTone`, `ledcDetach`; `tone`, `noTone` |
 | Time | `delay`, `delayMicroseconds`, `millis`, `micros`, `pulseIn` |
-| Interrupts | `attachInterrupt`, `detachInterrupt`, `noInterrupts`, `interrupts` |
+| Interrupts | `attachInterrupt`, `attachInterruptArg`, `detachInterrupt`, `noInterrupts`, `interrupts` |
+| Touch | `touchRead` on ESP32, S3 and S2, see below |
+| Tasks | `xTaskCreate`, `xTaskCreatePinnedToCore`, `vTaskDelay`, `vTaskDelayUntil`, `vTaskDelete`, `vTaskSuspend`, `vTaskResume`, priorities, notifications |
+| Between tasks | `xQueueCreate`, `xQueueSend`, `xQueueReceive` ...; `xSemaphoreCreateBinary`, `...Counting`, `...Mutex`, `xSemaphoreTake`, `xSemaphoreGive` ..., also those that end with `FromISR`; `portENTER_CRITICAL` |
+| Timers | `timerBegin`, `timerAttachInterrupt`, `timerAlarm` of version 3 and `timerAlarmWrite`, `timerAlarmEnable` of version 2; `Ticker.h`; `esp_timer_...`; `xTimerCreate` ... |
+| Memory | `new`, `delete`, `malloc`, `free`, `ESP.getFreeHeap`; `PROGMEM`, `F()`, `pgm_read_byte` ... |
 | Serial | `begin`, `print`, `println`, `printf`, `write`, `available`, `read`, `peek`, `readString`, `readStringUntil`, `parseInt`, `parseFloat`, `setTimeout`, `flush` |
 | More serial ports | `Serial1`, `Serial2` (ESP32 and S3), `HardwareSerial`, `SoftwareSerial`: the same functions as `Serial` |
 | Bits on wires | `shiftOut`, `shiftIn`; `SPI.begin`, `beginTransaction`, `transfer`, `transfer16` |
 | Numbers | `map`, `constrain`, `min`, `max`, `abs`, `round`, `random`, `pow`, `sqrt`, `sin` and the other usual ones, `bitRead`, `bitSet` ... |
-| Text | `String` with its usual functions; `strlen`, `strcmp`, `strcpy`, `atoi`, `sprintf`, `snprintf` ... |
+| Text | `String` with its usual functions; `strlen`, `strcmp`, `strcpy`, `strtok`, `strstr`, `strtol`, `atoi`, `sprintf`, `snprintf` ... |
 
 ## Language
 
-Works: variables of all usual types, arrays, `struct`, `class` with constructors, `public` and `private`, `enum`, `typedef`, `using`, pointers,
-references as parameters, functions, several functions with one name, `if`, `for`, `while`, `do`, `switch`, `const`, `static`, `#define`, `#ifdef` and `#if`.
+Works: variables of all usual types, arrays, `struct` (its values also with names: `{.pin = 4}`), `enum`, `enum class`, `typedef`, `using`, pointers and references,
+functions, several functions with one name, `if`, `for`, `while`, `do`, `switch`, `const`, `static`, `#define`, `#ifdef` and `#if`, and
 
-A class can start with `: public Print` (after `#include <Print.h>`): with its own `write()` it has `print`, `println` and `printf`.
+- **functions as values:** pointers to functions, `std::function`, and functions without a name: `[]() { }`, also with `[&]`, `[=]`, `[this]` or named variables,
+- **classes:** constructors, a class from another one (`class Lamp : public Device`), `virtual`, `override`, `= 0`, operators such as `+`, `==`, `[]`,
+- **templates** of functions and classes, `std::vector`, `std::array`, `std::pair`, `std::sort` and its neighbours.
 
-Does not work yet: classes that inherit from any other, templates, functions without a name (`[]`), and libraries such as `WiFi.h`.
-The board then shows a message with the line. The libraries come with the parts they belong to, see [iot.md](iot.md).
+Does not work yet, and gives a message with the line: event groups of FreeRTOS, a destructor that does something, two classes before one, templates inside of a class,
+`[n = 0]` and `auto` as a parameter of a function without a name, `#` and `##` in a macro, `sscanf`, and libraries such as `WiFi.h`.
+The libraries come with the parts they belong to, see [iot.md](iot.md).
+
+## Several files
+
+- `#include "pins.h"` takes the file from the folder of the program, also from folders in it: `#include "src/motor.h"`. If there is a `motor.cpp` beside
+  `motor.h`, it belongs to the program too.
+- In a folder with the same name as the program, all other `.ino` files belong to it, as in the Arduino software.
+- Each of these files is watched, and a message names the file. A click on it opens the right one.
+- The project keeps a copy of all of them, so it also runs on a computer without the folder.
+- At most 64 files with 512 KB together.
+
+## Tasks and timers
+
+- An ESP32 and an ESP32-S3 have two cores, the others one. `setup()` and `loop()` are a task themselves, with priority 1, on core 1 if there are two.
+- The most important task that has something to do gets the core. Those with the same priority take turns every millisecond.
+- Every task needs `vTaskDelay()` or something else that waits. One that never waits keeps the less important ones from running, and gets a note after 5 seconds.
+- A task must not come to its end: use a loop without an end, or `vTaskDelete(NULL)` as its last line.
+- The stack that you name counts. The simulator needs less of it than a real board, so leave some more. `uxTaskGetStackHighWaterMark` does not exist here for this reason.
+- `touchRead()`: a pin with nothing at it counts as not touched, one that is connected to something as touched. So a button between the pin and GND is the finger.
+  On an ESP32 the number gets smaller (about 70, then 8), on S3 and S2 larger (20000, then 120000). Real numbers depend on the wires: print them first, then choose the limit.
 
 ## Libraries
 
@@ -87,6 +114,8 @@ the same program runs on a real board after installing those in the Arduino soft
 | `TCA9548.h` | eight buses out of one | I²C, 0x70 to 0x77 |
 | `Adafruit_MPR121.h` | twelve touch keys | I²C, 0x5A to 0x5D |
 | `HardwareSerial.h`, `SoftwareSerial.h` | serial ports | any |
+| `Ticker.h` | calls a function again and again | |
+| `PID_v1.h` | a controller, for example for a heater | |
 | `SPI.h` | SPI | `SPI.begin()` takes the usual pins, `SPI.begin(sck, miso, mosi, ss)` any others |
 | `Adafruit_SSD1306.h`, `Adafruit_GFX.h` | OLED display with 128 × 64 dots | I²C, 0x3C or 0x3D |
 | `LiquidCrystal_I2C.h` | LCD with 16 × 2 or 20 × 4 letters | I²C, 0x27 or 0x3F |

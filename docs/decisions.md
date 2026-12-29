@@ -817,3 +817,31 @@ General teaching models. What they leave out:
   the test with 9000 damaged programs needed more than 60 s there; five others came near.
 - These three are divided into shares that run side by side. Every circuit and every text is still tested.
 - The limit is 180 s for Debug and stays at 60 s for Release. Tests of the window keep 120 s, the shares of `board_bench` have 300 s: one case alone needs 80 s.
+
+## 84. Functions, classes, templates and memory of programs
+
+- A function as a value has four bytes: 0 is none, a small number is a function of the program, a larger one the address of what a function without a name took with it.
+- Templates are filled in while translating, at most 400 for one program and 30 inside of each other. A program can never make the translation hang.
+- `new` and `malloc` take from 280,000 bytes, as much as an ESP32 usually has free. What `std::vector` and functions hold is cleared away when nothing points to it any more. That is
+  why destructors that do something are refused: they would run at another time than on a real board.
+- The outputs of seven programs in `tests/language/` come from a real C++ compiler, and ours has to print the same.
+- Three tests expected a refusal of something that works now, and were changed: `class B : public A` in `displays_test.cpp`, and in `mcu_class_test.cpp` a class from an unknown
+  one (another message now) and an empty destructor (accepted now).
+
+## 85. Programs with several files
+
+- The project keeps the texts of all files, as it did with the one. `formatVersion` is 3 for such projects only. All others are still written as 2, so an older version of the program
+  can open them. `version_test.cpp` and two lines of `project_file_test.cpp` that name the newest version were changed for this.
+- A name in a project must stay in the folder of the program: no `..`, no drive, no hidden files, only the usual endings. A link that leads out of the folder is not followed.
+- When a board gets a folder for its program, the other files are written beside it, but never over a file that says something else.
+
+## 86. Tasks
+
+- Each task has its own stack, values and place in the program. One goes on at a time. With two cores the two most important ones change every 2 µs and each instruction counts half, so
+  both are as fast as alone. This keeps every result the same on every computer, for any size of the slices.
+- Tutorials often use a mutex, so its holder gets the priority of the one that waits for it, as in FreeRTOS.
+- The functions of timers run like those of interrupts: between two instructions of whatever runs.
+- Programs without tasks take the old way and are as fast as before.
+- `touchRead()` has no finger in a circuit. "Something is connected" is the only thing that a student can do with a wire or a button, and a real pin that
+  is joined to GND gives the same low number.
+- `PID_v1.h` is written anew from the description of the library: the same functions and the usual formula, not its text.

@@ -46,8 +46,8 @@ To start with a finished circuit, open one under File > Examples.
 - A fuse that melted is replaced by Simulation > Reset. Try File > Examples > Sensors and outputs.
 - Boards with a program: place an ESP32 and double-click it to choose an `.ino` file, or let it make one. Write it in Visual
   Studio Code or any other editor: each time you save, the board starts with the new version. The Board panel shows mistakes with
-  their line, and what the program sends with `Serial.print()`. Try File > Examples > Boards with a program;
-  [docs/programs.md](docs/programs.md) lists what programs can use.
+  their line, and what the program sends with `Serial.print()`. Try File > Examples > Boards with a program.
+  A program can have several files and tasks. [docs/programs.md](docs/programs.md) lists what programs can use.
 - Sensors and chips for programs (BME280, DHT22, MCP3008 and more, in five groups) are wired to a board and read with their usual libraries, which are built in.
   Each has a slider for everything it feels, and its light shows that it has power. Two of a kind on one I²C bus
   need different addresses: double-click one. Try File > Examples > Sensors with a program, "Movement, weight and weather with a program", and "Serial ports, SPI and more pins".

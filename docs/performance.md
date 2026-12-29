@@ -98,12 +98,16 @@ An ESP32 board with a program (`board_bench`). The time is what one second of th
 | Sends all the time over a serial port with 115200 baud | 390 ms |
 | Reads an MCP3008 all the time (SPI) | 930 ms |
 | The same with four pins that the program switches itself | 3400 ms |
+| Two tasks that send a value through a queue a thousand times in a second | 1 ms |
+| Four tasks that never wait, on two cores | 350 ms |
 | Servo that moves all the time | 1 ms |
 | Reads an HX711 or a VL53L0X all the time | 4 ms |
 | Three servos at a PCA9685, 50 Hz | 3 ms |
 | Sixteen LEDs at a PCA9685, each with another brightness, 1000 Hz | 1230 ms |
 | Stepper motor behind an A4988, 1000 steps in a second | 120 ms |
 | DC motor behind an L298N, PWM of 1 kHz | 780 ms |
+
+Measured again after phase 1 (tasks, classes, templates): the programs above are as fast as before.
 
 So most programs that never wait leave about 80 % of the time free or more. What costs time is each real change of a level in the circuit:
 

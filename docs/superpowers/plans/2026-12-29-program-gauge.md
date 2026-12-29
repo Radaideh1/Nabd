@@ -6,23 +6,23 @@ the share says nothing about programs in general. It shows progress: after each 
 "Accepted" means that `mcu::compile()` translated it for the ESP32 and `mcu::Machine` ran it for one second without a mistake. It does not mean that every
 result was compared, and not that the part it talks to exists: 22 needs a strip, which comes in phase 2.
 
-**Now: 9 of 44.** Phase 1 makes 21, phase 2 makes 31, phase 3 makes 38, phase 4 makes 43, phase 5 makes 44.
+**Now: 21 of 44,** after phase 1. It began with 9. Phase 2 makes 31, phase 3 makes 38, phase 4 makes 43, phase 5 makes 44.
 
-The first task of phase 1 puts them into `tests/sketches/`, one file each, with a test that counts them.
+They are in `tests/sketches/`, one file each, and `tests/gauge_test.cpp` counts them.
 
 | No. | About | State |
 |---|---|---|
-| 01 | Interrupt with `[]` | phase 1 |
-| 02 | Pointer to a function | phase 1 |
-| 03 | Class from a class | phase 1 |
-| 04 | Template of a function | phase 1 |
-| 05 | `std::vector` | phase 1 |
+| 01 | Interrupt with `[]` | accepted (phase 1) |
+| 02 | Pointer to a function | accepted (phase 1) |
+| 03 | Class from a class | accepted (phase 1) |
+| 04 | Template of a function | accepted (phase 1) |
+| 05 | `std::vector` | accepted (phase 1) |
 | 06 | `for (int x : a)` | accepted |
 | 07 | `enum class` | accepted |
 | 08 | `auto`, `nullptr` | accepted |
-| 09 | Task | phase 1 |
+| 09 | Task | accepted (phase 1) |
 | 10 | Deep sleep | phase 5 |
-| 11 | Hardware timer | phase 1 |
+| 11 | Hardware timer | accepted (phase 1) |
 | 12 | Preferences | phase 2 |
 | 13 | EEPROM | phase 2 |
 | 14 | Joins a Wi-Fi | phase 3 |
@@ -41,19 +41,19 @@ The first task of phase 1 puts them into `tests/sketches/`, one file each, with 
 | 27 | GNSS | phase 4 |
 | 28 | Time from the network | phase 3 |
 | 29 | Lists of lists and of structs | accepted |
-| 30 | `F()`, `PROGMEM` | phase 1 |
+| 30 | `F()`, `PROGMEM` | accepted (phase 1) |
 | 31 | `serialEvent()` | accepted |
-| 32 | `touchRead()` | phase 1 |
-| 33 | Operator of a struct | phase 1 |
+| 32 | `touchRead()` | accepted (phase 1) |
+| 33 | Operator of a struct | accepted (phase 1) |
 | 34 | `millis()` without `delay()` | accepted |
 | 35 | BLE | phase 4 |
 | 36 | HTTP client | phase 3 |
 | 37 | ESP-NOW | phase 3 |
-| 38 | PID | phase 1 |
+| 38 | PID | accepted (phase 1) |
 | 39 | Infrared | phase 4 |
 | 40 | TM1637 | phase 2 |
 | 41 | MAX7219 | phase 2 |
-| 42 | A second file | phase 1 |
+| 42 | A second file | accepted (phase 1) |
 | 43 | `ESP` | accepted |
 | 44 | `sizeof`, single bits | accepted |
 

@@ -30,14 +30,14 @@
 
 ## Tasks
 
-- [ ] **1. Gauge.** `tests/sketches/NN.ino`, `tests/gauge_test.cpp` with the list of the accepted ones; starts at 9.
-- [ ] **2. Split `compiler.cpp`** into `compiler.h` and one file each for types and names, expressions, calls, statements. No change of behaviour.
-- [ ] **3. Functions as values.** `void (*f)(int) = a; f(1);`, tables of them, as parameter, `typedef` and `using`, `std::function`, `[](){}`, `[x]`, `[&]`, `[=]`, `[this]`; also for `attachInterrupt`. Gauge 01, 02.
-- [ ] **4. Classes.** `: public`, `virtual`, `override`, `= 0`, `protected`, first constructor called with `: Base(x)`, pointers and references to the first class; operators inside and outside of the class; functions that return a reference; copies. Gauge 03, 33.
-- [ ] **5. Templates and memory.** Templates of functions and classes, `new`, `delete`, `malloc`, `free`, `std::vector`, `std::array`, `std::sort` and the like. Gauge 04, 05.
-- [ ] **6. Files, tasks, libraries.** Several files in mcu, io and app. Tasks, queues, semaphores, hardware timers, `touchRead`, `pgm_read_...`, `Ticker`, PID. Gauge 09, 11, 30, 32, 38, 42.
-- [ ] **7. Example** with two tasks and a queue in the menu, gauge at 21.
-- [ ] **8. End.** All tests in Release and Debug, `board_bench`, documents.
+- [x] **1. Gauge.** `tests/sketches/NN.ino`, `tests/gauge_test.cpp` with the list of the accepted ones; starts at 9.
+- [x] **2. Split `compiler.cpp`** into `compiler.h` and one file each for types and names, expressions, calls, statements. No change of behaviour.
+- [x] **3. Functions as values.** `void (*f)(int) = a; f(1);`, tables of them, as parameter, `typedef` and `using`, `std::function`, `[](){}`, `[x]`, `[&]`, `[=]`, `[this]`; also for `attachInterrupt`. Gauge 01, 02.
+- [x] **4. Classes.** `: public`, `virtual`, `override`, `= 0`, `protected`, first constructor called with `: Base(x)`, pointers and references to the first class; operators inside and outside of the class; functions that return a reference; copies. Gauge 03, 33.
+- [x] **5. Templates and memory.** Templates of functions and classes, `new`, `delete`, `malloc`, `free`, `std::vector`, `std::array`, `std::sort` and the like. Gauge 04, 05.
+- [x] **6. Files, tasks, libraries.** Several files in mcu, io and app. Tasks, queues, semaphores, hardware timers, `touchRead`, `pgm_read_...`, `Ticker`, PID. Gauge 09, 11, 30, 32, 38, 42.
+- [x] **7. Example** with two tasks and a queue in the menu, gauge at 21.
+- [x] **8. End.** All tests in Release and Debug, `board_bench`, documents.
 
 ## Review focus
 
