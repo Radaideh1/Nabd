@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -13,6 +14,7 @@ struct Talk {
   std::int64_t start = 0, end = 0; // nanoseconds, as Machine::time()
   int address = -1;   // I2C
   std::vector<std::uint8_t> out = {}, in = {}; // to the other chip, and from it
+  std::size_t more = 0; // bytes that are not kept here, because there were too many
   bool good = true;   // false: nobody answered, or the bytes did not fit
 };
 

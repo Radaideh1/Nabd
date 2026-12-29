@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// An OLED with an SSD1306 over I2C, and LCDs with an HD44780: behind a PCF8574,
+// OLEDs with an SSD1306 or an SH1106 over I2C, and LCDs with an HD44780: behind a PCF8574,
 // which gives it six wires more, or with a wire for each of its pins.
 #include "devices/letters.h"
 #include "kinds.h"
@@ -160,6 +160,70 @@ private:
   int contrast_ = 0x7F, startLine_ = 0, offset_ = 0, last_ = kRows - 1, wiring_ = 0x12;
   int direction_ = 1, firstPage_ = 0, lastPage_ = 0, interval_ = 5, up_ = 0, areaTop_ = 0, areaRows_ = kRows;
   Nanoseconds since_ = 0;
+};
+
+// --- SH1106, also 128 x 64 dots ---
+
+// Its memory has 132 columns, the glass shows those from 2 on. A program must choose
+// each of the eight pages by itself.
+class Sh1106 final : public Device {
+public:
+  explicit Sh1106(std::uint64_t serial) {
+    for (std::size_t i = 0; i < memory_.size(); ++i) memory_[i] = noise(serial, i);
+  }
+  int address(const World &w) const override { return 0x3C + choice(w, 2); }
+  bool start(const World &, bool) override { return isControl_ = true, true; }
+  bool write(const World &, std::uint8_t value) override {
+    if (isControl_) {
+      isData_ = (value & 0x40) != 0, single_ = (value & 0x80) != 0, isControl_ = false;
+      return true;
+    }
+    isControl_ = single_;
+    if (!isData_) return command(value), true;
+    if (column_ < kColumns) memory_[static_cast<std::size_t>(page_ * kColumns + column_)] = value;
+    if (column_ < kColumns) ++column_;
+    return true;
+  }
+  std::uint8_t read(const World &) override { return on_ ? 0x00 : 0x40; }
+  std::optional<Picture> picture(const World &) const override {
+    Picture p{128, 64, 0, 0, std::vector<std::uint8_t>(128 * 64), 0.35 + 0.65 * contrast_ / 255, 0, false};
+    if (!on_ || !pump_) return p;
+    for (int y = 0; y < 64; ++y)
+      for (int x = 0; x < 128; ++x) {
+        const int row = ((upward_ ? y : 63 - y) + offset_ + startLine_) % 64, column = mirrored_ ? x + 2 : 129 - x;
+        const bool set = all_ || (memory_[static_cast<std::size_t>(row / 8 * kColumns + column)] >> (row % 8) & 1) != 0;
+        p.dots[static_cast<std::size_t>(y * 128 + x)] = set != inverse_ ? 1 : 0;
+      }
+    return p;
+  }
+
+private:
+  static constexpr int kColumns = 132;
+  void command(std::uint8_t c) {
+    if (const std::uint8_t before = std::exchange(waits_, std::uint8_t{0}); before != 0) {
+      if (before == 0x81) contrast_ = c;
+      else if (before == 0xAD) pump_ = (c & 1) != 0;
+      else if (before == 0xD3) offset_ = c & 63;
+      return;
+    }
+    if (c < 0x10) column_ = (column_ & 0xF0) | c;
+    else if (c < 0x20) column_ = (c & 15) << 4 | (column_ & 15);
+    else if (c >= 0x40 && c < 0x80) startLine_ = c & 63;
+    else if (c >= 0xB0 && c < 0xB8) page_ = c & 7;
+    else switch (c) {
+      case 0x81: case 0xA8: case 0xAD: case 0xD3: case 0xD5: case 0xD9: case 0xDA: case 0xDB: waits_ = c; break;
+      case 0xA0: case 0xA1: mirrored_ = c == 0xA1; break;
+      case 0xA4: case 0xA5: all_ = c == 0xA5; break;
+      case 0xA6: case 0xA7: inverse_ = c == 0xA7; break;
+      case 0xAE: case 0xAF: on_ = c == 0xAF; break;
+      case 0xC0: case 0xC8: upward_ = c == 0xC8; break;
+      default: break;
+      }
+  }
+  std::array<std::uint8_t, kColumns * 8> memory_{};
+  bool isControl_ = true, isData_ = false, single_ = false, on_ = false, pump_ = true, all_ = false, inverse_ = false, mirrored_ = false, upward_ = false;
+  std::uint8_t waits_ = 0; // a command whose number comes next
+  int column_ = 0, page_ = 0, contrast_ = 0x80, startLine_ = 0, offset_ = 0;
 };
 
 // --- HD44780, 16 x 2 or 20 x 4 letters ---
@@ -453,6 +517,7 @@ private:
 } // namespace
 
 std::unique_ptr<Device> makeSsd1306(std::uint64_t serial) { return std::make_unique<Ssd1306>(serial); }
+std::unique_ptr<Device> makeSh1106(std::uint64_t serial) { return std::make_unique<Sh1106>(serial); }
 std::unique_ptr<Device> makeLcd1602(std::uint64_t serial) { return std::make_unique<Lcd<16, 2>>(serial); }
 std::unique_ptr<Device> makeLcd2004(std::uint64_t serial) { return std::make_unique<Lcd<20, 4>>(serial); }
 std::unique_ptr<Device> makeWired1602(std::uint64_t serial) { return std::make_unique<WiredLcd<16, 2>>(serial); }

@@ -42,7 +42,9 @@ QString described(const mcu::Talk &t) {
   case mcu::Talk::Bus::Spi: text += "SPI        "; break;
   case mcu::Talk::Bus::Uart: text += QString("Serial%1    ").arg(t.port); break;
   }
-  text += bytes("→", t.out) + bytes("←", t.in);
+  text += bytes("→", t.out);
+  if (t.more > 0) text += BoardPanel::tr("and %1 more  ").arg(t.more);
+  text += bytes("←", t.in);
   if (t.good && t.out.empty() && t.in.empty()) text += "✓"; // it only asked who is there
   if (t.bus == mcu::Talk::Bus::Uart) {
     const std::vector<std::uint8_t> &all = t.out.empty() ? t.in : t.out;

@@ -38,6 +38,7 @@ constexpr std::uint32_t kBlockExtra = 8;  // bytes that each piece of it needs
 constexpr std::size_t kTextMemory = 200 * 1024;
 constexpr int kAdcBits = 12;
 constexpr double kLedcClock = 80e6;
+constexpr std::size_t kTalkBytes = 256; // of a message, to show it
 constexpr std::size_t kTalks = 1000; // that nobody asked for yet
 
 struct Fault {
@@ -2266,8 +2267,11 @@ void Machine::answer(const Reply &reply) {
   s.transfer.reset();
   if (!reply.note.empty()) s.note(reply.note);
   using Kind = Reply::Kind;
-  Talk talk{done.isSpi ? Talk::Bus::Spi : Talk::Bus::I2c, s.transferPort, s.time, s.time, done.isSpi ? -1 : done.address, done.out, {}, reply.kind == Kind::Done};
-  if (reply.kind == Kind::Done && (!done.isSpi || done.in > 0)) talk.in = reply.in;
+  Talk talk{done.isSpi ? Talk::Bus::Spi : Talk::Bus::I2c, s.transferPort, s.time, s.time, done.isSpi ? -1 : done.address, {}, {}, 0, reply.kind == Kind::Done};
+  const std::size_t kept = std::min(done.out.size(), kTalkBytes); // a picture has many thousands of them
+  talk.out.assign(done.out.begin(), done.out.begin() + static_cast<std::ptrdiff_t>(kept));
+  talk.more = done.out.size() - kept;
+  if (reply.kind == Kind::Done && (!done.isSpi || done.in > 0)) talk.in.assign(reply.in.begin(), reply.in.begin() + static_cast<std::ptrdiff_t>(std::min(reply.in.size(), kTalkBytes)));
   const auto finish = [&](Nanoseconds duration) {
     talk.end = s.time + duration;
     s.add(std::move(talk));

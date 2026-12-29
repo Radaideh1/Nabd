@@ -12,10 +12,10 @@ public:
   virtual void drawFastVLine(int16_t x, int16_t y, int16_t h, uint16_t color) {
     for (int i = 0; i < h; i++) drawPixel(x, y + i, color);
   }
-  void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
+  virtual void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
     for (int i = 0; i < w; i++) drawFastVLine(x + i, y, h, color);
   }
-  void fillScreen(uint16_t color) { fillRect(0, 0, width_, height_, color); }
+  virtual void fillScreen(uint16_t color) { fillRect(0, 0, width_, height_, color); }
   void drawRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
     drawFastHLine(x, y, w, color);
     drawFastHLine(x, y + h - 1, w, color);
@@ -24,6 +24,8 @@ public:
   }
 
   void drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color) {
+    if (x0 == x1) return drawFastVLine(x0, min(y0, y1), abs(y1 - y0) + 1, color);
+    if (y0 == y1) return drawFastHLine(min(x0, x1), y0, abs(x1 - x0) + 1, color);
     int dx = abs(x1 - x0), dy = abs(y1 - y0);
     int stepX = x0 < x1 ? 1 : -1, stepY = y0 < y1 ? 1 : -1;
     int x = x0, y = y0, error = dx - dy;
@@ -74,15 +76,16 @@ public:
 
   // Pictures: eight dots in a byte, the highest bit is on the left.
   void drawBitmap(int16_t x, int16_t y, const uint8_t *bitmap, int16_t w, int16_t h, uint16_t color) {
-    int bytes = (w + 7) / 8;
-    for (int j = 0; j < h; j++)
-      for (int i = 0; i < w; i++)
-        if (bitmap[j * bytes + i / 8] & (0x80 >> (i & 7))) drawPixel(x + i, y + j, color);
+    runs_(x, y, bitmap, w, h, color, 0);
   }
   void drawBitmap(int16_t x, int16_t y, const uint8_t *bitmap, int16_t w, int16_t h, uint16_t color, uint16_t background) {
-    int bytes = (w + 7) / 8;
+    runs_(x, y, bitmap, w, h, color, 0);
+    runs_(x, y, bitmap, w, h, background, 0xFF);
+  }
+  // Pictures with a colour for each dot.
+  virtual void drawRGBBitmap(int16_t x, int16_t y, const uint16_t *bitmap, int16_t w, int16_t h) {
     for (int j = 0; j < h; j++)
-      for (int i = 0; i < w; i++) drawPixel(x + i, y + j, bitmap[j * bytes + i / 8] & (0x80 >> (i & 7)) ? color : background);
+      for (int i = 0; i < w; i++) drawPixel(x + i, y + j, bitmap[j * w + i]);
   }
   void drawXBitmap(int16_t x, int16_t y, const uint8_t *bitmap, int16_t w, int16_t h, uint16_t color) { // the lowest bit is on the left
     int bytes = (w + 7) / 8;
@@ -92,13 +95,11 @@ public:
   }
 
   void drawChar(int16_t x, int16_t y, unsigned char c, uint16_t color, uint16_t background, uint8_t size) { drawChar(x, y, c, color, background, size, size); }
-  void drawChar(int16_t x, int16_t y, unsigned char c, uint16_t color, uint16_t background, uint8_t sizeX, uint8_t sizeY) {
+  virtual void drawChar(int16_t x, int16_t y, unsigned char c, uint16_t color, uint16_t background, uint8_t sizeX, uint8_t sizeY) {
     if (x >= width_ || y >= height_ || x + 6 * sizeX <= 0 || y + 8 * sizeY <= 0) return;
-    int code = c;
-    if (!cp437_ && code >= 176) code++; // as in the first version of this library
-    int letter = code >= 32 && code < 127 ? code - 32 : code == 248 ? 95 : 96;
+    const uint8_t *all = letter_(c);
     for (int i = 0; i < 6; i++) {
-      uint8_t dots = i < 5 ? __gfxLetters[letter * 5 + i] : 0;
+      uint8_t dots = i < 5 ? all[i] : 0;
       if (dots == 0 && background == color) continue;
       for (int j = 0; j < 8; j++) {
         bool on = dots >> j & 1;
@@ -175,6 +176,26 @@ public:
   int16_t height() { return height_; }
 
 protected:
+  // Its five columns.
+  const uint8_t *letter_(int code) {
+    if (!cp437_ && code >= 176) code++; // as in the first version of this library
+    return __gfxLetters + 5 * (code >= 32 && code < 127 ? code - 32 : code == 248 ? 95 : 96);
+  }
+  // All dots that are set after the turn, those beside each other as one line.
+  void runs_(int x, int y, const uint8_t *bitmap, int w, int h, uint16_t color, int turn) {
+    int bytes = (w + 7) / 8;
+    for (int j = 0; j < h; j++) {
+      int from = -1;
+      for (int i = 0; i <= w; i++) {
+        bool set = i < w && ((bitmap[j * bytes + i / 8] ^ turn) & (0x80 >> (i & 7)));
+        if (set && from < 0) from = i;
+        if (!set && from >= 0) {
+          drawFastHLine(x + from, y + j, i - from, color);
+          from = -1;
+        }
+      }
+    }
+  }
   // Four quarters of a circle around the corners of a rectangle.
   void round_(int x0, int y0, int x1, int y1, int r, uint16_t color) {
     int x = 0, y = r, error = 1 - r;

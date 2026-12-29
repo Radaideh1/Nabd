@@ -40,6 +40,7 @@ constexpr const char *kOledAddresses[] = {"0x3C", "0x3D"};
 constexpr const char *kLcdAddresses[] = {"0x27", "0x3F"};
 
 constexpr Screen kOled{"SSD1306", kOledAddresses, 128, 64, false, 0.14, 0.14};
+constexpr Screen kSh1106{"SH1106", kOledAddresses, 128, 64, false, 0.14, 0.14};
 constexpr Screen kLcd16{"LCD 16\u00D72", kLcdAddresses, 16, 2, true, 0.2, 0.23};
 constexpr Screen kLcd20{"LCD 20\u00D74", kLcdAddresses, 20, 4, true, 0.2, 0.23};
 constexpr Screen kWired16{"LCD 16\u00D72", {}, 16, 2, true, 0.27, 0.31, true};
@@ -142,6 +143,69 @@ template <const Screen &S> void icon(QPainter &g, const SymbolColors &colors) {
 
 template <const Screen &S> void add(std::vector<Symbol> &all, const char *type, const char *name, const char *keywords) {
   all.push_back({type, name, kGroup, keywords, false, pins<S>, body<S>, draw<S>, icon<S>, S.letters && !S.wired ? numberAt<S> : nullptr});
+}
+
+// --- Colour displays ---
+
+struct Panel {
+  const char *name;
+  int columns, rows;
+  double dot; // in grid steps
+  constexpr double width() const { return columns * dot; }
+  constexpr double height() const { return rows * dot; }
+  constexpr int bodyWidth() const { return static_cast<int>(width() + 5); }
+  constexpr double bodyHeight() const { return std::max(height() + 3, 17.0); }
+  constexpr int left() const { return -bodyWidth() / 2; }
+};
+constexpr const char *kPanelPins[] = {"VCC", "GND", "CS", "RST", "DC", "SDA", "SCK", "LED"};
+constexpr Panel kSt7735{"ST7735", 128, 160, 0.13};
+constexpr Panel kSt7789{"ST7789", 240, 240, 0.08};
+constexpr Panel kIli9341{"ILI9341", 240, 320, 0.08};
+
+template <const Panel &P> std::vector<PinShape> panelPins(const Params &) {
+  std::vector<PinShape> all;
+  for (int i = 0; i < 8; ++i) all.push_back({{P.left() - 1, 2 * i - 7}, kLeft});
+  return all;
+}
+template <const Panel &P> QRectF panelBody(const Params &) { return {static_cast<double>(P.left()), -P.bodyHeight() / 2, static_cast<double>(P.bodyWidth()), P.bodyHeight()}; }
+template <const Panel &P> void drawPanel(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
+  g.setBrush(colors.fill);
+  g.drawRoundedRect(panelBody<P>(p), 0.4, 0.4);
+  for (int i = 0; i < 8; ++i) {
+    line(g, P.left() - 1, 2 * i - 7, P.left(), 2 * i - 7);
+    drawText(g, kPanelPins[i], {P.left() + 1.5, 2.0 * i - 7}, state.rotation, 10);
+  }
+  const double top = -P.bodyHeight() / 2, x0 = P.left() + 3.4;
+  drawText(g, P.name, {x0 + P.width() / 2, top + 0.95}, along(state), 10);
+  drawPowerLight(g, {P.left() + P.bodyWidth() - 0.9, top + 0.9}, state);
+  const QRectF area(x0, top + 1.8 + (P.bodyHeight() - 3 - P.height()) / 2, P.width(), P.height());
+  const devices::Picture *shown = state.picture;
+  g.fillRect(area.adjusted(-0.2, -0.2, 0.2, 0.2), QColor(14, 15, 18));
+  if (!shown || shown->colours.empty()) return;
+  QImage image(shown->width, shown->height, QImage::Format_RGB32);
+  for (int y = 0; y < shown->height; ++y) {
+    auto *to = reinterpret_cast<QRgb *>(image.scanLine(y));
+    for (int x = 0; x < shown->width; ++x) {
+      const QRgb c = 0xFF000000u | shown->colours[static_cast<std::size_t>(y * shown->width + x)];
+      to[x] = shown->lit ? c : qRgb(qRed(c) / 10, qGreen(c) / 10, qBlue(c) / 10); // hardly to be seen
+    }
+  }
+  const QTransform &t = g.worldTransform();
+  const double scale = std::hypot(t.m11(), t.m12()) * g.device()->devicePixelRatioF() * P.dot;
+  g.save();
+  if (scale < 1) image = image.scaled(std::max(1, static_cast<int>(P.columns * scale)), std::max(1, static_cast<int>(P.rows * scale)), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+  g.setRenderHint(QPainter::SmoothPixmapTransform, scale < 4);
+  g.drawImage(area, image);
+  g.restore();
+}
+void panelIcon(QPainter &g, const SymbolColors &colors) {
+  g.setBrush(colors.fill);
+  g.drawRoundedRect(QRectF(-2.4, -3, 4.8, 6), 0.4, 0.4);
+  constexpr QColor kBars[] = {QColor(222, 70, 60), QColor(240, 190, 50), QColor(70, 180, 90), QColor(60, 120, 220)};
+  for (int i = 0; i < 4; ++i) g.fillRect(QRectF(-1.8, -2.4 + 1.2 * i, 3.6, 1.2), kBars[i]);
+}
+template <const Panel &P> void addPanel(std::vector<Symbol> &all, const char *type, const char *name, const char *keywords) {
+  all.push_back({type, name, kGroup, keywords, false, panelPins<P>, panelBody<P>, drawPanel<P>, panelIcon});
 }
 
 // --- Digits and dots made of LEDs ---
@@ -293,6 +357,10 @@ void keysIcon(QPainter &g, const SymbolColors &colors) {
 
 void addDisplaySymbols(std::vector<Symbol> &all) {
   add<kOled>(all, "ssd1306", QT_TRANSLATE_NOOP("Symbols", "OLED display 128\u00D764"), "analog iot module i2c screen graphics ssd1306 pixels 0.96");
+  add<kSh1106>(all, "sh1106", QT_TRANSLATE_NOOP("Symbols", "OLED display 128\u00D764, SH1106"), "analog iot module i2c screen graphics sh110x pixels 1.3");
+  addPanel<kSt7735>(all, "st7735", QT_TRANSLATE_NOOP("Symbols", "Colour display 128\u00D7160, ST7735"), "analog iot module spi tft lcd color screen graphics pixels 1.8");
+  addPanel<kSt7789>(all, "st7789", QT_TRANSLATE_NOOP("Symbols", "Colour display 240\u00D7240, ST7789"), "analog iot module spi tft ips lcd color screen graphics pixels 1.3");
+  addPanel<kIli9341>(all, "ili9341", QT_TRANSLATE_NOOP("Symbols", "Colour display 240\u00D7320, ILI9341"), "analog iot module spi tft lcd color screen graphics pixels 2.8");
   add<kLcd16>(all, "lcd1602", QT_TRANSLATE_NOOP("Symbols", "LCD 16\u00D72"), "analog iot module i2c display screen text letters liquidcrystal hd44780 1602 pcf8574");
   add<kLcd20>(all, "lcd2004", QT_TRANSLATE_NOOP("Symbols", "LCD 20\u00D74"), "analog iot module i2c display screen text letters liquidcrystal hd44780 2004 pcf8574");
   add<kWired16>(all, "lcd1602p", QT_TRANSLATE_NOOP("Symbols", "LCD 16\u00D72, 16 wires"), "analog iot module parallel display screen text letters liquidcrystal hd44780 1602");

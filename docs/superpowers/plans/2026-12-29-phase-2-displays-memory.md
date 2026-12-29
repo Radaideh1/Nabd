@@ -45,3 +45,16 @@ an SD card with the time, and they are still there after a reset.
 - `FILE_WRITE` begins the file anew on an ESP32 and does not add to it. The documentation says so.
 - An LCD with RW open or V0 at the wrong voltage: it says why it stays empty.
 - A program that draws all the time: the window stays responsive, only the simulated time gets slower.
+
+## Where it stands (2026-12-29, paused)
+
+Done and committed locally, not pushed: Preferences and EEPROM; clocks and AT24C32; SD card and
+W25Q80; wired LCD and key pad; TM1637 and MAX7219; ST7735, ST7789, ILI9341 and SH1106.
+The gauge accepts 30 programs; 23 (FastLED) is missing.
+
+Left: WS2812B strip and ring (`Adafruit_NeoPixel.h` for many LEDs, `FastLED.h`, gauge 23);
+examples with the weather station that logs to an SD card; Debug suite and benchmark; looking at
+the new symbols (clocks, SD card, flash, TM1637, MAX7219, colour displays) in the window;
+documentation (library, programs, iot, performance, decisions from 87, roadmap, CLAUDE.md, README).
+Tests that were adapted: counts of parts; `devices_test.cpp` allows SPI chips without an output;
+`edit_test.cpp` treats held keys like sliders.

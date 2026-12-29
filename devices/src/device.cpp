@@ -19,6 +19,10 @@ constexpr DeviceType onBus(std::string_view id, std::unique_ptr<Device> (*make)(
 constexpr DeviceType onSpi(std::string_view id, std::unique_ptr<Device> (*make)(std::uint64_t)) {
   return {.id = id, .lowest = 4.0, .highest = 5.5, .supply = 0, .ground = 1, .listens = 0b11100, .make = make, .spi = {4, 2, kNone, 3}};
 }
+// VCC, GND, CS, RST, DC, SDA, SCK and LED
+constexpr DeviceType colourful(std::string_view id, std::unique_ptr<Device> (*make)(std::uint64_t)) {
+  return {.id = id, .lowest = 3.0, .highest = 5.5, .supply = 0, .ground = 1, .listens = 0b1111100, .make = make, .spi = {6, 5, kNone, 2, 0b1001}};
+}
 constexpr DeviceType withMemory(DeviceType type, DeviceType::Keeps keeps) {
   type.keeps = keeps;
   return type;
@@ -81,6 +85,10 @@ constexpr DeviceType kTypes[] = {
     {.id = "mcp3008", .lowest = 2.7, .highest = 5.5, .supply = 8, .ground = 15, .listens = 0b1101 << 11, .make = makeMcp3008, .spi = {11, 13, 12, 14}},
     {.id = "max6675", .lowest = 3.0, .highest = 5.5, .supply = 1, .ground = 0, .listens = 0b1100, .make = makeMax6675, .spi = {2, kNone, 4, 3, 0b0011}},
     {"ssd1306", 3.0, 5.5, 0, 1, 3, 2, 0, makeSsd1306},
+    {"sh1106", 3.0, 5.5, 0, 1, 3, 2, 0, makeSh1106},
+    colourful("st7735", makeSt7735),
+    colourful("st7789", makeSt7789),
+    colourful("ili9341", makeIli9341),
     {"lcd1602", 3.0, 5.5, 0, 1, 3, 2, 0, makeLcd1602},
     {"lcd2004", 3.0, 5.5, 0, 1, 3, 2, 0, makeLcd2004},
     {.id = "lcd1602p", .lowest = 3.0, .highest = 5.5, .supply = 1, .ground = 0, .listens = 0x3FF8, .make = makeWired1602},

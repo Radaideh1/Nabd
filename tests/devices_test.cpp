@@ -36,7 +36,7 @@ TEST_CASE("sensors fit together in all layers", "[devices]") {
     if (type.spi.clock != kNone) {
       CHECK(hears(type.spi.clock));
       CHECK(hears(type.spi.select));
-      CHECK(type.spi.out < part->pins);
+      CHECK((type.spi.out < part->pins || type.spi.out == devices::DeviceType::kNone)); // displays and lamps give no answer
       CHECK((type.spi.in == kNone || hears(type.spi.in)));
     }
     if (type.uart.tx != kNone) {

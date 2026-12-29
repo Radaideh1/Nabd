@@ -92,6 +92,7 @@ constexpr Measure kFlash[] = {{"Supply", 0, 1}, {"CLK", 5, 1}, {"DO", 3, 1}, {"D
 constexpr Measure kParallel[] = {{"Supply", 1, 0}, {"V0", 2, 0}, {"RS", 3, 0}, {"E", 5, 0}, {"Light", 14}};
 constexpr Measure kDigits[] = {{"Supply", 2, 3}, {"CLK", 0, 3}, {"DIO", 1, 3}, {"Current", 2}};
 constexpr Measure kShifted[] = {{"Supply", 0, 1}, {"DIN", 2, 1}, {"CS", 3, 1}, {"CLK", 4, 1}, {"Current", 0}};
+constexpr Measure kColourful[] = {{"Supply", 0, 1}, {"CS", 2, 1}, {"DC", 4, 1}, {"LED", 7, 1}, {"Current", 0}};
 constexpr Measure kOnPort[] = {{"Supply", 0, 1}, {"RX", 2, 1}, {"TX", 3, 1}, {"PWM", 4, 1}, {"Current", 0}};
 constexpr Measure kDustPort[] = {{"Supply", 0, 1}, {"RX", 3, 1}, {"TX", 4, 1}, {"Current", 0}};
 constexpr Measure kChannels[] = {{"VDD", 8, 15}, {"VREF", 9, 15}, {"CH0", 0, 15}, {"CH1", 1, 15}, {"CS", 14, 15}};
@@ -270,6 +271,12 @@ double wiredLoad(const Part &, const PartResult &r) {
   if (!r.currents.empty()) most = std::max(most, std::abs(r.currents[14]) / 0.04);
   return most;
 }
+// The display itself, its light, and RST held HIGH.
+template <int Milliohms> void buildColourful(const Part &p, Builder &b) {
+  addSupply(p, b, 1, 8);
+  if (p.nets[0] != Part::kOpen && p.nets[3] != Part::kOpen) b.resistor(3, 0, kPullOhms);
+  if (p.nets[7] != Part::kOpen && p.nets[1] != Part::kOpen) b.resistor(7, 1, Milliohms / 1000.0);
+}
 // CLK, DIO, VCC and GND. The module holds both wires at VCC.
 void buildDigits(const Part &p, Builder &b) {
   addSupply(p, b, 3, 30, 2);
@@ -360,6 +367,10 @@ constexpr PartType kTypes[] = {
     {.id = "sdcard", .pins = 6, .build = buildCard, .load = voltageLoad<1>, .measures = kCard, .needsSupply = true},
     {.id = "w25q80", .pins = 6, .build = buildFlash, .load = flashLoad, .measures = kFlash, .needsSupply = true},
     {.id = "ssd1306", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
+    {.id = "sh1106", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
+    {.id = "st7735", .pins = 8, .build = buildColourful<165000>, .load = voltageLoad<1>, .measures = kColourful, .needsSupply = true},
+    {.id = "st7789", .pins = 8, .build = buildColourful<10000000>, .load = voltageLoad<1>, .measures = kColourful, .needsSupply = true},
+    {.id = "ili9341", .pins = 8, .build = buildColourful<55000>, .load = voltageLoad<1>, .measures = kColourful, .needsSupply = true},
     {.id = "lcd1602", .pins = 4, .parameters = kLcdAddress, .build = buildModule<17000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kContrast, .needsSupply = true},
     {.id = "lcd2004", .pins = 4, .parameters = kLcdAddress, .build = buildModule<25000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kContrast, .needsSupply = true},
     {.id = "lcd1602p", .pins = 16, .build = buildWiredLcd, .load = wiredLoad, .measures = kParallel, .needsSupply = true},
