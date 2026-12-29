@@ -10,6 +10,8 @@
 #include "editor_view.h"
 #include "examples.h"
 #include "io/project_file.h"
+#include "network_dialog.h"
+#include "network_panel.h"
 #include "palette.h"
 #include "symbols.h"
 #include "theme.h"
@@ -67,6 +69,7 @@ MainWindow::MainWindow(QWidget *parent)
       timing_(new TimingDiagram(editor_, simulation_)), timingDock_(new QDockWidget(tr("Timing diagram"), this)),
       curves_(new Curves(editor_, simulation_)), curvesDock_(new QDockWidget(tr("Curves"), this)),
       files_(new ProgramFiles(editor_, simulation_, this)), board_(new BoardPanel(editor_, simulation_, *files_)), boardDock_(new QDockWidget(tr("Board"), this)),
+      network_(new NetworkPanel(simulation_)), networkDock_(new QDockWidget(tr("Network"), this)),
       warning_(banner(tr("⚠ This circuit does not settle: the marked wires keep changing."), "#FFE860")),
       joined_(banner(tr("⚠ Outputs are wired together. The wire shows X when they differ. Use one gate, tri-state buffers, or open collectors with a pull-up."), "#FFC8B8")),
       problem_(banner({}, "#FFE860")), info_(banner({}, "#CFE6FA")), welcome_(new QLabel), selectionMenu_(new QMenu(this)) {
@@ -114,7 +117,9 @@ MainWindow::MainWindow(QWidget *parent)
   addBottomDock(curvesDock_, "curves", curves_, 260);
   addBottomDock(boardDock_, "board", board_, 240);
   tabifyDockWidget(timingDock_, curvesDock_);
+  addBottomDock(networkDock_, "network", network_, 240);
   tabifyDockWidget(curvesDock_, boardDock_);
+  tabifyDockWidget(boardDock_, networkDock_);
   connect(board_, &BoardPanel::chooseRequested, this, &MainWindow::chooseProgram);
   connect(board_, &BoardPanel::openRequested, this, &MainWindow::openProgram);
   // Back from the other program, in case a change was missed.
@@ -181,7 +186,7 @@ const io::Component *MainWindow::selectionWithData() const {
   // While a component is being deleted, the scene may still have it selected.
   const auto it = editor_.document().components.find(*id);
   if (it == editor_.document().components.end()) return nullptr;
-  return DataDialog::handles(it->second.type) || ValueDialog::handles(it->second.type) || io::findBoard(it->second.type) ? &it->second : nullptr;
+  return DataDialog::handles(it->second.type) || NetworkDialog::handles(it->second.type) || ValueDialog::handles(it->second.type) || io::findBoard(it->second.type) ? &it->second : nullptr;
 }
 
 void MainWindow::editSelectedData() {
@@ -191,6 +196,11 @@ void MainWindow::editSelectedData() {
   if (io::findBoard(component->type)) {
     showBoard(id);
     if (component->code.empty() && component->codeFile.empty()) chooseProgram(id);
+    return;
+  }
+  if (NetworkDialog::handles(component->type)) {
+    NetworkDialog dialog(*component, this);
+    if (dialog.exec() == QDialog::Accepted) scene_->setTexts(id, dialog.texts(), dialog.values());
     return;
   }
   if (ValueDialog::handles(component->type)) {
@@ -319,6 +329,7 @@ void MainWindow::openExample(const Example &example) {
     if (wanted) curvesDock_->raise();
     QTimer::singleShot(0, this, [this] { view_->fitCircuit(); }); // when the area has its new size
   }
+  networkDock_->setVisible(std::any_of(components.begin(), components.end(), [](const auto &item) { return io::findNetworkPart(item.second.type) != nullptr; }));
   const auto board = std::find_if(components.begin(), components.end(), [](const auto &item) { return io::findBoard(item.second.type) != nullptr; });
   if (const bool wanted = board != components.end(); wanted || boardDock_->isVisible()) {
     if (wanted) showBoard(board->first);
@@ -548,6 +559,15 @@ void MainWindow::createSimulationActions() {
   });
   menu->addAction(board);
   bar->addAction(board);
+  QAction *network = networkDock_->toggleViewAction();
+  network->setText(tr("&Network"));
+  network->setShortcut(QKeySequence("N"));
+  network->setToolTip(tr("Show what goes through Wi-Fi, and a browser for the pages of a board (N)"));
+  connect(network, &QAction::triggered, networkDock_, [this](bool on) {
+    if (on) networkDock_->raise();
+  });
+  menu->addAction(network);
+  bar->addAction(network);
   QAction *addWires = new QAction(tr("&Wire in the timing diagram"), this);
   addWires->setShortcut(QKeySequence("Shift+T"));
   const auto forCurves = [this] {
@@ -704,7 +724,7 @@ void MainWindow::createActions() {
   const auto update = [needSelection, name, editData, this] {
     const io::Component *component = selectionWithData();
     editData->setEnabled(component != nullptr);
-    editData->setText(component && io::findBoard(component->type) ? tr("&Program...") : component && ValueDialog::handles(component->type) ? tr("&Edit value...") : tr("&Edit data..."));
+    editData->setText(component && io::findBoard(component->type) ? tr("&Program...") : component && NetworkDialog::handles(component->type) ? tr("&Edit...") : component && ValueDialog::handles(component->type) ? tr("&Edit value...") : tr("&Edit data..."));
     name->setEnabled(scene_->selectedComponent().has_value());
     const bool any = !scene_->selectedItems().isEmpty();
     for (QAction *action : needSelection) action->setEnabled(any);

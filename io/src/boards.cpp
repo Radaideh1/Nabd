@@ -75,6 +75,9 @@ void Boards::begin(One &one, double now) {
   else if (const auto kept = memories_.find(one.item); kept != memories_.end()) flash = mcu::Flash::from(kept->second);
   one.machine.emplace(one.program, one.type->board);
   one.machine->flash() = std::move(flash);
+  wireless_->reset(one.item, now);
+  one.machine->setRadio(wireless_->radio(one.item, now));
+  one.radio = one.machine->usesRadio();
   one.start = now;
   one.held = one.stopped = one.ended = false;
   one.levels.assign(one.nets.size(), false);
@@ -86,6 +89,21 @@ void Boards::begin(One &one, double now) {
 void Boards::set(const Circuit &circuit, const Programs &programs, double now) {
   for (const One &one : boards_) memories_[one.item] = one.machine->flash().bytes(); // for another program
   for (const Gadget &g : devices_) store(g);
+  std::vector<Wireless::Board> names;
+  for (std::size_t p = 0; p < circuit.analogParts.size(); ++p) {
+    const BoardType *type = findBoard(circuit.analogParts[p].type->id);
+    const auto program = programs.find(circuit.analogItems[p]);
+    if (!type || program == programs.end() || !program->second) continue;
+    std::string name = p < circuit.analogWords.size() ? circuit.analogWords[p].label : std::string();
+    if (name.empty()) {
+      name = type->board.name;
+      const auto same = std::count_if(names.begin(), names.end(), [&](const Wireless::Board &b) { return b.name == name || b.name.starts_with(name + " ("); });
+      if (same > 0) name += " (" + std::to_string(same + 1) + ")";
+    }
+    names.push_back({program->first, std::move(name)});
+  }
+  wireless_->set(circuit, names, now);
+
   std::vector<One> next;
   for (std::size_t p = 0; p < circuit.analogParts.size(); ++p) {
     const BoardType *type = findBoard(circuit.analogParts[p].type->id);
@@ -117,6 +135,7 @@ void Boards::set(const Circuit &circuit, const Programs &programs, double now) {
 }
 
 void Boards::restart(double now) {
+  wireless_->restart();
   for (One &one : boards_) begin(one, now);
   for (Gadget &g : devices_) {
     store(g);
@@ -270,6 +289,10 @@ void Boards::takeLevels(Gadget &g, const analog::Simulator &analog) {
 void Boards::takeLevels(const analog::Simulator &analog) {
   const analog::Solution &solution = analog.solution();
   for (Gadget &g : devices_) takeLevels(g, analog);
+  if (wireless_->hasParts()) wireless_->takeSettings(analog.parts(), analog.time());
+  if (net::Network &network = wireless_->network(); network.hasNotes())
+    for (One &one : boards_)
+      for (std::string &note : network.takeNotes(one.item)) one.machine->remark(std::move(note));
   for (One &one : boards_) {
     // The program can be a little ahead of the circuit already.
     const mcu::Nanoseconds since = std::llround((analog.time() - one.start) * 1e9);
@@ -318,7 +341,10 @@ double Boards::run(double until, const std::function<bool()> &goOn) {
     while (!one.stopped) {
       switch (one.machine->run(nanoseconds(one, to), goOn ? kInstructionsPerCheck : std::numeric_limits<std::uint64_t>::max())) {
       case Stop::Time: return true;
-      case Stop::Ended: one.stopped = one.ended = true; break;
+      case Stop::Ended:
+        one.stopped = one.ended = true;
+        wireless_->reset(one.item, one.time());
+        break;
       case Stop::Pin:
       case Stop::Bus:
       case Stop::Voltage: one.stopped = true; break;
@@ -332,16 +358,24 @@ double Boards::run(double until, const std::function<bool()> &goOn) {
   for (const Gadget &g : devices_)
     if (g.device && g.device->next() != devices::kNever) until = std::min(until, static_cast<double>(g.device->next()) * 1e-9);
   double done = -std::numeric_limits<double>::infinity();
+  net::Network &network = wireless_->network();
   for (;;) {
     double to = until;
-    if (boards_.size() > 1) {
-      double sleep = std::numeric_limits<double>::infinity(), first = sleep;
+    const bool several = boards_.size() > 1, radio = std::any_of(boards_.begin(), boards_.end(), [](const One &one) { return one.radio; });
+    double first = std::numeric_limits<double>::infinity();
+    if (several || radio || network.next() != net::kNever) {
+      double sleep = first;
       for (const One &one : boards_) {
         if (!one.active()) continue;
         first = std::min(first, one.time());
         sleep = std::min(sleep, one.stopped ? one.time() : one.start + static_cast<double>(std::min<mcu::Nanoseconds>(one.machine->sleepsUntil(), INT64_C(1) << 60)) * 1e-9);
       }
-      to = std::min(until, std::max({sleep, first + kApart, done + kApart}));
+      // No board goes past an event of the network that is not done yet. What one of them
+      // causes there comes at least net::kLeast later, so one alone may go on that far.
+      network.advance(nanosecondsAt(std::min(first, until)) + 1); // times are rounded to one nanosecond
+      const double apart = several ? kApart : static_cast<double>(net::kLeast) * 1e-9;
+      if (several || radio) to = std::min(until, std::max({sleep, first + apart, done + (several ? kApart : 0)}));
+      if (network.next() != net::kNever) to = std::min(to, static_cast<double>(network.next()) * 1e-9);
     }
     double reached = to;
     for (One &one : boards_) {
@@ -544,7 +578,7 @@ bool Boards::answer(double now, const analog::Simulator &analog) {
     if (one.mustStart()) {
       const std::vector<bool> levels = one.levels;
       if (one.held) begin(one, now), one.levels = levels;
-      else one.held = true;
+      else one.held = true, wireless_->reset(one.item, now);
       changed = true;
       continue;
     }

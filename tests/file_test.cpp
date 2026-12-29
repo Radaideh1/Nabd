@@ -40,7 +40,9 @@ io::Document randomDocument(std::mt19937 &rng) {
     doc.components[ids.back()].params.initial = static_cast<Logic>(pick(4));
   }
   const auto anyPin = [&] {
-    const ItemId id = ids[static_cast<std::size_t>(pick(ids.size()))];
+    ItemId id = 0;
+    do id = ids[static_cast<std::size_t>(pick(ids.size()))];
+    while (edit::pinCount(doc.components.at(id)) == 0); // parts of the network have none
     return WireEnd::ofPin(id, static_cast<std::uint32_t>(pick(edit::pinCount(doc.components.at(id)))));
   };
   for (int i = 0; i < 15; ++i) {

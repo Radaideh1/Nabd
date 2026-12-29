@@ -41,6 +41,7 @@ Symbol anemometerSymbol(const char *group);
 Symbol rainGaugeSymbol(const char *group);
 void addDisplaySymbols(std::vector<Symbol> &all);
 void addMotorSymbols(std::vector<Symbol> &all);
+void addNetworkSymbols(std::vector<Symbol> &all);
 void addSensorSymbols(std::vector<Symbol> &all);
 void addOutputSymbols(std::vector<Symbol> &all);
 

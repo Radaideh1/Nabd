@@ -20,7 +20,9 @@ add_library(app_ui STATIC
   src/examples.cpp src/examples.h
   src/items.cpp src/items.h
   src/main_window.cpp src/main_window.h
-  src/module_symbols.cpp src/motor_symbols.cpp src/movement_symbols.cpp
+  src/module_symbols.cpp src/motor_symbols.cpp src/movement_symbols.cpp src/network_symbols.cpp
+  src/network_dialog.cpp src/network_dialog.h
+  src/network_panel.cpp src/network_panel.h src/web_page.cpp src/web_page.h
   src/palette.cpp src/palette.h
   src/program_files.cpp src/program_files.h
   src/signal_log.cpp src/signal_log.h

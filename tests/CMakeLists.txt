@@ -37,7 +37,7 @@ add_executable(unit_tests
   mcu_errors_test.cpp mcu_files_test.cpp mcu_tasks_test.cpp
   mcu_language_test.cpp
   mcu_values_test.cpp memory_test.cpp clocks_test.cpp storage_test.cpp
-  motors_test.cpp net_test.cpp net_servers_test.cpp
+  motors_test.cpp net_test.cpp net_servers_test.cpp wifi_test.cpp network_programs_test.cpp lab.h
   movement_test.cpp
   project_file_test.cpp
   random_test.cpp
@@ -62,7 +62,7 @@ if(BUILD_APP)
   # start the program during the build, without the Qt DLLs in the path.
   find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
   add_executable(app_tests 
-    app_tests_main.cpp analog_ui_test.cpp boards_ui_test.cpp buses_ui_test.cpp curves_ui_test.cpp devices_ui_test.cpp diodes_ui_test.cpp edit_test.cpp editor_ui_test.cpp file_test.cpp instruments_ui_test.cpp mixed_ui_test.cpp modules_ui_test.cpp storage_ui_test.cpp motors_ui_test.cpp movement_ui_test.cpp polish_test.cpp simulation_test.cpp timing_diagram_test.cpp transistors_ui_test.cpp ui_window.h)
+    app_tests_main.cpp analog_ui_test.cpp boards_ui_test.cpp buses_ui_test.cpp curves_ui_test.cpp devices_ui_test.cpp diodes_ui_test.cpp edit_test.cpp editor_ui_test.cpp file_test.cpp instruments_ui_test.cpp mixed_ui_test.cpp modules_ui_test.cpp storage_ui_test.cpp motors_ui_test.cpp movement_ui_test.cpp network_ui_test.cpp polish_test.cpp simulation_test.cpp timing_diagram_test.cpp transistors_ui_test.cpp ui_window.h)
   target_link_libraries(app_tests PRIVATE app_ui Catch2::Catch2 Qt6::Test)
   enable_warnings(app_tests)
   add_test(NAME app_edit COMMAND app_tests "[edit]")
@@ -75,6 +75,7 @@ if(BUILD_APP)
   add_test(NAME app_boards COMMAND app_tests "[boards-ui]")
   add_test(NAME app_modules COMMAND app_tests "[modules]")
   add_test(NAME app_storage COMMAND app_tests "[storage-ui]")
+  add_test(NAME app_network COMMAND app_tests "[network-ui]")
   add_test(NAME app_buses COMMAND app_tests "[buses-ui]")
   add_test(NAME app_motors COMMAND app_tests "[motors-ui]")
   add_test(NAME app_movement COMMAND app_tests "[movement-ui]")
@@ -90,7 +91,7 @@ if(BUILD_APP)
     list(APPEND qt_tests app_random_edits_${part})
   endforeach()
 
-  list(APPEND qt_tests app_smoke_test app_edit app_analog app_curves app_diodes app_transistors app_mixed app_devices app_boards app_modules app_buses app_motors app_movement app_ui app_paint_scaled app_files app_polish app_simulation app_timing app_instruments)
+  list(APPEND qt_tests app_smoke_test app_edit app_analog app_curves app_diodes app_transistors app_mixed app_devices app_boards app_modules app_storage app_network app_buses app_motors app_movement app_ui app_paint_scaled app_files app_polish app_simulation app_timing app_instruments)
   set_tests_properties(${qt_tests} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     TIMEOUT 120) # a dialog that nobody answers would wait forever
   set_tests_properties(app_paint_scaled PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.25")

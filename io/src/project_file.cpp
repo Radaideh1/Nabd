@@ -186,6 +186,21 @@ Component componentFrom(const Json &value, const core::Registry &registry, const
     if (text.size() > (kMaxMemoryBytes + 2) / 3 * 4) fail(where, "\"memory\" is too long");
     c.memory = fromBase64(text, where);
   }
+  if (value.contains("texts")) {
+    const NetworkPart *part = findNetworkPart(c.type);
+    const Json &texts = value["texts"];
+    if (!part) fail(where, "this part has no \"texts\"");
+    if (!texts.is_object()) fail(where, "\"texts\" is not an object");
+    std::size_t pages = 0;
+    for (const auto &[key, text] : texts.items()) {
+      const bool isPage = part->hasPages && isPagePath(key);
+      if (!isPage && std::none_of(part->texts.begin(), part->texts.end(), [&](const NetworkPart::Text &t) { return t.key == key; })) fail(where, "\"texts\" has an unknown name");
+      if (!text.is_string()) fail(where, "one of \"texts\" is not a text");
+      const std::string &s = c.texts[key] = text.get<std::string>();
+      const bool control = !isPage && std::any_of(s.begin(), s.end(), [](char ch) { return static_cast<unsigned char>(ch) < 0x20; });
+      if (s.size() > (isPage ? kMaxTextBytes : 1000) || control || (isPage && ++pages > kMaxPages)) fail(where, "one of \"texts\" is too long or has unusable characters");
+    }
+  }
   // Before anything relies on the number of pins.
   if (analogType) {
     checkAnalog(c, *analogType, value, where);
@@ -257,7 +272,8 @@ std::string toJson(const Document &doc) {
   root["format"] = kFormat;
   const bool several = std::any_of(doc.components.begin(), doc.components.end(), [](const auto &c) { return !c.second.moreCode.empty(); });
   const bool keeps = std::any_of(doc.components.begin(), doc.components.end(), [](const auto &c) { return !c.second.memory.empty(); });
-  root["formatVersion"] = keeps ? kFormatVersion : several ? 3 : 2;
+  const bool network = std::any_of(doc.components.begin(), doc.components.end(), [](const auto &c) { return !c.second.texts.empty(); });
+  root["formatVersion"] = network ? kFormatVersion : keeps ? 4 : several ? 3 : 2;
   root["nextId"] = doc.nextId;
   Json &components = root["components"] = Json::array();
   for (const auto &[id, c] : doc.components) {
@@ -276,6 +292,7 @@ std::string toJson(const Document &doc) {
     if (!c.code.empty()) components.back()["code"] = c.code;
     if (!c.codeFile.empty()) components.back()["codeFile"] = c.codeFile;
     if (!c.moreCode.empty()) components.back()["moreCode"] = c.moreCode;
+    if (!c.texts.empty()) components.back()["texts"] = c.texts;
     if (!c.memory.empty()) components.back()["memory"] = toBase64(c.memory);
   }
   Json &junctions = root["junctions"] = Json::array();

@@ -2985,6 +2985,300 @@ void loop() {
 )");
 }
 
+// --- Boards in a network ---
+
+ItemId addNamed(Drawing &d, const char *type, Point at, std::map<std::string, std::string> texts = {}, std::vector<double> values = {}) {
+  const ItemId id = d.addAnalog(type, at, 0, std::move(values));
+  for (auto &[key, text] : texts) d.doc.components.at(id).texts[key] = std::move(text);
+  return id;
+}
+
+Document weatherThroughMqtt() {
+  Drawing d;
+  const ItemId sender = addBoard(d, {0, 0}, R"(// Measures the weather and sends it to the MQTT broker. Whoever wants it can have it.
+#include <WiFi.h>
+#include <PubSubClient.h>
+#include <Wire.h>
+#include <Adafruit_BME280.h>
+
+WiFiClient net;
+PubSubClient mqtt(net);
+Adafruit_BME280 air;
+
+void setup() {
+  Serial.begin(115200);
+  if (!air.begin(0x76)) Serial.println("No BME280 found.");
+  WiFi.begin("lab", "secret123");
+  while (WiFi.status() != WL_CONNECTED) delay(200);
+  mqtt.setServer("broker", 1883);
+}
+
+void loop() {
+  if (!mqtt.connected()) {
+    Serial.println("Connecting to the broker ...");
+    if (!mqtt.connect("weather")) {
+      delay(2000);
+      return;
+    }
+  }
+  mqtt.loop();
+  // true: the broker keeps the last value for those who come later.
+  mqtt.publish("garden/temperature", String(air.readTemperature(), 1).c_str(), true);
+  mqtt.publish("garden/humidity", String(air.readHumidity(), 0).c_str(), true);
+  delay(1000);
+}
+)");
+  addOnBus(d, sender, "bme280", -9);
+  const ItemId receiver = addBoard(d, {66, 0}, R"(// Hears what the broker gets. A lamp for the switch of the dashboard, and a warning if it is hot.
+#include <WiFi.h>
+#include <PubSubClient.h>
+
+const int lamp = 2;
+WiFiClient net;
+PubSubClient mqtt(net);
+
+// Called by mqtt.loop() for each message.
+void received(char *topic, byte *payload, unsigned int length) {
+  String text;
+  for (unsigned int i = 0; i < length; i++) text += (char)payload[i];
+  Serial.printf("%s: %s\n", topic, text.c_str());
+  if (strcmp(topic, "garden/lamp") == 0) digitalWrite(lamp, text == "on");
+  if (strcmp(topic, "garden/temperature") == 0)
+    mqtt.publish("garden/note", text.toFloat() > 30 ? "too hot" : "all good");
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(lamp, OUTPUT);
+  WiFi.begin("lab", "secret123");
+  while (WiFi.status() != WL_CONNECTED) delay(200);
+  mqtt.setServer("broker", 1883);
+  mqtt.setCallback(received);
+}
+
+void loop() {
+  if (!mqtt.connected()) {
+    if (mqtt.connect("lamp")) mqtt.subscribe("garden/#");  // everything that begins with garden/
+    else delay(2000);
+  }
+  mqtt.loop();
+  delay(10);
+}
+)");
+  addLight(d, receiver);
+  addNamed(d, "router", {-26, -10});
+  addNamed(d, "mqtt_broker", {-26, 8});
+  addNamed(d, "dash_curve", {38, 9}, {{"topic", "garden/temperature"}, {"title", "Temperature"}, {"unit", "°C"}});
+  addNamed(d, "dash_gauge", {112, -10}, {{"topic", "garden/temperature"}, {"title", "Temperature"}, {"unit", "°C"}}, {-20, 50});
+  addNamed(d, "dash_value", {112, 0}, {{"topic", "garden/humidity"}, {"title", "Humidity"}, {"unit", "%"}});
+  addNamed(d, "dash_value", {112, 8}, {{"topic", "garden/note"}, {"title", "Note"}});
+  addNamed(d, "dash_switch", {112, 16}, {{"topic", "garden/lamp"}, {"title", "Lamp"}, {"on", "on"}, {"off", "off"}});
+  return d.doc;
+}
+
+Document lampInTheBrowser() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// A lamp with a page of its own. Open it in the browser below: 192.168.1.100
+#include <WiFi.h>
+#include <WebServer.h>
+
+const int lamp = 2;
+WebServer server(80);
+int brightness = 0;
+
+void showPage() {
+  String page = "<h1>Lamp</h1><p>It shines with <b>" + String(brightness) + " %</b>.</p>";
+  page += "<p><a href=\"/on\"><button>On</button></a> <a href=\"/off\"><button>Off</button></a></p>";
+  page += "<form action=\"/set\">Brightness: <input type=\"range\" name=\"value\" min=\"0\" max=\"100\" value=\"" + String(brightness) + "\"><input type=\"submit\" value=\"Set\"></form>";
+  server.send(200, "text/html", page);
+}
+
+void shine(int percent) {
+  brightness = constrain(percent, 0, 100);
+  analogWrite(lamp, map(brightness, 0, 100, 0, 255));
+  Serial.printf("Brightness %d %%\n", brightness);
+  server.sendHeader("Location", "/");  // back to the page
+  server.send(303);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(lamp, OUTPUT);
+  WiFi.begin("lab", "secret123");
+  while (WiFi.status() != WL_CONNECTED) delay(200);
+  Serial.print("Open http://");
+  Serial.println(WiFi.localIP());
+
+  server.on("/", showPage);
+  server.on("/on", []() { shine(100); });
+  server.on("/off", []() { shine(0); });
+  server.on("/set", []() { shine(server.arg("value").toInt()); });
+  server.begin();
+}
+
+void loop() {
+  server.handleClient();
+}
+)");
+  addLight(d, board);
+  addNamed(d, "router", {-26, -8});
+  return d.doc;
+}
+
+Document umbrellaLamp() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Asks a web server for the weather. The LED says: take an umbrella!
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+
+const int umbrella = 2;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(umbrella, OUTPUT);
+  WiFi.begin("lab", "secret123");
+  while (WiFi.status() != WL_CONNECTED) delay(200);
+}
+
+void loop() {
+  HTTPClient http;
+  http.begin("http://weather/today");
+  int code = http.GET();
+  if (code == HTTP_CODE_OK) {
+    JsonDocument today;
+    DeserializationError error = deserializeJson(today, http.getString());
+    if (error) {
+      Serial.printf("This is no JSON: %s\n", error.c_str());
+    } else {
+      const char *sky = today["sky"];
+      int rain = today["rain"];
+      Serial.printf("%s, %.1f C, rain %d %%\n", sky, today["temperature"].as<float>(), rain);
+      digitalWrite(umbrella, rain >= 50);
+    }
+  } else {
+    Serial.printf("No answer: %d %s\n", code, http.errorToString(code).c_str());
+  }
+  http.end();
+  delay(3000);
+}
+)");
+  addLight(d, board);
+  addNamed(d, "router", {-26, -10});
+  const ItemId web = addNamed(d, "web_server", {-26, 8}, {{"name", "weather"}, {"/today", "{\n  \"sky\": \"clouds\",\n  \"temperature\": 14.5,\n  \"rain\": 80\n}"}});
+  d.doc.components.at(web).texts.erase("/data");
+  return d.doc;
+}
+
+Document clockFromTheNetwork() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Gets the date and time through the Wi-Fi, so it needs no clock chip and no setting.
+#include <WiFi.h>
+#include <TM1637Display.h>
+#include "time.h"
+
+TM1637Display digits(18, 19);  // CLK, DIO
+
+void setup() {
+  Serial.begin(115200);
+  digits.setBrightness(5);
+  WiFi.begin("lab", "secret123");
+  while (WiFi.status() != WL_CONNECTED) delay(200);
+  configTime(3 * 3600, 0, "pool.ntp.org");  // three hours before UTC, no summer time
+}
+
+void loop() {
+  struct tm now;
+  if (!getLocalTime(&now)) {
+    Serial.println("No time yet. Is Internet switched on in the router?");
+    return;
+  }
+  Serial.println(&now, "%A, %d %B %Y %H:%M:%S");
+  digits.showNumberDecEx(now.tm_hour * 100 + now.tm_min, now.tm_sec % 2 ? 0b01000000 : 0, true);
+  delay(1000);
+}
+)");
+  const ItemId digits = addModule(d, "tm1637", 6);
+  plusAndGround(d, board, digits, false, 2, 3);
+  lane(d, board, kPin18, digits, 0, kSckLane);
+  lane(d, board, kPin19, digits, 1, kMisoLane);
+  addNamed(d, "router", {-26, -8});
+  return d.doc;
+}
+
+Document remoteButton() {
+  Drawing d;
+  const ItemId sender = addBoard(d, {0, 0}, R"(// The button switches the lamp of the other board. ESP-NOW needs no router.
+#include <WiFi.h>
+#include <esp_now.h>
+
+const int button = 4;
+uint8_t everybody[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+
+struct Message {
+  bool light;
+  int number;
+};
+Message message = {false, 0};
+int before = HIGH;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(button, INPUT_PULLUP);
+  WiFi.mode(WIFI_STA);
+  if (esp_now_init() != ESP_OK) Serial.println("ESP-NOW does not start.");
+  esp_now_peer_info_t peer = {};
+  memcpy(peer.peer_addr, everybody, 6);
+  esp_now_add_peer(&peer);
+}
+
+void loop() {
+  int now = digitalRead(button);
+  if (before == HIGH && now == LOW) {
+    message.light = !message.light;
+    message.number++;
+    esp_now_send(everybody, (uint8_t *)&message, sizeof(message));
+    Serial.printf("Sent number %d\n", message.number);
+  }
+  before = now;
+  delay(20);
+}
+)");
+  addButton(d, sender, 7, "Button");
+  const ItemId receiver = addBoard(d, {66, 0}, R"(// Waits for the messages of the other board.
+#include <WiFi.h>
+#include <esp_now.h>
+
+const int lamp = 2;
+
+struct Message {  // the same as in the other program
+  bool light;
+  int number;
+};
+
+void received(const esp_now_recv_info_t *info, const uint8_t *data, int length) {
+  Message message;
+  memcpy(&message, data, sizeof(message));
+  digitalWrite(lamp, message.light);
+  Serial.printf("Number %d: the lamp is %s\n", message.number, message.light ? "on" : "off");
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(lamp, OUTPUT);
+  WiFi.mode(WIFI_STA);
+  if (esp_now_init() != ESP_OK) Serial.println("ESP-NOW does not start.");
+  esp_now_register_recv_cb(received);
+}
+
+void loop() {
+  delay(1000);
+}
+)");
+  addLight(d, receiver);
+  return d.doc;
+}
+
 const std::vector<Example> &examples() {
   static const char *const gates = QT_TRANSLATE_NOOP("Examples", "Gates");
   static const char *const memory = QT_TRANSLATE_NOOP("Examples", "Memory");
@@ -2999,6 +3293,7 @@ const std::vector<Example> &examples() {
   static const char *const displays = QT_TRANSLATE_NOOP("Examples", "Displays with a program");
   static const char *const storage = QT_TRANSLATE_NOOP("Examples", "Clocks and storage with a program");
   static const char *const motors = QT_TRANSLATE_NOOP("Examples", "Motors with a program");
+  static const char *const network = QT_TRANSLATE_NOOP("Examples", "Boards in a network");
   static const char *const series74 = QT_TRANSLATE_NOOP("Examples", "74 series");
   static const char *const series4000 = QT_TRANSLATE_NOOP("Examples", "4000 series");
   static const std::vector<Example> all = {
@@ -3182,6 +3477,16 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "A quarter turn there and back, step by step. Move the slider far to the right: with too much load it loses steps."), stepperWithDarlingtons},
       {motors, QT_TRANSLATE_NOOP("Examples", "Stepper motor with an A4988"),
        QT_TRANSLATE_NOOP("Examples", "Two turns there and back, starting and stopping softly. The program only gives steps and a direction, the A4988 does the rest."), stepperWithA4988},
+      {network, QT_TRANSLATE_NOOP("Examples", "Weather through MQTT"),
+       QT_TRANSLATE_NOOP("Examples", "One board sends the weather, the other one hears it. Click the slider of the BME280 and the switch \"Lamp\" of the dashboard, or switch the broker off."), weatherThroughMqtt},
+      {network, QT_TRANSLATE_NOOP("Examples", "Lamp in the browser"),
+       QT_TRANSLATE_NOOP("Examples", "Wait for the address, then choose \"Network\" and \"Browser\" below, type 192.168.1.100 and press Open. The page belongs to the board."), lampInTheBrowser},
+      {network, QT_TRANSLATE_NOOP("Examples", "Umbrella lamp"),
+       QT_TRANSLATE_NOOP("Examples", "The board reads the weather from a web server. Double-click the server and change the rain to 10."), umbrellaLamp},
+      {network, QT_TRANSLATE_NOOP("Examples", "Clock from the network"),
+       QT_TRANSLATE_NOOP("Examples", "For the router every simulation begins on 1 January 2027 at 12:00, so all results stay the same. Double-click it to switch Internet off, then click Reset."), clockFromTheNetwork},
+      {network, QT_TRANSLATE_NOOP("Examples", "Remote button with ESP-NOW"),
+       QT_TRANSLATE_NOOP("Examples", "Click the button of the left board: the lamp of the right one goes on. Both talk without a router."), remoteButton},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),

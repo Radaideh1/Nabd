@@ -3,6 +3,7 @@
 
 #include "devices/device.h"
 #include "edit.h"
+#include "net/mqtt.h"
 
 #include <QGraphicsItem>
 
@@ -41,6 +42,8 @@ struct ComponentValues {
   double light = 0;
   std::optional<QRgb> color = {};      // of that light, if it can have any
   std::optional<devices::Picture> picture = {}; // of a display
+  std::optional<net::Widget> widget = {}; // of the dashboard
+  double now = 0;                      // for a curve of the dashboard
   bool faulty = false;                 // it causes the fault that is reported
   bool operator==(const ComponentValues &) const = default;
 };

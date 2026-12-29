@@ -3,6 +3,7 @@
 
 #include "analog/part_type.h"
 #include "analog/value_text.h"
+#include "io/wireless.h"
 #include "symbols.h"
 #include "value_style.h"
 
@@ -47,6 +48,8 @@ QString caption(const io::Component &c) {
       if (part->parameters[i].important || c.values[i] != part->parameters[i].standard) values << QString::fromStdString(analog::formatValue(c.values[i], part->parameters[i].unit));
   const QString name = QString::fromStdString(c.label);
   QString value = values.join(", ");
+  if (io::findNetworkPart(c.type)) // it shows its values itself
+    value = c.type == "router" && !c.values.empty() && c.values[0] < 0.5 ? QCoreApplication::translate("Symbols", "no Internet") : QString();
   if ((c.type == "ds1307" || c.type == "ds3231") && !values.isEmpty() && c.values.size() == 5) { // the date at which it begins
     const auto part = [&c](std::size_t i) { return static_cast<int>(c.values[i]); };
     value = QString::asprintf("%04d-%02d-%02d %02d:%02d", part(0), part(1), part(2), part(3), part(4));
@@ -161,7 +164,7 @@ void ComponentItem::paint(QPainter *g, const QStyleOptionGraphicsItem *option, Q
   g->setPen(linePen(colors.line, kLineWidth));
   g->save();
   const std::vector<core::Logic> &levels = values_.pins;
-  SymbolState state{component_.rotation, values_.position, values_.color ? QColor(*values_.color) : litColor(), levels, values_.numbers, values_.reading, values_.load, component_.values, values_.chosen, values_.moved, values_.turn, values_.currents, values_.light, values_.picture ? &*values_.picture : nullptr};
+  SymbolState state{component_.rotation, values_.position, values_.color ? QColor(*values_.color) : litColor(), levels, values_.numbers, values_.reading, values_.load, component_.values, values_.chosen, values_.moved, values_.turn, values_.currents, values_.light, values_.picture ? &*values_.picture : nullptr, &component_.texts, values_.widget ? &*values_.widget : nullptr, values_.now};
   if (!state.value && !levels.empty()) state.value = levels[0];
   symbol->draw(*g, component_.params, colors, state);
   g->restore();

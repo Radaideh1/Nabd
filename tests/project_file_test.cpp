@@ -109,7 +109,7 @@ TEST_CASE("invalid files are refused with a reason") {
     CHECK_THAT(errorOf(other), ContainsSubstring("not a circuit project"));
 
   const auto after = [&](const std::string &from, const std::string &to) { return errorOf(replaced(good, from, to)); };
-  CHECK_THAT(after("\"formatVersion\": 4", "\"formatVersion\": 5"), ContainsSubstring("newer version"));
+  CHECK_THAT(after("\"formatVersion\": 4", "\"formatVersion\": 6"), ContainsSubstring("newer version"));
   CHECK_THAT(after("\"formatVersion\": 4", "\"formatVersion\": \"4\""), ContainsSubstring("whole number"));
   CHECK_THAT(after("\"type\": \"nand\"", "\"type\": \"magic\""), ContainsSubstring("unknown component type"));
   CHECK_THAT(after("\"inputs\": 8", "\"inputs\": 9"), ContainsSubstring("2 to 8 inputs"));
@@ -178,4 +178,25 @@ TEST_CASE("a part that keeps something is version 4", "[memory]") {
   CHECK_THAT(errorOf(replaced(text, "\"AQL/\"", "5")), ContainsSubstring("not a text"));
   CHECK_THAT(errorOf(replaced(text, "\"esp32\"", "\"led\"")), ContainsSubstring("keeps nothing"));
   CHECK_THAT(errorOf(replaced(text, "AQL/", std::string(3'000'000, 'A'))), ContainsSubstring("too long"));
+}
+
+TEST_CASE("a circuit with parts of a network is version 5", "[wifi]") {
+  const std::string text = R"({"format": "logic-circuit", "formatVersion": 5, "nextId": 2,
+    "components": [
+      {"id": 1, "type": "web_server", "position": [0, 0], "rotation": 0, "inputs": 2, "delay": 0, "halfPeriod": 500, "initial": "1", "texts": {"name": "سيرفر", "/data": "{\"t\": 1}\n"}}],
+    "junctions": [], "wires": []})";
+  Document doc;
+  doc.components[1] = {.type = "web_server", .position = {0, 0}, .texts = {{"name", "سيرفر"}, {"/data", "{\"t\": 1}\n"}}};
+  doc.components[1].params.initial = core::Logic::One;
+  doc.nextId = 2;
+  CHECK((io::fromJson(text, registry()) == doc));
+  CHECK((io::fromJson(io::toJson(doc), registry()) == doc));
+  CHECK_THAT(io::toJson(doc), ContainsSubstring("\"formatVersion\": 5"));
+  for (const char *name : {"topic", "", "data", "/a b", "/a?b"}) CHECK_THAT(errorOf(replaced(text, "\"/data\"", std::string("\"") + name + "\"")), ContainsSubstring("unknown name"));
+  CHECK_THAT(errorOf(replaced(text, "\"web_server\"", "\"router\"")), ContainsSubstring("unknown name"));
+  CHECK_THAT(errorOf(replaced(text, "\"web_server\"", "\"led\"")), ContainsSubstring("no \"texts\""));
+  CHECK_THAT(errorOf(replaced(text, "\"سيرفر\"", "7")), ContainsSubstring("not a text"));
+  CHECK_THAT(errorOf(replaced(text, "سيرفر", "a\\nb")), ContainsSubstring("unusable characters"));
+  CHECK_THAT(errorOf(replaced(text, "سيرفر", std::string(1001, 'x'))), ContainsSubstring("too long"));
+  CHECK_THAT(errorOf(replaced(text, "{\\\"t\\\": 1}", std::string(70'000, 'x'))), ContainsSubstring("too long"));
 }

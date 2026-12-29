@@ -3,6 +3,7 @@
 
 #include "analog/part_type.h"
 #include "core/basic_components.h"
+#include "io/wireless.h"
 #include "symbols.h"
 
 #include <QTransform>
@@ -409,6 +410,8 @@ ItemId addComponent(Document &doc, const std::string &type, Point position) {
   if (type == "sequencer") doc.components[id].params.data = {1, 2, 4, 8, 16, 32, 64, 128};
   if (const analog::PartType *part = analog::findPartType(type)) {
     for (const analog::Parameter &p : part->parameters) doc.components[id].values.push_back(p.standard);
+    if (part->startsOn) doc.components[id].params.initial = core::Logic::One;
+    doc.components[id].texts = io::standardTexts(part->id);
     for (std::size_t i = 0; i < part->sliders(); ++i) doc.components[id].params.data.push_back(static_cast<std::uint8_t>(part->quantityOf(i).start));
   }
   return id;

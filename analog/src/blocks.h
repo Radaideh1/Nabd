@@ -37,5 +37,6 @@ std::span<const PartType> analogChipTypes();
 std::span<const PartType> boardTypes();
 std::span<const PartType> deviceTypes(); // sensors that talk to a program
 std::span<const PartType> motorTypes();  // servos, stepper motors and drivers
+std::span<const PartType> networkTypes(); // without pins: router, servers, dashboard
 
 } // namespace analog

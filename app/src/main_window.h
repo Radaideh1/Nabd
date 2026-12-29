@@ -18,6 +18,7 @@ class EditorView;
 struct Example;
 class BoardPanel;
 class Curves;
+class NetworkPanel;
 class Palette;
 class TimingDiagram;
 
@@ -90,6 +91,8 @@ private:
   ProgramFiles *files_;
   BoardPanel *board_;
   QDockWidget *boardDock_;
+  NetworkPanel *network_;
+  QDockWidget *networkDock_;
   QLabel *warning_;  // the circuit does not settle
   QLabel *joined_;   // outputs are wired together
   QLabel *problem_;  // of the analog parts

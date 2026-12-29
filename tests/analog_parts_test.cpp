@@ -524,7 +524,7 @@ TEST_CASE("a part alone or half connected is no fault") {
   for (const PartType &type : partTypes()) {
     if (!type.needsSupply && type.setting == Setting::None && type.pins < 3) continue;
     for (const double setting : {0.0, 0.5, 1.0})
-      for (int wiring = 0; wiring < 4; ++wiring) {
+      for (int wiring = 0; wiring < (type.pins == 0 ? 1 : 4); ++wiring) {
         CAPTURE(type.id, setting, wiring);
         Bench b;
         std::vector<std::uint32_t> pins(type.pins, kOpen);

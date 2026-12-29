@@ -3,10 +3,12 @@
 
 #include "devices/device.h"
 #include "io/document.h"
+#include "net/mqtt.h"
 
 #include <QPainter>
 #include <QString>
 
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -17,7 +19,7 @@ namespace app {
 // Looks of the component types. A type of core::Registry becomes usable in the
 // editor by adding one entry in symbols.cpp, or in chip_symbols.cpp for a chip.
 // Those of analog::partTypes() are in analog_symbols.cpp, device_symbols.cpp,
-// board_symbols.cpp, module_symbols.cpp, display_symbols.cpp and motor_symbols.cpp.
+// board_symbols.cpp, module_symbols.cpp, display_symbols.cpp, motor_symbols.cpp and network_symbols.cpp.
 
 struct SymbolColors {
   QColor line = {};
@@ -40,6 +42,9 @@ struct SymbolState {
   std::span<const double> currents = {}; // into each pin, the average since the last frame
   double light = 0;                  // of the LED on a board or module
   const devices::Picture *picture = nullptr; // of a display that has power
+  const std::map<std::string, std::string> *texts = nullptr; // see io::Component::texts
+  const net::Widget *widget = nullptr; // of a part of the dashboard, while simulated
+  double now = 0;                    // for its curve
 };
 
 // A key of a key pad, or where one of the sliders is to stand, in percent.
@@ -68,6 +73,8 @@ struct Symbol {
   void (*icon)(QPainter &, const SymbolColors &) = nullptr;
   // For parts with a number to choose: the one at a point of the symbol.
   std::optional<Choice> (*numberAt)(QPointF) = nullptr;
+  // For a switch that is only a part of the symbol: whether a point is on it.
+  bool (*toggleAt)(QPointF) = nullptr;
 };
 
 const std::vector<Symbol> &symbols();              // in palette order

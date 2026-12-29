@@ -113,6 +113,7 @@ Circuit findCircuit(const Document &doc, const core::Registry &registry) {
     circuit.analogParts.push_back({type, component.values, setting, netsOf(id)});
     for (std::size_t i = 1; i < type->sliders(); ++i) circuit.analogParts.back().more.push_back(i < component.params.data.size() ? component.params.data[i] / 100.0 : type->quantityOf(i).start / 100.0);
     circuit.analogItems.push_back(id);
+    circuit.analogWords.push_back({component.label, component.texts});
   }
   for (const auto &[id, wire] : doc.wires) circuit.wireNets[id] = netOf(wire.a);
   for (const auto &[id, junction] : doc.junctions) circuit.junctionNets[id] = netOf(WireEnd::ofJunction(id));

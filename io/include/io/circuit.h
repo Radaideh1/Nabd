@@ -29,6 +29,11 @@ struct Circuit {
   std::vector<Part> parts = {}; // digital ones, in order of item id
   std::vector<analog::Part> analogParts = {};
   std::vector<ItemId> analogItems = {}; // the same order
+  struct Words { // what the user called it, and Component::texts
+    std::string label = {};
+    std::map<std::string, std::string> texts = {};
+  };
+  std::vector<Words> analogWords = {}; // the same order; can be left out at the end
 
   // Nets from digitalNets on belong to analog parts only. On a net below that
   // with an analog part both engines meet, see bridge.h.

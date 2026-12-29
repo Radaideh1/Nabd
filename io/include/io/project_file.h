@@ -16,7 +16,8 @@ namespace io {
 // written as version 2, which older programs can read.
 // Version 4 added parts that keep something, with "memory" in Base64. In the same
 // way a project without them stays version 2 or 3.
-inline constexpr int kFormatVersion = 4;
+// Version 5 added parts of the network, with "texts", in the same way.
+inline constexpr int kFormatVersion = 5;
 
 // Longest component name that is accepted, in bytes of UTF-8.
 inline constexpr std::size_t kMaxLabelBytes = 400;

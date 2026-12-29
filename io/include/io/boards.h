@@ -4,6 +4,7 @@
 #include "analog/solver.h"
 #include "devices/device.h"
 #include "io/circuit.h"
+#include "io/wireless.h"
 #include "mcu/machine.h"
 
 #include <functional>
@@ -40,7 +41,7 @@ public:
   // Those that stay the same go on; one with another program starts at `now`.
   void set(const Circuit &circuit, const Programs &programs, double now);
   void restart(double now); // all of them
-  bool empty() const { return boards_.empty() && devices_.empty(); }
+  bool empty() const { return boards_.empty() && devices_.empty() && !wireless_->hasParts(); }
 
   // Puts what the pins do now into the analog parts.
   void drive(std::vector<analog::Part> &parts) const;
@@ -61,10 +62,14 @@ public:
   // is there, and still after it is gone. No bytes: as good as new.
   void setMemory(ItemId item, std::vector<std::uint8_t> bytes);
   std::vector<std::uint8_t> memory(ItemId item) const;
-  void forgetAll() { memories_.clear(); }
+  void forgetAll() { memories_.clear(); if (boards_.empty()) wireless_ = std::make_unique<Wireless>(); } // before another project
 
   mcu::Machine *machine(ItemId item); // null without a program
   const mcu::Machine *machine(ItemId item) const { return const_cast<Boards *>(this)->machine(item); }
+
+  // The network that the boards and the parts without pins share.
+  Wireless &wireless() { return *wireless_; }
+  const Wireless &wireless() const { return *wireless_; }
 
   // Whether a sensor has the voltage that it needs; empty for all other parts.
   std::optional<bool> hasPower(ItemId item) const;
@@ -108,6 +113,7 @@ private:
     bool stopped = false; // it waits for answer()
     bool ended = false;   // by a mistake
     std::vector<bool> levels = {}; // of each pin
+    bool radio = false;       // its program could use it
     unsigned opened = 0;      // so many serial ports are already checked
     bool mustStart() const { return type->enable < levels.size() && held == levels[type->enable]; }
     bool active() const { return !held && (!ended || stopped); }
@@ -121,6 +127,7 @@ private:
   mcu::Reply exchangeSpi(const One &one, const mcu::Transfer &transfer, double now);
   // Tells the program when a serial port is connected in a way that cannot work.
   void checkPorts(One &one);
+  std::unique_ptr<Wireless> wireless_ = std::make_unique<Wireless>(); // the machines point into it
   std::vector<One> boards_;
   std::vector<Gadget> devices_;
   std::map<ItemId, std::vector<std::uint8_t>> memories_; // of all that has no power now

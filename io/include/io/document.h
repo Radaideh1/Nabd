@@ -39,6 +39,8 @@ struct Component {
   std::map<std::string, std::string> moreCode = {}; // its other files by their names, see isCodeName()
   // What it keeps without power, in bytes that only the part itself understands.
   std::vector<std::uint8_t> memory = {};
+  // Parts of the network: names, passwords, topics and pages, see NetworkPart. UTF-8.
+  std::map<std::string, std::string> texts = {};
   bool operator==(const Component &) const = default;
 };
 

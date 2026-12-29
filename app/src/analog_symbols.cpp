@@ -323,6 +323,7 @@ void addAnalogSymbols(std::vector<Symbol> &all) {
   addModuleSymbols(all);
   addDisplaySymbols(all);
   addMotorSymbols(all);
+  addNetworkSymbols(all);
   addSensorSymbols(all);
   addOutputSymbols(all);
 }

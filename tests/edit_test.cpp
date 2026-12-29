@@ -35,7 +35,7 @@ void branch(Document &doc, ItemId wireId, Point at, WireEnd to) {
 TEST_CASE("every component of the engine has a matching symbol", "[edit]") {
   core::Registry registry;
   core::registerComponents(registry);
-  CHECK(symbols().size() == 378);
+  CHECK(symbols().size() == 386);
   for (const Symbol &s : symbols()) {
     CAPTURE(s.type);
     for (std::uint32_t inputs = 2; inputs <= (s.variableInputs ? 8u : 2u); ++inputs) {
@@ -202,8 +202,11 @@ static void checkRandomEdits(std::uint32_t firstSeed) {
     std::vector<Document> history{editor.document()};
     for (int step = 0; step < 120; ++step) {
       Document doc = editor.document();
-      std::vector<ItemId> all, wires;
-      for (const auto &[id, c] : doc.components) all.push_back(id);
+      std::vector<ItemId> all, wires, withPins; // parts of the network have no pins
+      for (const auto &[id, c] : doc.components) {
+        all.push_back(id);
+        if (pinCount(c) > 0) withPins.push_back(id);
+      }
       for (const auto &[id, w] : doc.wires) wires.push_back(id);
       Ids some;
       for (const ItemId id : all)
@@ -212,12 +215,12 @@ static void checkRandomEdits(std::uint32_t firstSeed) {
         if (pick(4) == 0) some.insert(id);
       const Point delta{pick(21) - 10, pick(21) - 10};
       const auto anyPin = [&] {
-        const ItemId id = all[static_cast<std::size_t>(pick(all.size()))];
+        const ItemId id = withPins[static_cast<std::size_t>(pick(withPins.size()))];
         return pin(id, static_cast<std::uint32_t>(pick(pinCount(doc.components.at(id)))));
       };
 
       const int action = pick(12);
-      if (all.size() < 3 || action == 0) {
+      if (all.size() < 3 || withPins.empty() || action == 0) {
         const Symbol &s = symbols()[static_cast<std::size_t>(pick(symbols().size()))];
         connectTouchingPins(doc, {addComponent(doc, s.type, {pick(60), pick(40)})});
       } else if (action <= 3) {

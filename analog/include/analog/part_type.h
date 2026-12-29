@@ -158,6 +158,7 @@ struct PartType {
   // Its sources are only inside, to describe how it behaves. Without others it does
   // nothing, so a missing ground is not worth a message.
   bool needsSupply = false;
+  bool startsOn = false;   // of a switch: closed when it is new
   bool manyLights = false; // the current of each pin is worth showing
 
   std::size_t sliders() const { return setting == Setting::Slider ? 1 + more.size() : 0; }

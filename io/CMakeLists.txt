@@ -7,7 +7,7 @@ FetchContent_Declare(nlohmann_json
   SYSTEM)
 FetchContent_MakeAvailable(nlohmann_json)
 
-add_library(io STATIC src/boards.cpp src/bridge.cpp src/circuit.cpp src/project_file.cpp)
+add_library(io STATIC src/boards.cpp src/bridge.cpp src/circuit.cpp src/project_file.cpp src/wireless.cpp)
 target_include_directories(io PUBLIC include)
 target_link_libraries(io PUBLIC analog core devices mcu net PRIVATE nlohmann_json::nlohmann_json)
 enable_warnings(io)

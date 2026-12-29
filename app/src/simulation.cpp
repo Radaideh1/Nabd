@@ -494,6 +494,11 @@ std::optional<double> Simulation::wireVoltage(io::ItemId wire) const {
   return analog_.solution().voltages.at(it->second);
 }
 
+void Simulation::browse(const std::string &address, std::optional<std::string> form) {
+  boards_.wireless().browse(address, analog_.time(), std::move(form));
+  emit valuesChanged();
+}
+
 std::string Simulation::reading(io::ItemId component) const {
   const analog::Part *part = analogPart(component);
   if (const auto turn = boards_.turn(component, analog_.time())) {
@@ -514,6 +519,7 @@ std::string Simulation::reading(io::ItemId component) const {
 
 QString Simulation::details(io::ItemId component) const {
   const analog::Part *part = analogPart(component);
+  if (io::findNetworkPart(part ? part->type->id : std::string_view())) return tr("Double-click to change it");
   if (!part || part->type->pins < 2) return {};
   if (const Program *p = program(component)) return p->translated ? tr("Double-click for its program and what it sends") : tr("Double-click to choose its program");
   const analog::PartResult &result = analog_.solution().parts.at(*circuit_.analogPartOf(component));

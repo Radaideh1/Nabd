@@ -116,6 +116,10 @@ void EditorScene::updateValues() {
     values.faulty = simulation_.faulty(id);
     if (const auto *program = simulation_.program(id)) values.light = program->light, values.color = program->color;
     if (simulation_.hasPower(id) == true) values.light = 1, values.picture = simulation_.picture(id);
+    if (const net::Widget *widget = simulation_.widget(id)) {
+      values.widget = *widget;
+      if (!widget->history.empty() && editor_.document().components.contains(id) && editor_.document().components.at(id).type == "dash_curve") values.now = simulation_.analogTime();
+    }
     item->setValues(std::move(values));
   }
 }
@@ -204,6 +208,16 @@ void EditorScene::setValues(io::ItemId component, const std::vector<double> &val
   io::Document next = editor_.document();
   edit::setValues(next, component, values);
   editor_.apply(tr("Change value"), next);
+}
+
+void EditorScene::setTexts(io::ItemId component, const std::map<std::string, std::string> &texts, const std::vector<double> &values) {
+  cancel();
+  io::Document next = editor_.document();
+  const auto it = next.components.find(component);
+  if (it == next.components.end()) return;
+  it->second.texts = texts;
+  it->second.values = values;
+  editor_.apply(tr("Change part"), next);
 }
 
 void EditorScene::setProgram(io::ItemId component, const std::string &code, const std::string &file, const mcu::Files &more) {
@@ -519,9 +533,10 @@ void EditorScene::mouseReleaseEvent(QGraphicsSceneMouseEvent *event) {
     if (selectOnlyPressed_) select({pressedItem_});
     releasePressedButton();
     if (!operatePressed_) return;
-    simulation_.toggle(pressedItem_);
-    if (const auto pad = components_.find(pressedItem_); pad != components_.end()) {
-      const Symbol *symbol = findSymbol(editor_.document().components.at(pressedItem_).type);
+    const auto pad = components_.find(pressedItem_);
+    const Symbol *symbol = pad == components_.end() ? nullptr : findSymbol(editor_.document().components.at(pressedItem_).type);
+    if (!symbol || !symbol->toggleAt || symbol->toggleAt(pad->second->mapFromScene(at) / kGrid)) simulation_.toggle(pressedItem_);
+    if (symbol) {
       if (const auto choice = symbol->numberAt ? symbol->numberAt(pad->second->mapFromScene(at) / kGrid) : std::nullopt)
         simulation_.choose(pressedItem_, *choice);
     }
@@ -550,7 +565,14 @@ void EditorScene::mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event) {
   if (event->button() == Qt::LeftButton && mode_ == Mode::Idle && !anchorAt(at, !wireTool_)) {
     // Switches and buttons are often clicked fast; those are named with F2.
     const DocumentItem *item = itemUnder(at);
-    if (item && components_.contains(item->id()) && !simulation_.inputPosition(item->id()) && !simulation_.number(item->id()) && !simulation_.hasKeys(item->id())) {
+    const auto operates = [&](io::ItemId id) {
+      const io::Component &c = editor_.document().components.at(id);
+      const Symbol *symbol = findSymbol(c.type);
+      const QPointF place = item->mapFromScene(at) / kGrid;
+      if (io::findNetworkPart(c.type)) return (symbol->toggleAt && symbol->toggleAt(place)) || (symbol->numberAt && symbol->numberAt(place));
+      return simulation_.inputPosition(id) || simulation_.number(id) || simulation_.hasKeys(id);
+    };
+    if (item && components_.contains(item->id()) && !operates(item->id())) {
       select({item->id()});
       event->accept();
       emit detailsRequested();

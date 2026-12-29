@@ -73,6 +73,11 @@ public:
   // Whether a sensor for programs has its supply; empty for all other parts.
   std::optional<bool> hasPower(io::ItemId component) const { return boards_.hasPower(component); }
   std::optional<devices::Picture> picture(io::ItemId component) const { return boards_.picture(component, analog_.time()); } // of a display with power
+  const net::Widget *widget(io::ItemId component) const { return boards_.wireless().widget(component); } // of the dashboard
+  // The network of the boards, and the browser of the user in it.
+  const net::Network &network() const { return boards_.wireless().network(); }
+  void browse(const std::string &address, std::optional<std::string> form = {});
+  const net::Browser::Page &page() const { return boards_.wireless().page(); }
   // More about how it looks, see SymbolState.
   void describe(io::ItemId component, std::string &chosen, bool &moved, double &turn, std::vector<double> &currents) const;
 
