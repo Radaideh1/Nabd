@@ -40,6 +40,7 @@ QString described(const mcu::Talk &t) {
   switch (t.bus) {
   case mcu::Talk::Bus::I2c: text += QString("I²C%1 0x%2  ").arg(t.port > 0 ? QString::number(t.port) : " ").arg(QString("%1").arg(t.address, 2, 16, QLatin1Char('0')).toUpper()); break;
   case mcu::Talk::Bus::Spi: text += "SPI        "; break;
+  case mcu::Talk::Bus::Lights: text += QString("LEDs %1    ").arg(t.port, 2); break;
   case mcu::Talk::Bus::Uart: text += QString("Serial%1    ").arg(t.port); break;
   }
   text += bytes("→", t.out);
@@ -57,7 +58,7 @@ QString described(const mcu::Talk &t) {
     }
     text += '"' + letters + '"';
   }
-  if (!t.good) text += t.bus == mcu::Talk::Bus::I2c ? BoardPanel::tr("✗ no answer") : BoardPanel::tr("✗ not understood");
+  if (!t.good) text += t.bus == mcu::Talk::Bus::I2c ? BoardPanel::tr("✗ no answer") : t.bus == mcu::Talk::Bus::Lights ? BoardPanel::tr("✗ no LEDs") : BoardPanel::tr("✗ not understood");
   return text;
 }
 

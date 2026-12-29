@@ -228,6 +228,7 @@ struct Machine::State {
   std::uint32_t transferTo = 0; // where its answer goes
   int transferPort = 0;
   std::int64_t transferClock = 0;
+  std::string lightsNote = {}; // if there are none
   std::vector<Talk> talks = {}; // of these and of the ports
 
   // Serial1, Serial2 and those of SoftwareSerial. Number 0 is Serial itself, which
@@ -638,6 +639,19 @@ struct Machine::State {
     return p;
   }
   void drive(Pin &p, bool high) { change(p, {PinState::Mode::Output, high ? board.volts : 0.0, 0, 0}); }
+  // Colours for LEDs, over this pin.
+  void sendLights(std::int64_t number, std::vector<std::uint8_t> bytes) {
+    lightsNote.clear();
+    Pin *p = findOutput(number);
+    if (!p) return;
+    endPulses(*p);
+    drive(*p, false);
+    Transfer next;
+    next.isLights = true;
+    next.mosi = transferPort = static_cast<int>(number);
+    next.out = std::move(bytes);
+    transfer = std::move(next);
+  }
   void endPulses(Pin &p) {
     p.isPulsed = false;
     p.channel = -1;
@@ -1421,7 +1435,21 @@ void Machine::State::library(const Instruction &i) {
   case Lib::ColorWrite: {
     const auto level = [&](int n) { return static_cast<std::uint8_t>(std::clamp<std::int64_t>(whole(n), 0, 255)); };
     if (board.colorPin >= 0 && (whole(0) == board.colorNumber || whole(0) == board.colorPin)) color = {level(1), level(2), level(3)};
-    else note(board.colorPin >= 0 ? "There is no RGB LED at GPIO " + std::to_string(whole(0)) + ". That of the board is RGB_BUILTIN." : "This board has no RGB LED for rgbLedWrite().");
+    if (board.colorPin >= 0 && whole(0) == board.colorNumber) break;
+    sendLights(whole(0), {level(2), level(1), level(3)}); // green comes first
+    if (whole(0) != board.colorPin) lightsNote = (board.colorPin >= 0 ? "There is no RGB LED at GPIO " + std::to_string(whole(0)) + ". That of the board is RGB_BUILTIN." : "This board has no RGB LED for rgbLedWrite().");
+    break;
+  }
+  case Lib::Lights: { // pin, bytes, their number
+    const auto count = static_cast<std::size_t>(std::clamp<std::int64_t>(whole(2), 0, 65536));
+    if (count == 0) break;
+    const std::uint8_t *from = bytesAt(address(1), count);
+    std::vector<std::uint8_t> bytes(from, from + count);
+    const bool isOwn = board.colorPin >= 0 && (whole(0) == board.colorNumber || whole(0) == board.colorPin);
+    if (isOwn && count >= 3) color = {bytes[1], bytes[0], bytes[2]};
+    if (isOwn && whole(0) == board.colorNumber) break;
+    sendLights(whole(0), std::move(bytes));
+    if (!isOwn) lightsNote = "No LEDs are connected to GPIO " + std::to_string(whole(0)) + ". Their DIN belongs there, directly or with a resistor of up to 4.7 k\u03A9.";
     break;
   }
   case Lib::LedcSetup: {
@@ -2267,7 +2295,8 @@ void Machine::answer(const Reply &reply) {
   s.transfer.reset();
   if (!reply.note.empty()) s.note(reply.note);
   using Kind = Reply::Kind;
-  Talk talk{done.isSpi ? Talk::Bus::Spi : Talk::Bus::I2c, s.transferPort, s.time, s.time, done.isSpi ? -1 : done.address, {}, {}, 0, reply.kind == Kind::Done};
+  if (done.isLights && reply.kind == Kind::NoAnswer && reply.note.empty() && !s.lightsNote.empty()) s.note(s.lightsNote);
+  Talk talk{done.isLights ? Talk::Bus::Lights : done.isSpi ? Talk::Bus::Spi : Talk::Bus::I2c, s.transferPort, s.time, s.time, done.isSpi || done.isLights ? -1 : done.address, {}, {}, 0, reply.kind == Kind::Done};
   const std::size_t kept = std::min(done.out.size(), kTalkBytes); // a picture has many thousands of them
   talk.out.assign(done.out.begin(), done.out.begin() + static_cast<std::ptrdiff_t>(kept));
   talk.more = done.out.size() - kept;
@@ -2277,6 +2306,8 @@ void Machine::answer(const Reply &reply) {
     s.add(std::move(talk));
     s.sleep(duration, false);
   };
+  // Three colours with 8 bits of 1.25 us, and a pause that tells the LEDs to show them.
+  if (done.isLights) return finish(static_cast<std::int64_t>(done.out.size()) * 10 * kMicrosecond + 50 * kMicrosecond);
   if (done.isSpi) {
     const std::size_t count = std::min(done.in, reply.in.size());
     if (count > 0) std::memcpy(s.toWrite(s.transferTo, count), reply.in.data(), count);

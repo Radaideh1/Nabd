@@ -91,6 +91,7 @@ constexpr Measure kCard[] = {{"Supply", 0, 1}, {"SCK", 2, 1}, {"MISO", 3, 1}, {"
 constexpr Measure kFlash[] = {{"Supply", 0, 1}, {"CLK", 5, 1}, {"DO", 3, 1}, {"DI", 4, 1}, {"CS", 2, 1}, {"Current", 0}};
 constexpr Measure kParallel[] = {{"Supply", 1, 0}, {"V0", 2, 0}, {"RS", 3, 0}, {"E", 5, 0}, {"Light", 14}};
 constexpr Measure kDigits[] = {{"Supply", 2, 3}, {"CLK", 0, 3}, {"DIO", 1, 3}, {"Current", 2}};
+constexpr Measure kStrip[] = {{"Supply", 0, 1}, {"Current", 0}};
 constexpr Measure kShifted[] = {{"Supply", 0, 1}, {"DIN", 2, 1}, {"CS", 3, 1}, {"CLK", 4, 1}, {"Current", 0}};
 constexpr Measure kColourful[] = {{"Supply", 0, 1}, {"CS", 2, 1}, {"DC", 4, 1}, {"LED", 7, 1}, {"Current", 0}};
 constexpr Measure kOnPort[] = {{"Supply", 0, 1}, {"RX", 2, 1}, {"TX", 3, 1}, {"PWM", 4, 1}, {"Current", 0}};
@@ -287,6 +288,14 @@ void buildDigits(const Part &p, Builder &b) {
 }
 double digitsLoad(const Part &, const PartResult &r) { return r.voltages[2] && r.voltages[3] ? std::abs(*r.voltages[2] - *r.voltages[3]) / kMostSupply : 0; }
 template <int Milliamperes> void buildShifted(const Part &p, Builder &b) { addSupply(p, b, 1, Milliamperes); }
+// 5V, GND, DIN and DOUT. What it takes depends on its colours; with less voltage it gets less.
+template <int Count> void buildStrip(const Part &p, Builder &b) {
+  if (p.nets[2] != Part::kOpen && p.nets[1] != Part::kOpen) b.resistor(2, 1, 1e6);
+  if (p.nets[0] == Part::kOpen || p.nets[1] == Part::kOpen) return;
+  const double amperes = !p.drives.empty() && p.drives[0].kind == Drive::Kind::Current ? p.drives[0].amperes : 0.001 * Count;
+  b.resistor(0, 1, 5 / amperes);
+  if (p.nets[3] != Part::kOpen) addDrives(p, b, 1);
+}
 // Four rows and four columns, with a contact between each two.
 void buildKeys(const Part &p, Builder &b) {
   const auto keys = static_cast<unsigned>(p.setting);
@@ -379,6 +388,8 @@ constexpr PartType kTypes[] = {
     {.id = "max7219", .pins = 5, .build = buildShifted<60>, .load = voltageLoad<1>, .measures = kShifted, .needsSupply = true},
     {.id = "max7219x4", .pins = 5, .build = buildShifted<200>, .load = voltageLoad<1>, .measures = kShifted, .needsSupply = true},
     {.id = "max7219digits", .pins = 5, .build = buildShifted<60>, .load = voltageLoad<1>, .measures = kShifted, .needsSupply = true},
+    {.id = "ws2812strip", .pins = 4, .build = buildStrip<8>, .load = voltageLoad<1>, .measures = kStrip, .needsSupply = true},
+    {.id = "ws2812ring", .pins = 4, .build = buildStrip<16>, .load = voltageLoad<1>, .measures = kStrip, .needsSupply = true},
     {.id = "keypad", .pins = 8, .build = buildKeys, .setting = Setting::Keys, .needsSupply = true},
 };
 

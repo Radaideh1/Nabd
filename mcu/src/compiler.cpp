@@ -439,7 +439,7 @@ Compiled compile(std::string_view source, const Board &board, const Files &files
     std::size_t size = source.size();
     for (const auto &[name, text] : files) size += text.size();
     if (size >= kMaxSource || files.size() > kMaxFiles) fail(0, "The program is too long.");
-    const std::unique_ptr<Source> parsed = parse(tokenize(source, board, files));
+    const std::unique_ptr<Source> parsed = parse(tokenize(source, board, files), board);
     const std::shared_ptr<Program> program = translation::Compiler(*parsed, board).run();
     for (const auto &[name, text] : files) program->files.push_back(name);
     return {program, {}};

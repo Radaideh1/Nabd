@@ -9,8 +9,8 @@ namespace mcu {
 
 // Something that went over the wires between a program and another chip.
 struct Talk {
-  enum class Bus : std::uint8_t { I2c, Spi, Uart } bus = Bus::I2c;
-  int port = 0;       // 0 for Wire and SPI, 1 for Wire1, Serial1 ...
+  enum class Bus : std::uint8_t { I2c, Spi, Uart, Lights } bus = Bus::I2c;
+  int port = 0;       // 0 for Wire and SPI, 1 for Wire1, Serial1 ...; the pin of LEDs
   std::int64_t start = 0, end = 0; // nanoseconds, as Machine::time()
   int address = -1;   // I2C
   std::vector<std::uint8_t> out = {}, in = {}; // to the other chip, and from it

@@ -482,3 +482,32 @@ TEST_CASE("a key of the key pad is held by the mouse, and an LCD with sixteen wi
   w.sim.advance(0.02);
   CHECK(w.sim.numbers(pad).empty());
 }
+
+TEST_CASE("a strip and a ring of LEDs show their colours", "[boards-ui]") {
+  Lab w;
+  w.window.resize(1300, 1000);
+  const ItemId board = w.drop("esp32", {0, 22}), strip = w.drop("ws2812strip", {-16, -4}), ring = w.drop("ws2812ring", {16, -4});
+  const auto pins = io::findBoard("esp32")->pins;
+  const auto pin = static_cast<std::uint32_t>(std::find(pins.begin(), pins.end(), 4) - pins.begin());
+  io::Document doc = w.doc();
+  const auto wire = [&](WireEnd a, WireEnd b) { edit::addWire(doc, a, b, edit::route(doc, edit::routeEnd(doc, a), edit::routeEnd(doc, b))); };
+  for (const ItemId part : {strip, ring}) {
+    wire(WireEnd::ofPin(board, 14), WireEnd::ofPin(part, 0));
+    wire(WireEnd::ofPin(board, 13), WireEnd::ofPin(part, 1));
+  }
+  wire(WireEnd::ofPin(board, pin), WireEnd::ofPin(strip, 2));
+  wire(WireEnd::ofPin(strip, 3), WireEnd::ofPin(ring, 2));
+  w.window.editor().apply("wires", doc);
+  w.sim.setProgramText(board, "#include <FastLED.h>\nCRGB leds[24];\nvoid setup() { FastLED.addLeds<WS2812B, 4, GRB>(leds, 24); fill_rainbow(leds, 24, 0, 11); leds[3] = CRGB::Black; leds[5] = CRGB(8, 0, 0); FastLED.show(); }\nvoid loop() { delay(10); }");
+  REQUIRE(w.sim.program(board)->translated);
+  w.run(0.1);
+  w.window.scene().select({});
+  w.view.fitCircuit();
+  w.screenshot("led-strips");
+  const auto lit = w.sim.picture(ring);
+  REQUIRE(lit);
+  CHECK(std::none_of(lit->colours.begin(), lit->colours.end(), [](std::uint32_t c) { return c == 0; }));
+  w.window.board().showBoard(board);
+  w.window.board().findChild<QTabWidget *>()->setCurrentIndex(1);
+  w.run(0.1);
+}

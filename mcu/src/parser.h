@@ -3,9 +3,10 @@
 
 #include "ast.h"
 #include "lexer.h"
+#include "mcu/board.h"
 
 namespace mcu {
 
-std::unique_ptr<Source> parse(std::vector<Token> tokens);
+std::unique_ptr<Source> parse(std::vector<Token> tokens, const Board &board);
 
 } // namespace mcu

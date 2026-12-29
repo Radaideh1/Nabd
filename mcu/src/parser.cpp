@@ -38,7 +38,7 @@ const std::set<std::string, std::less<>> kKeywords{"if", "else", "while", "do", 
 
 class Parser : public Source {
 public:
-  explicit Parser(std::vector<Token> tokens) : t_(standard(std::move(tokens))) {
+  Parser(std::vector<Token> tokens, const Board &board) : board_(board), t_(standard(std::move(tokens))) {
     while (now().kind != TKind::End) {
       if (accept(";")) continue;
       topLevel();
@@ -376,6 +376,7 @@ private:
     const auto v = constantOf(e, [this](const std::string &name) -> std::optional<std::int64_t> {
       if (const auto it = numbers_.find(name); it != numbers_.end()) return it->second;
       if (const Constant *c = findConstant(name)) return c->value;
+      if (const std::int64_t v = board_.constant(name); v >= 0) return v; // RGB_BUILTIN, SDA
       return std::nullopt;
     });
     if (!v) fail(e.line, "A number between < > must be known before the program runs.");
@@ -730,7 +731,11 @@ private:
     base = std::move(d.type);
     const std::string name = std::move(d.name);
     if (now().is("(") && !base.function) base = shape(std::move(base), false); // typedef void Name(int);
-    if (accept("[")) {
+    const bool isList = !d.sizes.empty(); // typedef void (*Names[])();
+    if (d.sizes.size() > 1) fail(line, "This typedef can have only one [ ].");
+    if (isList && d.sizes[0]) base.array = static_cast<std::uint32_t>(std::clamp<std::int64_t>(known(*d.sizes[0]), 1, 65536));
+    if (isList && !d.sizes[0]) base.isOpenArray = true;
+    if (!isList && accept("[")) {
       if (now().kind != TKind::Whole || now().whole < 1 || now().whole > 65536) fail(line, "This typedef needs a number in its [ ].");
       base.array = static_cast<std::uint32_t>(now().whole);
       ++at_;
@@ -756,6 +761,7 @@ private:
       p.type = type();
       pointers(p.type);
       p.line = now().line;
+      if (p.type.isOpenArray) fail(p.line, "An array of functions is not supported as a parameter.");
       if (startsFunction()) {
         Declarator d = functionPointer(std::move(p.type));
         p.type = std::move(d.type), p.name = std::move(d.name);
@@ -878,6 +884,7 @@ private:
   template <typename List> void variables(List &list, const TypeName &base, Declarator first, bool isStatic, bool isExtern = false) {
     for (Declarator d = std::move(first);;) {
       Variable v{d.line, std::move(d.type), std::move(d.name), std::move(d.sizes), nullptr, isStatic};
+      if (std::exchange(v.type.isOpenArray, false)) v.sizes.push_back(nullptr);
       sizes(v.sizes);
       if (accept("=")) v.start = now().is("{") ? list_() : assignment();
       else if (now().is("{")) v.start = list_();
@@ -1602,6 +1609,7 @@ private:
     return e;
   }
 
+  const Board &board_;
   std::vector<Token> t_;
   std::size_t at_ = 0;
   int depth_ = 0;
@@ -1677,6 +1685,6 @@ private:
 
 } // namespace
 
-std::unique_ptr<Source> parse(std::vector<Token> tokens) { return std::make_unique<Parser>(std::move(tokens)); }
+std::unique_ptr<Source> parse(std::vector<Token> tokens, const Board &board) { return std::make_unique<Parser>(std::move(tokens), board); }
 
 } // namespace mcu

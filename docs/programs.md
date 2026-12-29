@@ -123,7 +123,7 @@ the same program runs on a real board after installing those in the Arduino soft
 | `Adafruit_PWMServoDriver.h` | sixteen servos or lamps (PCA9685) | I²C, 0x40 to 0x4F |
 | `Stepper.h` | stepper motors at two or four pins, `step()` waits | any that can be outputs |
 | `AccelStepper.h` | stepper motors that start and stop softly, also with STEP and DIR | any that can be outputs |
-| `Adafruit_NeoPixel.h` | the RGB LED of a board | `RGB_BUILTIN` |
+| `Adafruit_NeoPixel.h`, `FastLED.h` | strips and rings of WS2812B, and the RGB LED of a board | any that can be an output; `RGB_BUILTIN` |
 
 The HC-SR04 needs no library: `pulseIn()` measures its echo. The ACS712 and the GP2Y0A21 need only `analogRead()`, and an interrupt counts the pulses of the flow sensor, the anemometer and the rain gauge. Every sensor can also be used without a library, with `Wire` and the registers of its data sheet.
 
@@ -160,6 +160,16 @@ SPI and more pins:
 - An open RST of a MCP23017 or TCA9548A counts as HIGH here, as on a module with its resistor.
 - Two sensors with the same address work behind a TCA9548A: choose one of its ways, then talk to the sensor.
 - `eCO₂` of SGP30 and CCS811 is calculated from vapours. Only SCD41 and MH-Z19B measure CO₂.
+
+LED strips and rings (WS2812B):
+
+- They need 5 V and GND, and DIN at a pin of the board, directly or with the usual resistor of 330 Ω. DOUT goes to DIN of the next one; the program then counts all of them as one long strip.
+- Nothing can be seen before `show()`. The LEDs keep their colours while the board starts again, and lose them with their supply.
+- The order of the colours is `GRB`. In FastLED `NEOPIXEL` knows that; `addLeds<WS2812B, 4>` without `GRB` takes red for green, as on a real one.
+- Each LED takes up to 60 mA. All 24 of a strip and a ring in white need 1.4 A, which is too much for USB: use `setBrightness()`, `FastLED.setMaxPowerInVoltsAndMilliamps(5, 500)`, or a supply of their own with a common GND. The simulator shows the current but does not warn.
+- FastLED knows here: `CRGB`, `CHSV`, `fill_rainbow`, `fill_solid`, `fadeToBlackBy`, `beatsin8`, palettes with 16 colours, `EVERY_N_MILLISECONDS` and their neighbours. Missing: noise, `CRGBSet`, palettes made with `DEFINE_GRADIENT_PALETTE`,
+  the names `.red`, `.green`, `.blue` (use `.r`, `.g`, `.b`), and LEDs with a clock wire such as APA102. It does not dither.
+- 3.3 V at DIN with a supply of 5 V works here and nearly always on a desk. The data sheet asks for 3.5 V, so a long wire can need a level shifter.
 
 Distance, position, weight and weather:
 

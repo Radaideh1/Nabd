@@ -35,7 +35,7 @@ struct PinState {
   bool operator==(const PinState &) const = default;
 };
 
-// What a program sends to another chip over I2C or SPI, and wants back from it.
+// What a program sends to other chips over I2C or SPI or to a strip of LEDs, and wants back from it.
 struct Transfer {
   int sda = -1, scl = -1; // numbers of its pins
   int address = 0;        // 7 bits
@@ -49,6 +49,10 @@ struct Transfer {
   double hertz = 0;
   int mode = 0;
   bool lowFirst = false; // the lowest bit of each byte
+
+  // LEDs as WS2812B: all colours at once, at the one pin `mosi`. NoAnswer means that
+  // nothing is there.
+  bool isLights = false;
 };
 struct Reply {
   enum class Kind : std::uint8_t {

@@ -97,6 +97,8 @@ constexpr DeviceType kTypes[] = {
     onSpi("max7219", makeMatrix),
     onSpi("max7219x4", makeFourMatrices),
     onSpi("max7219digits", makeEightDigits),
+    {.id = "ws2812strip", .lowest = 3.0, .highest = 5.5, .supply = 0, .ground = 1, .listens = 0b100, .make = makeStrip, .lights = {2, 3}},
+    {.id = "ws2812ring", .lowest = 3.0, .highest = 5.5, .supply = 0, .ground = 1, .listens = 0b100, .make = makeRing, .lights = {2, 3}},
     {"sg90", 4.0, 6.0, 0, 1, kNone, kNone, 1 << 2, makeSg90, true},
     {"mg996r", 4.5, 7.2, 0, 1, kNone, kNone, 1 << 2, makeMg996r, true},
     {"fs90r", 4.0, 6.5, 0, 1, kNone, kNone, 1 << 2, makeEndless},

@@ -34,7 +34,7 @@ an SD card with the time, and they are still there after a reset.
 - [ ] **4. LCD with parallel wires and key pad.** The LCD with its contrast at V0, 4x4 keys held by the mouse; `LiquidCrystal.h`, `Keypad.h`. Tests: 4 and 8 wires, RW open, two keys. Gauge 20, 21.
 - [ ] **5. Digits and matrix.** TM1637, MAX7219 with one and four matrices and with eight digits; `TM1637Display.h`, `LedControl.h`, `MD_Parola.h` with the usual effects. Gauge 40, 41.
 - [ ] **6. Colour TFT and SH1106.** ST7735, ST7789, ILI9341; their Adafruit libraries, `Adafruit_SH110X.h`. Tests: rotation, windows, colours, DC wrong. Gauge 24.
-- [ ] **7. WS2812B.** Strip of 8 and ring of 16, also behind each other; `Adafruit_NeoPixel.h` for many LEDs, `FastLED.h`. Gauge 23.
+- [x] **7. WS2812B.** Strip of 8 and ring of 16, also behind each other; `Adafruit_NeoPixel.h` for many LEDs, `FastLED.h`. Gauge 23.
 - [ ] **8. Examples.** The weather station with clock and card, and one for each group.
 - [ ] **9. End.** All tests in Release and Debug, `board_bench`, documents.
 
@@ -49,11 +49,10 @@ an SD card with the time, and they are still there after a reset.
 ## Where it stands (2026-12-29, paused)
 
 Done and committed locally, not pushed: Preferences and EEPROM; clocks and AT24C32; SD card and
-W25Q80; wired LCD and key pad; TM1637 and MAX7219; ST7735, ST7789, ILI9341 and SH1106.
-The gauge accepts 30 programs; 23 (FastLED) is missing.
+W25Q80; wired LCD and key pad; TM1637 and MAX7219; ST7735, ST7789, ILI9341 and SH1106; strip and ring of WS2812B with FastLED.
+The gauge accepts 31 programs, the aim of this phase.
 
-Left: WS2812B strip and ring (`Adafruit_NeoPixel.h` for many LEDs, `FastLED.h`, gauge 23);
-examples with the weather station that logs to an SD card; Debug suite and benchmark; looking at
+Left: examples with the weather station that logs to an SD card; Debug suite and benchmark; looking at
 the new symbols (clocks, SD card, flash, TM1637, MAX7219, colour displays) in the window;
 documentation (library, programs, iot, performance, decisions from 87, roadmap, CLAUDE.md, README).
 Tests that were adapted: counts of parts; `devices_test.cpp` allows SPI chips without an output;

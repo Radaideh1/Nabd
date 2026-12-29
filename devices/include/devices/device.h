@@ -54,6 +54,9 @@ public:
   virtual std::uint8_t exchange(const World &, std::uint8_t) { return 0xFF; }
   virtual double fastest(const World &) const { return std::numeric_limits<double>::infinity(); } // clock, in hertz
 
+  // --- Strips of LEDs: all bytes at once. Returns how many it keeps, the others go on ---
+  virtual std::size_t lights(const World &, std::span<const std::uint8_t>) { return 0; }
+
   // Of a switch for I2C: a bit for each of its ways that is open now.
   virtual std::uint32_t openWays() const { return 0; }
 
@@ -96,6 +99,9 @@ struct SpiPins {
   std::uint32_t clock = kNoPin, in = kNoPin, out = kNoPin, select = kNoPin; // `in`: what the chip hears
   unsigned modes = 0b1001; // a bit for each that it understands
 };
+struct LightPins {
+  std::uint32_t in = kNoPin, out = kNoPin; // colours for LEDs come in, and the rest goes out
+};
 struct UartPins {
   std::uint32_t rx = kNoPin, tx = kNoPin; // `rx`: what the sensor hears
   double baud = 9600;
@@ -118,6 +124,7 @@ struct DeviceType {
   using Uart = UartPins;
   Spi spi = {};
   Uart uart = {};
+  LightPins lights = {};
   std::uint32_t ways = kNone; // of a switch for I2C: the first of its pins SD0, SC0, SD1, SC1 ...
   std::uint32_t wayCount = 0;
 };

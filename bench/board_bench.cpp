@@ -49,6 +49,11 @@ void scale(io::Circuit &c) {
   add(c, "hx711", {3, 0, 4, 1, 7, 0, 8, 9, kNone, kNone});
   add(c, "loadcell", {7, 0, 8, 9});
 }
+void lights(io::Circuit &c) { // 24 at GPIO 4
+  add(c, "battery", {6, 0}, {5, 0.1});
+  add(c, "ws2812strip", {6, 0, 1, 7});
+  add(c, "ws2812ring", {6, 0, 7, kNone});
+}
 void laser(io::Circuit &c) { add(c, "vl53l0x", {3, 0, 5, 4, kNone}); }
 template <std::uint32_t Outputs> void sixteen(io::Circuit &c) {
   std::vector<std::uint32_t> nets{3, 0, 5, 4, kNone};
@@ -79,6 +84,7 @@ constexpr Case kCases[] = {
     {"servo that moves all the time", "#include <ESP32Servo.h>\nServo s; void setup() { s.attach(4); } void loop() { s.write(0); delay(500); s.write(180); delay(500); }", false, nullptr, servo},
     {"HX711 all the time", "#include <HX711.h>\nHX711 s; long v; void setup() { s.begin(21, 4); } void loop() { v = s.read(); }", false, nullptr, scale},
     {"VL53L0X all the time", "#include <VL53L0X.h>\nVL53L0X s; int v; void setup() { Wire.begin(); s.init(); s.startContinuous(); } void loop() { v = s.readRangeContinuousMillimeters(); }", false, nullptr, laser},
+    {"FastLED, 24 LEDs all the time", "#include <FastLED.h>\nCRGB l[24]; uint8_t h; void setup() { FastLED.addLeds<WS2812B, 4, GRB>(l, 24); } void loop() { fill_rainbow(l, 24, h++, 7); FastLED.show(); }", false, nullptr, lights},
     {"two tasks with a queue", "QueueHandle_t q; void a(void *p) { int i = 0; for (;;) { i++; xQueueSend(q, &i, portMAX_DELAY); vTaskDelay(1); } } void b(void *p) { int i; for (;;) { xQueueReceive(q, &i, portMAX_DELAY); digitalWrite(4, i & 64); } } void setup() { pinMode(4, OUTPUT); q = xQueueCreate(4, 4); xTaskCreate(a, \"a\", 2048, NULL, 1, NULL); xTaskCreate(b, \"b\", 2048, NULL, 1, NULL); } void loop() { delay(1000); }", false},
     {"four tasks that never wait", "volatile int n = 0; void a(void *p) { for (;;) n = n * 3 + 1; } void setup() { for (int i = 0; i < 4; i++) xTaskCreate(a, \"a\", 2048, NULL, 1, NULL); } void loop() { delay(1000); }", false},
     {"PCA9685, 3 outputs, 50 Hz", "#include <Adafruit_PWMServoDriver.h>\nAdafruit_PWMServoDriver p; void setup() { p.begin(); p.setPWMFreq(50); for (int i = 0; i < 3; i++) p.setPWM(i, 0, 200 + 100 * i); } void loop() { delay(1000); }", false, nullptr, sixteen<3>},

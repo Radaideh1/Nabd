@@ -420,6 +420,43 @@ mcu::Reply Boards::exchangeSpi(const One &one, const mcu::Transfer &transfer, do
   return reply;
 }
 
+mcu::Reply Boards::sendLights(const One &one, const mcu::Transfer &transfer, double now, const std::vector<analog::Part> &parts) {
+  constexpr double kMostOhms = 4700; // more makes the edges too slow
+  const auto pin = static_cast<std::size_t>(std::find(one.type->pins.begin(), one.type->pins.end(), transfer.mosi) - one.type->pins.begin());
+  mcu::Reply reply{mcu::Reply::Kind::NoAnswer};
+  // The usual resistor between a pin and DIN changes nothing.
+  const auto isJoined = [&](std::uint32_t a, std::uint32_t b) {
+    if (a == Circuit::kOpen || b == Circuit::kOpen) return false;
+    return a == b || std::any_of(parts.begin(), parts.end(), [&](const analog::Part &p) {
+             return p.type->id == "resistor" && p.values[0] <= kMostOhms && ((p.nets[0] == a && p.nets[1] == b) || (p.nets[0] == b && p.nets[1] == a));
+           });
+  };
+  struct Wire {
+    std::uint32_t net;
+    std::size_t from; // the bytes before are used up
+  };
+  std::vector<Wire> wires{{pin < one.nets.size() ? one.nets[pin] : Circuit::kOpen, 0}};
+  std::vector<const Gadget *> done; // the last one can lead back to the first
+  for (std::size_t i = 0; i < wires.size(); ++i) {
+    const Wire wire = wires[i];
+    for (Gadget &g : devices_) {
+      const devices::LightPins &pins = g.type->lights;
+      if (pins.in == devices::DeviceType::kNone) continue;
+      if (i == 0 && done.empty() && isJoined(wire.net, g.nets[pins.out])) reply.note = "GPIO " + std::to_string(transfer.mosi) + " is connected to DOUT of the LEDs. It belongs to DIN, at the other end.";
+      if (!isJoined(wire.net, g.nets[pins.in]) || std::find(done.begin(), done.end(), &g) != done.end()) continue;
+      done.push_back(&g);
+      if (std::exchange(reply.kind, mcu::Reply::Kind::Done) == mcu::Reply::Kind::NoAnswer) reply.note.clear();
+      if (!g.device) {
+        reply.note = "The LEDs at GPIO " + std::to_string(transfer.mosi) + (i > 0 ? ", or some behind them, have" : " have") + " no supply. They need 5 V and GND.";
+        continue;
+      }
+      const std::size_t taken = g.device->lights(g.world(now), std::span(transfer.out).subspan(wire.from));
+      if (wire.from + taken < transfer.out.size() && g.nets[pins.out] != Circuit::kOpen) wires.push_back({g.nets[pins.out], wire.from + taken});
+    }
+  }
+  return reply;
+}
+
 mcu::Reply Boards::exchange(const One &one, const mcu::Transfer &transfer, double now) {
   if (transfer.isSpi) return exchangeSpi(one, transfer, now);
   using Kind = mcu::Reply::Kind;
@@ -514,7 +551,9 @@ bool Boards::answer(double now, const analog::Simulator &analog) {
     if (one.held || !one.stopped || one.time() > now + 1e-10) continue;
     one.stopped = false;
     if (const mcu::Transfer *transfer = one.machine->transfer()) {
-      one.machine->answer(exchange(one, *transfer, now));
+      // Other colours need another current, and the pin can have been an input before.
+      changed = changed || transfer->isLights;
+      one.machine->answer(transfer->isLights ? sendLights(one, *transfer, now, analog.parts()) : exchange(one, *transfer, now));
     } else if (const int gpio = one.machine->voltagePin(); gpio >= 0) {
       const auto pin = static_cast<std::size_t>(std::find(one.type->pins.begin(), one.type->pins.end(), gpio) - one.type->pins.begin());
       const bool known = pin < one.nets.size() && one.nets[pin] != Circuit::kOpen;

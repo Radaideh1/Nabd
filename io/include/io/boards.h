@@ -116,6 +116,8 @@ private:
   void begin(One &one, double now);
   // Lets the sensors on these two wires answer.
   mcu::Reply exchange(const One &one, const mcu::Transfer &transfer, double now);
+  // Colours for the LEDs at a pin, and for those behind them.
+  mcu::Reply sendLights(const One &one, const mcu::Transfer &transfer, double now, const std::vector<analog::Part> &parts);
   mcu::Reply exchangeSpi(const One &one, const mcu::Transfer &transfer, double now);
   // Tells the program when a serial port is connected in a way that cannot work.
   void checkPorts(One &one);

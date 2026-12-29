@@ -27,6 +27,7 @@ enum class Lib : std::uint16_t {
   SetCharacter, MakeUpper, MakeLower, Trim, Replace, Remove, Reserve,
   WireBegin, WireExchange, // what Wire.h is made of
   SpiBegin, SpiEnd, SpiExchange, SpiRepeat, // SPI.h
+  Lights, // colours for WS2812B
   UartBegin, UartEnd, UartWrite, UartCount, UartRead, UartWait, UartFlush, UartSize, // HardwareSerial.h
   FlashOpen, FlashPut, FlashGet, FlashType, FlashRemove, FlashFree, // Preferences.h and EEPROM.h
   Remark,

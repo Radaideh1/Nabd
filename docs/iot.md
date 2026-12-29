@@ -43,9 +43,9 @@ DHT11, DHT22, DS18B20, HC-SR04, SHT31, AHT20, BME280, BMP280, BH1750, MPU6050, A
 TSL2561, TCS34725, APDS-9960; SGP30, CCS811, SCD41, MH-Z19B, PMS5003; MCP3008, MCP4725; PCF8574, MCP23017, TCA9548A;
 INA226, ACS712; MPR121; thermocouple with MAX6675.
 
-**I6, displays, clocks and memory.** Done: OLED 128×64 with SSD1306, LCD 16×2 and 20×4, all over I²C.
+**I6, displays, clocks and memory.** Done: OLED 128×64 with SSD1306, LCD 16×2 and 20×4, all over I²C; strip and ring of WS2812B.
 Missing: LCD with parallel wires, SH1106, small colour TFT,
-TM1637, MAX7219 with a matrix, WS2812B; DS1307, DS3231; AT24C32, W25Q flash, SD card.
+TM1637, MAX7219 with a matrix; DS1307, DS3231; AT24C32, W25Q flash, SD card.
 
 **I7, movement (done).** Servos SG90 and MG996R, FS90R that turns without end, stepper motors 28BYJ-48 and NEMA 17, brushless motor with its controller;
 drivers L293D, L298N, TB6612, DRV8833, A4988, DRV8825; PCA9685 for sixteen servos. Distance: HC-SR04 (of step I5), VL53L0X, Sharp GP2Y0A21.

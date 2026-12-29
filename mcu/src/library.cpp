@@ -22,6 +22,7 @@ constexpr LibraryFunction kFunctions[] = {
     {"__flashType", Lib::FlashType, 'i', "ss", 20'000},
     {"__flashRemove", Lib::FlashRemove, 'b', "ss", 300'000},
     {"__flashFree", Lib::FlashFree, 'u', "", 20'000},
+    {"__lights", Lib::Lights, 'v', "ipu", 2000},
     {"__remark", Lib::Remark, 'v', "S"},
     {"__uartBegin", Lib::UartBegin, 'b', "iuuii", 50'000},
     {"__uartEnd", Lib::UartEnd, 'v', "i", 1000},

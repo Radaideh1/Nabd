@@ -102,6 +102,7 @@ An ESP32 board with a program (`board_bench`). The time is what one second of th
 | Four tasks that never wait, on two cores | 350 ms |
 | Servo that moves all the time | 1 ms |
 | Reads an HX711 or a VL53L0X all the time | 4 ms |
+| FastLED: a rainbow on 24 LEDs again and again | 61 ms |
 | Three servos at a PCA9685, 50 Hz | 3 ms |
 | Sixteen LEDs at a PCA9685, each with another brightness, 1000 Hz | 1230 ms |
 | Stepper motor behind an A4988, 1000 steps in a second | 120 ms |

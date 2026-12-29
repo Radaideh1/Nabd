@@ -25,6 +25,7 @@ struct TypeName {
   int pointers = 0;
   bool isReference = false;
   std::uint32_t array = 0; // of a typedef with [ ]: how many
+  bool isOpenArray = false; // of a typedef with an empty [ ]: the values of a variable tell how many
   std::shared_ptr<const FunctionShape> function = {}; // of a pointer to a function; `name` is empty then
   // Only inside of < >: a number, or a class template that is not filled in yet.
   bool isNumber = false;

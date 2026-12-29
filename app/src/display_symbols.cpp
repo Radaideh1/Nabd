@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace app {
 namespace {
@@ -311,6 +312,77 @@ template <const Lamps &L> void addLamps(std::vector<Symbol> &all, const char *ty
   all.push_back({type, name, kGroup, keywords, false, lampPins<L>, lampBody<L>, drawLamps<L>, lampsIcon<L>});
 }
 
+// --- WS2812B in a strip and in a ring ---
+
+constexpr const char *kStripPins[] = {"5V", "GND", "DIN"};
+constexpr double kRingRadius = 5.4;
+template <bool Ring> constexpr int stripRight() { return Ring ? 11 : 13; }
+template <bool Ring> std::vector<PinShape> stripPins(const Params &) {
+  constexpr int x = stripRight<Ring>();
+  return {{{-x, -2}, kLeft}, {{-x, 2}, kLeft}, {{-x, 0}, kLeft}, {{x, 0}, kRight}};
+}
+template <bool Ring> QRectF stripBody(const Params &) {
+  constexpr double x = stripRight<Ring>() - 1.0, y = Ring ? 8 : 3;
+  return {-x, -y, 2 * x, 2 * y};
+}
+// The eye sees a LED with a tenth of its light much brighter than a tenth.
+QColor seen(std::uint32_t c) {
+  const auto part = [c](int shift) { return static_cast<int>(std::lround(255 * std::pow((c >> shift & 0xFF) / 255.0, 0.45))); };
+  return c == 0 ? QColor(62, 64, 68) : QColor(part(16), part(8), part(0));
+}
+void drawLight(QPainter &g, QPointF at, double size, std::uint32_t colour) {
+  g.setPen(Qt::NoPen);
+  if (colour != 0) { // some of its light falls beside it
+    QColor glow = seen(colour);
+    glow.setAlpha(70);
+    g.setBrush(glow);
+    g.drawEllipse(at, size * 0.85, size * 0.85);
+  }
+  g.setBrush(QColor(236, 236, 232));
+  g.drawRoundedRect(QRectF(at.x() - size / 2, at.y() - size / 2, size, size), 0.15, 0.15);
+  g.setBrush(seen(colour));
+  g.drawEllipse(at, size * 0.4, size * 0.4);
+}
+template <bool Ring> void drawStrip(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
+  constexpr int x = stripRight<Ring>();
+  constexpr int kRows[] = {-2, 2, 0};
+  g.setBrush(colors.fill);
+  g.drawRoundedRect(stripBody<Ring>(p), 0.4, 0.4);
+  for (std::size_t i = 0; i < 3; ++i) {
+    line(g, -x, kRows[i], 1 - x, kRows[i]);
+    drawText(g, kStripPins[i], {2.4 - x, static_cast<double>(kRows[i])}, state.rotation, 9);
+  }
+  line(g, x - 1, 0, x, 0);
+  drawText(g, "DOUT", {x - 2.6, 0.0}, state.rotation, 9);
+  drawPowerLight(g, {x - 1.9, stripBody<Ring>(p).top() + 0.9}, state);
+  const auto colour = [&](std::size_t i) { return state.picture && i < state.picture->colours.size() ? state.picture->colours[i] : 0u; };
+  g.save();
+  if constexpr (Ring) {
+    g.setPen(QPen(kDark, 2));
+    g.setBrush(Qt::NoBrush);
+    g.drawEllipse(QPointF(0, 0), kRingRadius, kRingRadius);
+    for (std::size_t i = 0; i < 16; ++i) { // from the top on, with the clock
+      const double angle = 2 * std::numbers::pi * static_cast<double>(i) / 16;
+      drawLight(g, {kRingRadius * std::sin(angle), -kRingRadius * std::cos(angle)}, 1.5, colour(i));
+    }
+  } else {
+    g.fillRect(QRectF(-8.4, -1.4, 16.8, 2.8), kDark);
+    for (std::size_t i = 0; i < 8; ++i) drawLight(g, {2.1 * static_cast<double>(i) - 7.35, 0}, 1.6, colour(i));
+  }
+  g.restore();
+  drawText(g, "WS2812B", {0, Ring ? 0 : -2.2}, along(state), 10);
+}
+template <bool Ring> void stripIcon(QPainter &g, const SymbolColors &) {
+  constexpr std::uint32_t kColours[] = {0xFF2010, 0xFFB000, 0x30FF20, 0x00B0FF, 0x6030FF, 0xFF20B0};
+  g.save();
+  if constexpr (!Ring) g.fillRect(QRectF(-3.2, -1, 6.4, 2), kDark);
+  for (int i = 0; i < (Ring ? 6 : 4); ++i) {
+    const double angle = std::numbers::pi * i / 3;
+    drawLight(g, Ring ? QPointF(2.2 * std::sin(angle), -2.2 * std::cos(angle)) : QPointF(1.5 * i - 2.25, 0), 1.2, kColours[i]);
+  }
+  g.restore();
+}
+
 // --- Keys in rows and columns ---
 
 constexpr double kKeyStep = 3.2;
@@ -369,6 +441,8 @@ void addDisplaySymbols(std::vector<Symbol> &all) {
   addLamps<kEight>(all, "max7219digits", QT_TRANSLATE_NOOP("Symbols", "Eight digits, MAX7219"), "analog iot module spi display 7-segment seven number ledcontrol led");
   addLamps<kMatrix>(all, "max7219", QT_TRANSLATE_NOOP("Symbols", "LED matrix 8\u00D78, MAX7219"), "analog iot module spi display dots ledcontrol led");
   addLamps<kMatrices>(all, "max7219x4", QT_TRANSLATE_NOOP("Symbols", "LED matrix 32\u00D78, 4 \u00D7 MAX7219"), "analog iot module spi display dots scrolling text parola fc16 led");
+  all.push_back({"ws2812strip", QT_TRANSLATE_NOOP("Symbols", "LED strip, 8 \u00D7 WS2812B"), kGroup, "analog iot module rgb color light neopixel fastled ws2812 addressable", false, stripPins<false>, stripBody<false>, drawStrip<false>, stripIcon<false>});
+  all.push_back({"ws2812ring", QT_TRANSLATE_NOOP("Symbols", "LED ring, 16 \u00D7 WS2812B"), kGroup, "analog iot module rgb color light neopixel fastled ws2812 addressable circle", false, stripPins<true>, stripBody<true>, drawStrip<true>, stripIcon<true>});
   all.push_back({"keypad", QT_TRANSLATE_NOOP("Symbols", "Key pad 4\u00D74"), kGroup, "analog iot input keys keyboard matrix rows columns buttons", false, keysPins, keysBody, drawKeys, keysIcon, keyAt});
 }
 

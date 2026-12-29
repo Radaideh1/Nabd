@@ -845,3 +845,14 @@ General teaching models. What they leave out:
 - `touchRead()` has no finger in a circuit. "Something is connected" is the only thing that a student can do with a wire or a button, and a real pin that
   is joined to GND gives the same low number.
 - `PID_v1.h` is written anew from the description of the library: the same functions and the usual formula, not its text.
+
+## 87. Strips of WS2812B
+
+- All bytes of a `show()` go at once, as with SPI, and take 10 µs each. Single bits of 0.4 µs would need 50,000 steps of the circuit for 24 LEDs.
+- A strip takes what belongs to it and gives the rest to whatever is at its DOUT. A resistor of up to 4.7 kΩ in the wire changes nothing; other parts between, such as a gate, do not pass the colours on.
+- Its current follows its colours: 1 mA for each chip and 20 mA for each colour that is fully on. With a lower voltage it gets less.
+- A program cannot see whether LEDs are there, but the Board panel says what is wrong: nothing at the pin, DOUT instead of DIN, no supply.
+- The drawing makes dark colours brighter than their numbers, as the eye does.
+- `rgbLedWrite()` works at every pin that can be an output, as on a real board. The message that there is no RGB LED comes only if nothing is connected.
+- `FastLED.h` is written anew from the description of the library. Its macros need no `##`: `EVERY_N_MILLISECONDS` keeps its time in a function without a name.
+- The interpreter learned `typedef void (*List[])();`, which was accepted before but lost its `[ ]`, and `RGB_BUILTIN` between `< >`.

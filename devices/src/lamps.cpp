@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Digits and dots made of LEDs: TM1637 and MAX7219.
+// Digits, dots and strips made of LEDs: TM1637, MAX7219 and WS2812B.
 #include "spi.h"
 
 #include <utility>
@@ -127,8 +127,39 @@ private:
   std::array<std::uint8_t, 2 * Chips> shifted_{}; // the last byte first
 };
 
+// --- WS2812B behind each other: 5V, GND, DIN and DOUT ---
+
+template <std::size_t Count> class Ws2812 final : public Device {
+public:
+  Line line(std::uint32_t pin) const override { return pin == 3 ? Line::Low : Line::Released; }
+  // A LED takes the first three bytes: green, red, blue. Those without new ones stay.
+  std::size_t lights(const World &, std::span<const std::uint8_t> bytes) override {
+    const std::size_t taken = std::min(bytes.size(), 3 * Count);
+    for (std::size_t i = 0; i + 2 < taken; i += 3) colours_[i / 3] = static_cast<std::uint32_t>(bytes[i + 1]) << 16 | static_cast<std::uint32_t>(bytes[i]) << 8 | bytes[i + 2];
+    isTold_ = isTold_ || taken >= 3;
+    return taken;
+  }
+  std::optional<Picture> picture(const World &) const override {
+    return Picture{.width = static_cast<int>(Count), .height = 1, .lit = true, .kind = Picture::Kind::Colours, .colours = {colours_.begin(), colours_.end()}};
+  }
+  // 1 mA for each chip, and 20 mA for each colour that is fully on.
+  double amperes(std::uint32_t pin) const override {
+    if (pin != 0) return 0;
+    std::uint32_t sum = 0;
+    for (const std::uint32_t c : colours_) sum += (c >> 16) + (c >> 8 & 0xFF) + (c & 0xFF);
+    return 0.001 * static_cast<double>(Count) + 0.02 * sum / 255;
+  }
+  std::string_view trouble(const World &) const override { return isTold_ ? "" : "No colours have come to DIN yet."; }
+
+private:
+  std::array<std::uint32_t, Count> colours_{}; // dark after the supply came
+  bool isTold_ = false;
+};
+
 } // namespace
 
+std::unique_ptr<Device> makeStrip(std::uint64_t) { return std::make_unique<Ws2812<8>>(); }
+std::unique_ptr<Device> makeRing(std::uint64_t) { return std::make_unique<Ws2812<16>>(); }
 std::unique_ptr<Device> makeTm1637(std::uint64_t) { return std::make_unique<Tm1637>(); }
 std::unique_ptr<Device> makeMatrix(std::uint64_t) { return std::make_unique<Max7219<1, Shows::Dots>>(); }
 std::unique_ptr<Device> makeFourMatrices(std::uint64_t) { return std::make_unique<Max7219<4, Shows::Dots>>(); }

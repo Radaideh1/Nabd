@@ -66,6 +66,8 @@ std::unique_ptr<Device> makeTm1637(std::uint64_t);
 std::unique_ptr<Device> makeMatrix(std::uint64_t);
 std::unique_ptr<Device> makeFourMatrices(std::uint64_t);
 std::unique_ptr<Device> makeEightDigits(std::uint64_t);
+std::unique_ptr<Device> makeStrip(std::uint64_t);
+std::unique_ptr<Device> makeRing(std::uint64_t);
 std::unique_ptr<Device> makeSg90(std::uint64_t);
 std::unique_ptr<Device> makeMg996r(std::uint64_t);
 std::unique_ptr<Device> makeEndless(std::uint64_t);
