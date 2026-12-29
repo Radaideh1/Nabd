@@ -22,7 +22,7 @@ because each phase changes what the following one can build on. The first one is
 | Entries in the list of parts | 360 |
 | Examples | 84 |
 | Boards | 6 of the ESP32 family |
-| Automatic tests | 487, all pass on Windows, Debug and Release. On Linux the last check was `f485c6f`, before phase 1 |
+| Automatic tests | 487, all pass on Windows and Linux, Debug and Release (`c1bded6`, 2026-12-29) |
 
 Two facts matter more than the list of parts:
 
