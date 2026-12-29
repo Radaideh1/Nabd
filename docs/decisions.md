@@ -809,3 +809,11 @@ General teaching models. What they leave out:
 
 - Decided by the project owner on 2026-12-29. The working name CircuitLab belongs to a circuit simulator that exists (circuitlab.com).
 - Project files keep their ending `.circuit` and their format. Settings such as the theme lie in a folder with the name and start anew once.
+
+## 83. Limits of time for the tests
+
+- The limit of a test is there to stop one that hangs. It says nothing about speed, which is measured in docs/performance.md.
+- A Debug build with MSVC is many times slower than a Release build, and the computers of GitHub run four tests at once. `board_bench`, `analog_bench` and
+  the test with 9000 damaged programs needed more than 60 s there; five others came near.
+- These three are divided into shares that run side by side. Every circuit and every text is still tested.
+- The limit is 180 s for Debug and stays at 60 s for Release. Tests of the window keep 120 s, the shares of `board_bench` have 300 s: one case alone needs 80 s.

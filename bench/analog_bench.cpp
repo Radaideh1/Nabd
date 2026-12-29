@@ -93,9 +93,13 @@ std::vector<Part> opamps(std::uint32_t count) {
 
 } // namespace
 
-int main() {
+// Without arguments all circuits; `analog_bench 2 4` measures the third of four shares of them.
+int main(int argc, char **argv) {
+  const unsigned long share = argc > 2 ? std::strtoul(argv[1], nullptr, 10) : 0, shares = argc > 2 ? std::max(1ul, std::strtoul(argv[2], nullptr, 10)) : 1;
+  unsigned long number = 0;
   bool solved = true;
   const auto measure = [&](const char *name, const std::vector<Part> &parts, std::uint32_t nets) {
+    if (number++ % shares != share) return;
     double best = 1e9;
     for (int i = 0; i < 5; ++i) {
       const auto start = std::chrono::steady_clock::now();
@@ -110,6 +114,7 @@ int main() {
   measure("grid of 10 x 10 nodes", grid(10), 100);
   measure("grid of 20 x 20 nodes", grid(20), 400);
   const auto follow = [&](const char *name, const std::vector<Part> &parts, std::uint32_t nets) {
+    if (number++ % shares != share) return;
     double best = 1e9;
     int steps = 0;
     for (int i = 0; i < 3; ++i) {

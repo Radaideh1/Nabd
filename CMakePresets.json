@@ -26,9 +26,9 @@
     { "name": "linux-release", "configurePreset": "linux", "configuration": "Release" }
   ],
   "testPresets": [
-    { "name": "windows-debug", "configurePreset": "windows", "configuration": "Debug", "inherits": "base" },
+    { "name": "windows-debug", "configurePreset": "windows", "configuration": "Debug", "inherits": "base", "execution": { "timeout": 180 } },
     { "name": "windows-release", "configurePreset": "windows", "configuration": "Release", "inherits": "base" },
-    { "name": "linux-debug", "configurePreset": "linux", "configuration": "Debug", "inherits": "base" },
+    { "name": "linux-debug", "configurePreset": "linux", "configuration": "Debug", "inherits": "base", "execution": { "timeout": 180 } },
     { "name": "linux-release", "configurePreset": "linux", "configuration": "Release", "inherits": "base" },
     {
       "name": "base",
