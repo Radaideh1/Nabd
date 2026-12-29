@@ -15,7 +15,7 @@ using core::Params;
 
 struct Screen {
   const char *name;
-  std::span<const char *const> addresses; // chosen with the first value
+  std::span<const char *const> addresses = {}; // chosen with the first value
   int columns, rows; // of dots, or of letters with 5 by 8 dots
   bool letters;
   double dot, tall; // size of one dot in grid steps

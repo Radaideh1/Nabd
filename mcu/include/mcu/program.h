@@ -14,15 +14,15 @@ namespace mcu {
 // line number in it.
 struct Message {
   int line = 0; // from 1; 0 if it belongs to no line
-  std::string text;
+  std::string text = {};
   bool operator==(const Message &) const = default;
 };
 
 struct Program; // translated, see code.h
 
 struct Compiled {
-  std::shared_ptr<const Program> program; // null if there are errors
-  std::vector<Message> errors;
+  std::shared_ptr<const Program> program = {}; // null if there are errors
+  std::vector<Message> errors = {};
 };
 
 // Translates an Arduino sketch. It never throws and never hangs, whatever the

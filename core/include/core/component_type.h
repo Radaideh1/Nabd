@@ -77,7 +77,7 @@ private:
 };
 
 struct ComponentType {
-  std::string id;
+  std::string id = {};
   PinLayout (*pins)(const Params &) = nullptr;
   // Must depend only on the context, so that evaluation order cannot matter.
   void (*evaluate)(EvalContext &) = nullptr;

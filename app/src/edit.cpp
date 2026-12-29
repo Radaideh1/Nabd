@@ -181,9 +181,9 @@ struct WireLine {
 // Everything a path should keep away from. An edit that gives many wires new
 // paths makes this once, and tells it each path that changes.
 struct Surroundings {
-  std::vector<WireLine> wires; // in the order of their ids
-  std::vector<Point> pins;
-  std::vector<QRectF> bodies;
+  std::vector<WireLine> wires = {}; // in the order of their ids
+  std::vector<Point> pins = {};
+  std::vector<QRectF> bodies = {};
 
   explicit Surroundings(const Document &doc) {
     std::map<ItemId, std::vector<Point>> pinsOf;

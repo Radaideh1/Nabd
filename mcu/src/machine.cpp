@@ -34,7 +34,7 @@ constexpr double kLedcClock = 80e6;
 constexpr std::size_t kTalks = 1000; // that nobody asked for yet
 
 struct Fault {
-  std::string text;
+  std::string text = {};
 };
 
 bool inRange(int c, char from, char to) { return c >= from && c <= to; }
@@ -117,23 +117,23 @@ struct Machine::State {
     int bits = 0;
   };
 
-  std::shared_ptr<const Program> program;
+  std::shared_ptr<const Program> program = {};
   const Board &board;
 
   Nanoseconds time = 0, boot = 0;
-  std::vector<std::uint8_t> memory;
+  std::vector<std::uint8_t> memory = {};
   std::uint32_t stackStart = 0; // address
   std::vector<Cell> cells = std::vector<Cell>(kCells);
   std::size_t top = 0;
-  std::vector<Frame> frames;
+  std::vector<Frame> frames = {};
   std::uint32_t ip = 0, base = 0, frameEnd = 0;
   std::uint32_t current = 0; // the instruction that is executed
 
-  std::vector<std::string> texts;
-  std::vector<std::uint32_t> freeTexts;
+  std::vector<std::string> texts = {};
+  std::vector<std::uint32_t> freeTexts = {};
   std::size_t textBytes = 0, textLimit = 0;
 
-  std::vector<Pin> pins;
+  std::vector<Pin> pins = {};
   bool changed = false; // a pin, not yet told
   Color color;
   Nanoseconds toneEnds = kNever; // the first one
@@ -145,15 +145,15 @@ struct Machine::State {
 
   Wait wait, interrupted;
   bool inInterrupt = false, interruptsOn = true;
-  std::vector<std::uint32_t> pending; // functions of interrupts
+  std::vector<std::uint32_t> pending = {}; // functions of interrupts
   int asking = -1;
   bool inMillivolts = false;
   std::array<std::pair<int, int>, 2> buses; // SDA and SCL, or -1 before Wire.begin()
-  std::optional<Transfer> transfer;
+  std::optional<Transfer> transfer = {};
   std::uint32_t transferTo = 0; // where its answer goes
   int transferPort = 0;
   std::int64_t transferClock = 0;
-  std::vector<Talk> talks; // of these and of the ports
+  std::vector<Talk> talks = {}; // of these and of the ports
 
   // Serial1, Serial2 and those of SoftwareSerial. Number 0 is Serial itself, which
   // goes over the USB.
@@ -172,11 +172,11 @@ struct Machine::State {
   bool serialOn = false;
   double byteTime = 0;
   Nanoseconds serialFree = 0, serialTimeout = kSecond;
-  std::string output, input;
+  std::string output = {}, input = {};
   std::uint64_t randomState = 1;
 
-  std::optional<Message> error;
-  std::vector<Message> notes;
+  std::optional<Message> error = {};
+  std::vector<Message> notes = {};
   std::set<std::string> noted;
 
   // --- Start ---

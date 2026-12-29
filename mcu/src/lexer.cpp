@@ -31,8 +31,8 @@ constexpr std::string_view kHeaders[] = {"Arduino.h", "math.h", "cmath", "stdio.
 
 struct Macro {
   bool isFunction = false;
-  std::vector<std::string> parameters;
-  std::vector<Token> body;
+  std::vector<std::string> parameters = {};
+  std::vector<Token> body = {};
 };
 
 class Lexer {

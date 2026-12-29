@@ -22,7 +22,7 @@ struct SettleResult {
   std::uint64_t events = 0;
   // Only for DidNotSettle, in increasing order: the nets that changed in the
   // second half of the run or still have a change pending.
-  std::vector<NetId> changingNets;
+  std::vector<NetId> changingNets = {};
 };
 
 struct NetChange {

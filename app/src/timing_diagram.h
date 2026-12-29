@@ -21,7 +21,7 @@ public:
   struct Signal {
     io::ItemId item = 0; // the component or wire it belongs to
     std::uint32_t net = 0;
-    QString name;
+    QString name = {};
   };
 
   explicit TimingView(const Simulation &simulation, QWidget *parent = nullptr);

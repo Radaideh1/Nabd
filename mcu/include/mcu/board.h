@@ -19,16 +19,16 @@ struct Gpio {
 };
 
 struct Constant {
-  std::string_view name;
+  std::string_view name = {};
   std::int64_t value;
 };
 
 struct Board {
-  std::string_view name;
+  std::string_view name = {};
   double volts;              // of a pin that is HIGH
-  std::span<const Gpio> pins;
-  std::span<const Constant> constants; // names for the program, such as LED_BUILTIN
-  std::span<const std::string_view> macros; // defined as 1, for #ifdef
+  std::span<const Gpio> pins = {};
+  std::span<const Constant> constants = {}; // names for the program, such as LED_BUILTIN
+  std::span<const std::string_view> macros = {}; // defined as 1, for #ifdef
   struct Range {
     int first, last;
   } flash;       // pins that belong to the memory of the module

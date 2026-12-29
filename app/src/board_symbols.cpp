@@ -41,7 +41,7 @@ constexpr const char *kS2Names[] = {
 };
 
 struct Layout {
-  std::span<const char *const> names;
+  std::span<const char *const> names = {};
   const char *chip;
   const char *led; // what is written below it
   bool antenna = true; // else it is too small for more than the chip

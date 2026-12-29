@@ -21,7 +21,7 @@ struct Token {
   enum class Kind : std::uint8_t { Name, Whole, Real, Character, Text, Sign, End };
   Kind kind = Kind::End;
   int line = 0;
-  std::string text; // name, sign, or the content of a text
+  std::string text = {}; // name, sign, or the content of a text
   std::uint64_t whole = 0;
   double real = 0;
   bool isUnsigned = false, isLong = false, isFloat = false; // endings U, LL and F

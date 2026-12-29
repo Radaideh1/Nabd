@@ -52,15 +52,15 @@ struct Symbol {
   const Record *owner = nullptr;
 };
 struct Record {
-  std::string name;
+  std::string name = {};
   struct Field {
     std::string name;
     const Type *type;
     std::uint32_t offset;
     const Variable *source;
   };
-  std::vector<Field> fields;
-  std::map<std::string, Symbol, std::less<>> members; // the same fields by their names
+  std::vector<Field> fields = {};
+  std::map<std::string, Symbol, std::less<>> members = {}; // the same fields by their names
   std::uint32_t size = 0, alignment = 1;
   bool isComplete = false;
   bool hasConstructor = false;
@@ -99,7 +99,7 @@ struct Value {
 struct Signature {
   int line;
   const Type *result;
-  std::vector<const Type *> types;
+  std::vector<const Type *> types = {};
   const Function *function; // the one with a body, if there is one
   std::uint32_t number;
   const Function *head; // with the values for parameters that are left out
@@ -1738,7 +1738,7 @@ private:
   // --- Statements ---
 
   struct Loop {
-    std::vector<std::size_t> breaks, continues;
+    std::vector<std::size_t> breaks = {}, continues = {};
     bool isSwitch = false;
   };
 

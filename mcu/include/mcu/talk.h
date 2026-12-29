@@ -12,7 +12,7 @@ struct Talk {
   int port = 0;       // 0 for Wire and SPI, 1 for Wire1, Serial1 ...
   std::int64_t start = 0, end = 0; // nanoseconds, as Machine::time()
   int address = -1;   // I2C
-  std::vector<std::uint8_t> out, in; // to the other chip, and from it
+  std::vector<std::uint8_t> out = {}, in = {}; // to the other chip, and from it
   bool good = true;   // false: nobody answered, or the bytes did not fit
 };
 

@@ -36,8 +36,8 @@ std::optional<std::size_t> segmentAt(const Path &path, Point p);
 int clashes(const Document &doc, const Path &path, ItemId exceptWire = 0);
 
 struct RouteEnd {
-  Point point;
-  Point direction; // away from the pin, or {0, 0}
+  Point point = {};
+  Point direction = {}; // away from the pin, or {0, 0}
 };
 RouteEnd routeEnd(const Document &doc, const WireEnd &end);
 // A short path with few corners that leaves both ends in their own direction

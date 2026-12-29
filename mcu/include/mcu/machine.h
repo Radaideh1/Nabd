@@ -38,7 +38,7 @@ struct PinState {
 struct Transfer {
   int sda = -1, scl = -1; // numbers of its pins
   int address = 0;        // 7 bits
-  std::vector<std::uint8_t> out;
+  std::vector<std::uint8_t> out = {};
   std::size_t in = 0; // bytes that it asks for. Never both, but with SPI always both.
   bool stop = true;   // else the next one belongs to it
 
@@ -56,9 +56,9 @@ struct Reply {
     Refused,  // one of the bytes
     Stuck,    // the wires are not HIGH
   } kind = Kind::Done;
-  std::vector<std::uint8_t> in;
+  std::vector<std::uint8_t> in = {};
   std::size_t taken = 0; // bytes until one was refused
-  std::string note;      // for the user, if something seems wrong
+  std::string note = {};      // for the user, if something seems wrong
 };
 
 // A processor with a program. It has a time of its own and knows nothing of the

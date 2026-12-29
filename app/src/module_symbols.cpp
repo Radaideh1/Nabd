@@ -15,7 +15,7 @@ using core::Params;
 struct Module {
   const char *name;
   const char *sign; // for the palette
-  std::span<const char *const> left; // names of the pins from top to bottom, null for a gap
+  std::span<const char *const> left = {}; // names of the pins from top to bottom, null for a gap
   int sliders;
   std::span<const char *const> right = {};
   std::span<const char *const> addresses = {}; // chosen with the first value

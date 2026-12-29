@@ -26,16 +26,16 @@ struct Circuit {
     bool operator==(const Part &) const = default;
   };
 
-  std::vector<Part> parts; // digital ones, in order of item id
-  std::vector<analog::Part> analogParts;
-  std::vector<ItemId> analogItems; // the same order
+  std::vector<Part> parts = {}; // digital ones, in order of item id
+  std::vector<analog::Part> analogParts = {};
+  std::vector<ItemId> analogItems = {}; // the same order
 
   // Nets from digitalNets on belong to analog parts only. On a net below that
   // with an analog part both engines meet, see bridge.h.
   std::uint32_t digitalNets = 0;
   std::uint32_t netCount = 0;
-  std::map<ItemId, std::uint32_t> wireNets;
-  std::map<ItemId, std::uint32_t> junctionNets;
+  std::map<ItemId, std::uint32_t> wireNets = {};
+  std::map<ItemId, std::uint32_t> junctionNets = {};
 
   // Number of the digital part, which is also its core::ComponentId.
   std::optional<std::uint32_t> partOf(ItemId item) const;

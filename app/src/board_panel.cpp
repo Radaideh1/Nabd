@@ -28,7 +28,7 @@ constexpr int kMaxLines = 2000;
 
 // One line: the time, the wires, the bytes to a chip and those from it.
 QString described(const mcu::Talk &t) {
-  constexpr std::size_t kMost = 32;
+  static constexpr std::size_t kMost = 32;
   const auto bytes = [](const char *arrow, const std::vector<std::uint8_t> &all) {
     if (all.empty()) return QString();
     QString text = QString::fromUtf8(arrow);

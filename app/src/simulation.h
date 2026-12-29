@@ -83,15 +83,15 @@ public:
 
   // --- Boards with a program ---
   struct Program {
-    std::string text, file;             // the file only has its name here, see ProgramFiles
-    std::shared_ptr<const mcu::Program> translated; // null if it is empty or has mistakes
-    std::vector<mcu::Message> errors;   // of the translation
-    std::string output;                 // sent with Serial, the last part of it
+    std::string text = {}, file = {};             // the file only has its name here, see ProgramFiles
+    std::shared_ptr<const mcu::Program> translated = {}; // null if it is empty or has mistakes
+    std::vector<mcu::Message> errors = {};   // of the translation
+    std::string output = {};                 // sent with Serial, the last part of it
     std::uint64_t sent = 0;             // bytes of all output
-    std::deque<mcu::Talk> talks;        // the last ones over I2C, SPI and serial ports
+    std::deque<mcu::Talk> talks = {};        // the last ones over I2C, SPI and serial ports
     std::uint64_t talked = 0;           // all of them
     double light = 0, lightSum = 0;     // of the LED on the board: 1 is always on
-    std::optional<QRgb> color;          // of an RGB LED that is on, as bright as can be
+    std::optional<QRgb> color = {};          // of an RGB LED that is on, as bright as can be
     std::array<double, 3> colorSum{};
   };
   const Program *program(io::ItemId board) const; // null for other components

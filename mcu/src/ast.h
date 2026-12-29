@@ -14,7 +14,7 @@ struct Expression;
 using ExpressionPtr = std::unique_ptr<Expression>;
 
 struct TypeName {
-  std::string name; // "int", "unsigned char", "String", "auto" or that of a struct or enum
+  std::string name = {}; // "int", "unsigned char", "String", "auto" or that of a struct or enum
   bool isConst = false;
   int pointers = 0;
   bool isReference = false;
@@ -40,7 +40,7 @@ struct Expression {
   };
   Kind kind;
   int line;
-  std::string text; // name, sign or content
+  std::string text = {}; // name, sign or content
   std::uint64_t whole = 0;
   double real = 0;
   bool isUnsigned = false, isLong = false, isFloat = false;
@@ -52,10 +52,10 @@ struct Expression {
 
 struct Variable {
   int line;
-  TypeName type;
-  std::string name;
-  std::vector<ExpressionPtr> sizes; // of an array; null for []
-  ExpressionPtr start;              // null without a value
+  TypeName type = {};
+  std::string name = {};
+  std::vector<ExpressionPtr> sizes = {}; // of an array; null for []
+  ExpressionPtr start = {};              // null without a value
   bool isStatic = false;
   bool isPrivate = false; // of a field
 };
@@ -66,18 +66,18 @@ struct Statement {
   enum class Kind : std::uint8_t { Block, If, While, DoWhile, For, ForEach, Switch, Case, Default, Break, Continue, Return, Value, Declaration, Empty };
   Kind kind;
   int line;
-  ExpressionPtr value;               // condition, result, or what is executed
-  ExpressionPtr after;               // of a for
-  std::vector<StatementPtr> inner;   // If: then, else. For: start, body
+  ExpressionPtr value = {};               // condition, result, or what is executed
+  ExpressionPtr after = {};               // of a for
+  std::vector<StatementPtr> inner = {};   // If: then, else. For: start, body
   std::vector<Variable> variables = {};
 };
 
 struct Function {
   int line;
-  TypeName result;
-  std::string name;
-  std::vector<Variable> parameters;
-  StatementPtr body; // null: only announced
+  TypeName result = {};
+  std::string name = {};
+  std::vector<Variable> parameters = {};
+  StatementPtr body = {}; // null: only announced
 
   // Of one that belongs to a class.
   std::string owner = {};
@@ -94,17 +94,17 @@ struct Function {
 
 struct Structure {
   int line;
-  std::string name;
-  std::vector<Variable> fields;
+  std::string name = {};
+  std::vector<Variable> fields = {};
   bool hasConstructor = false;
 };
 
 struct Enumeration {
   int line;
-  std::string name; // can be empty
-  std::string owner; // the class around it
+  std::string name = {}; // can be empty
+  std::string owner = {}; // the class around it
   bool isClass;
-  std::vector<std::pair<std::string, ExpressionPtr>> values;
+  std::vector<std::pair<std::string, ExpressionPtr>> values = {};
 };
 
 struct Tree {
@@ -113,11 +113,11 @@ struct Tree {
     enum class Kind : std::uint8_t { Structure, Enumeration, Variable, Function } kind;
     std::size_t index;
   };
-  std::vector<Item> items;
-  std::vector<Structure> structures;
-  std::vector<Enumeration> enumerations;
-  std::vector<Variable> variables;
-  std::vector<Function> functions;
+  std::vector<Item> items = {};
+  std::vector<Structure> structures = {};
+  std::vector<Enumeration> enumerations = {};
+  std::vector<Variable> variables = {};
+  std::vector<Function> functions = {};
 };
 
 } // namespace mcu

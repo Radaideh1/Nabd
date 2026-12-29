@@ -24,10 +24,10 @@ struct Point {
 using ItemId = std::uint32_t;
 
 struct Component {
-  std::string type; // id in core::Registry or of an analog::PartType
-  Point position;
+  std::string type = {}; // id in core::Registry or of an analog::PartType
+  Point position = {};
   int rotation = 0; // quarter turns clockwise, 0 to 3
-  core::Params params;
+  core::Params params = {};
   std::string label = {}; // name given by the user, UTF-8
   // Analog parts: one for each analog::Parameter. Their switches use
   // params.initial, their sliders params.data with a number of percent.
@@ -41,7 +41,7 @@ struct Component {
 
 // A place where three or more wires meet.
 struct Junction {
-  Point position;
+  Point position = {};
   bool operator==(const Junction &) const = default;
 };
 
@@ -60,15 +60,15 @@ struct WireEnd {
 // every part. Wires connect only through their ends, never by crossing.
 struct Wire {
   WireEnd a, b;
-  std::vector<Point> bends;
+  std::vector<Point> bends = {};
   bool operator==(const Wire &) const = default;
 };
 
 // What the user draws and what a project file contains.
 struct Document {
-  std::map<ItemId, Component> components;
-  std::map<ItemId, Junction> junctions;
-  std::map<ItemId, Wire> wires;
+  std::map<ItemId, Component> components = {};
+  std::map<ItemId, Junction> junctions = {};
+  std::map<ItemId, Wire> wires = {};
   ItemId nextId = 1;
   bool operator==(const Document &) const = default;
 };

@@ -343,7 +343,7 @@ void TimingDiagram::updateSignals() {
   const io::Document &doc = editor_.document();
   struct Kind {
     const char *type;
-    QString name;
+    QString name = {};
   };
   const Kind kinds[] = {{"clock", tr("Clock %1")}, {"switch", tr("Switch %1")}, {"button", tr("Button %1")}, {"pulser", tr("Pulser %1")}, {"led", tr("LED %1")}};
   std::vector<TimingView::Signal> list;

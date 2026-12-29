@@ -18,14 +18,14 @@ struct Fault {
     Unsolvable,    // the numbers are too far apart for a result that can be trusted
   };
   Kind kind;
-  std::vector<std::size_t> parts; // the cause, in rising order
+  std::vector<std::size_t> parts = {}; // the cause, in rising order
   bool operator==(const Fault &) const = default;
 };
 
 struct Solution {
-  std::vector<std::optional<double>> voltages; // for each net; empty if not determined
-  std::vector<PartResult> parts;
-  std::vector<Fault> faults;
+  std::vector<std::optional<double>> voltages = {}; // for each net; empty if not determined
+  std::vector<PartResult> parts = {};
+  std::vector<Fault> faults = {};
 };
 
 // A net and the voltages between which nothing special happens on it.

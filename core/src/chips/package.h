@@ -38,7 +38,7 @@ template <std::size_t N> constexpr std::array<ChipPin, N> openOutputs(std::array
 // Access by the pin numbers of the package.
 struct Pins {
   EvalContext &c;
-  std::span<const ChipPin> pins;
+  std::span<const ChipPin> pins = {};
   std::uint32_t firstBoth; // number of the first output that belongs to a pin for both directions
 
   std::uint32_t index(int number) const { return pins[static_cast<std::size_t>(number) - 1].index; }

@@ -20,20 +20,20 @@ namespace app {
 // board_symbols.cpp, module_symbols.cpp, display_symbols.cpp and motor_symbols.cpp.
 
 struct SymbolColors {
-  QColor line;
-  QColor fill;
+  QColor line = {};
+  QColor fill = {};
 };
 
 struct SymbolState {
   int rotation = 0; // only needed to keep text upright
   // Position of a switch or button, or the value at the pin of an LED.
-  std::optional<core::Logic> value;
-  QColor lit; // fill of an LED or button that is on
-  std::span<const core::Logic> pins; // values, or empty while not simulated
-  std::span<const unsigned> numbers; // chosen on a key pad or on each slider
-  std::string reading;               // of a meter or motor, UTF-8
+  std::optional<core::Logic> value = {};
+  QColor lit = {}; // fill of an LED or button that is on
+  std::span<const core::Logic> pins = {}; // values, or empty while not simulated
+  std::span<const unsigned> numbers = {}; // chosen on a key pad or on each slider
+  std::string reading = {};               // of a meter or motor, UTF-8
   double load = 0;                   // of an LED: 1 is the most it stands
-  std::span<const double> values;    // of the parameters of an analog part
+  std::span<const double> values = {};    // of the parameters of an analog part
   std::string chosen = {};           // what the sliders of a sensor stand for, one in a line, UTF-8
   bool moved = false;                // the contacts of a relay, or a fuse that melted
   double turn = 0;                   // degrees, of a motor
@@ -51,8 +51,8 @@ struct Choice {
 };
 
 struct PinShape {
-  io::Point position;  // relative to the component, not rotated
-  io::Point direction; // unit step that leads away from the body
+  io::Point position = {};  // relative to the component, not rotated
+  io::Point direction = {}; // unit step that leads away from the body
 };
 
 struct Symbol {
@@ -80,7 +80,7 @@ const Symbol *findSymbol(const std::string &type); // null if unknown
 // Written as text, for example "led", "and" or "and:3".
 struct Variant {
   const Symbol *symbol = nullptr; // null if the text names no component
-  core::Params params;
+  core::Params params = {};
 };
 Variant findVariant(const std::string &text);
 

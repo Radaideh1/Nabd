@@ -24,7 +24,7 @@ struct Pin {
 
 struct Driver {
   const char *name, *sign; // the sign is for the palette
-  std::span<const Pin> pins;
+  std::span<const Pin> pins = {};
   int bottom; // half of the height
 };
 constexpr double kHalf = 5; // of the width
@@ -199,7 +199,7 @@ void brushlessIcon(QPainter &g, const SymbolColors &colors) {
 
 struct Turner {
   const char *name;
-  std::span<const Pin> pins;
+  std::span<const Pin> pins = {};
   bool square;
 };
 constexpr Pin kGeared[] = {{"blue", -1, -4}, {"pink", -1, -2}, {"yellow", -1, 0}, {"orange", -1, 2}, {"red", -1, 4}};

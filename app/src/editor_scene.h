@@ -73,9 +73,9 @@ private:
 
   // Somewhere a wire can start or end: a pin, a junction or a wire.
   struct Anchor {
-    std::optional<io::WireEnd> end;
+    std::optional<io::WireEnd> end = {};
     io::ItemId wire = 0;
-    io::Point point;
+    io::Point point = {};
   };
 
   void show(const io::Document &doc);

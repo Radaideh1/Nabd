@@ -26,7 +26,7 @@ struct ChipPin {
 };
 struct Chip {
   const char *id;
-  std::span<const ChipPin> pins; // in the order of the package, pin 1 first
+  std::span<const ChipPin> pins = {}; // in the order of the package, pin 1 first
 };
 std::span<const Chip> chips();
 

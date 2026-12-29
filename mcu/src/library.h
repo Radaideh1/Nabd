@@ -33,10 +33,10 @@ enum class Lib : std::uint16_t {
 // S String, p pointer to something, f function, R address of a String that is changed.
 // Those after a | can be left out: 0 is given then. A * at the end: any more values.
 struct LibraryFunction {
-  std::string_view name;
+  std::string_view name = {};
   Lib id;
   char result; // the same letters, v for nothing
-  std::string_view parameters;
+  std::string_view parameters = {};
   std::int32_t nanoseconds = 200; // that it takes
 };
 

@@ -10,7 +10,7 @@ namespace analog {
 namespace {
 
 struct Prefix {
-  std::string_view text;
+  std::string_view text = {};
   int exponent;
 };
 // The first name of each power is the one that is written.

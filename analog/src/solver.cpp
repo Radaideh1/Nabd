@@ -247,8 +247,8 @@ std::vector<std::size_t> pathBetween(Node from, Node to, const std::vector<const
 
 // Everything between places where only ground is shared.
 struct Area {
-  std::vector<Node> nodes;
-  std::vector<Element *> elements;
+  std::vector<Node> nodes = {};
+  std::vector<Element *> elements = {};
   bool grounded = false;
   bool solved = false;
   bool changes = false; // with time
@@ -259,13 +259,13 @@ struct Area {
   // their current or voltage would be endless for a moment when something jumps.
   bool jumps = false;
   std::size_t size = 0; // of the equations
-  std::vector<double> right, x;
-  std::vector<std::optional<LinearSystem>> systems; // for each length of a step, when needed
+  std::vector<double> right = {}, x = {};
+  std::vector<std::optional<LinearSystem>> systems = {}; // for each length of a step, when needed
   // With curved elements: the same, but without them, and the one that is changed.
-  std::vector<std::vector<double>> matrices;
-  std::vector<double> matrix, curvedRight;
-  std::vector<double> pull; // towards these voltages of the nodes
-  std::optional<bool> passiveSign; // of the determinant, if nothing would amplify
+  std::vector<std::vector<double>> matrices = {};
+  std::vector<double> matrix = {}, curvedRight = {};
+  std::vector<double> pull = {}; // towards these voltages of the nodes
+  std::optional<bool> passiveSign = {}; // of the determinant, if nothing would amplify
   LinearSystem system;
 };
 
@@ -297,10 +297,10 @@ constexpr int kAfterSwitch = 8; // a good first level after a jump; if it is too
 
 // What analyse() finds out about a circuit. The areas point into the elements.
 struct Shape {
-  std::optional<Elements> elements;
-  std::optional<Groups> wires;
-  std::vector<Area> areas;
-  std::vector<std::size_t> column; // of each node
+  std::optional<Elements> elements = {};
+  std::optional<Groups> wires = {};
+  std::vector<Area> areas = {};
+  std::vector<std::size_t> column = {}; // of each node
   bool changes = false;
   bool simple = false; // nothing that changes has a past, so every step is exact
   double preparedFor = 0; // the shortest step that belongs to the equations in the areas
@@ -313,22 +313,22 @@ struct Shape {
 constexpr std::size_t kMostShapes = 8;
 
 struct Simulator::State : Shape {
-  std::vector<Part> parts;
+  std::vector<Part> parts = {};
   std::uint32_t netCount = 0;
-  std::vector<Shape> others; // that the circuit had before a program switched a pin, the last one first
-  std::vector<std::optional<double>> voltage; // of each node
+  std::vector<Shape> others = {}; // that the circuit had before a program switched a pin, the last one first
+  std::vector<std::optional<double>> voltage = {}; // of each node
   Solution solution;
 
-  std::vector<double> stores, newStores, base, slope, firstSlope, peak; // for each capacitor and inductor
+  std::vector<double> stores = {}, newStores = {}, base = {}, slope = {}, firstSlope = {}, peak = {}; // for each capacitor and inductor
 
-  std::vector<double> sums, sizes; // for isBalanced()
+  std::vector<double> sums = {}, sizes = {}; // for isBalanced()
 
   double longest = 1e-3;
   double shortest = 0;  // the unit of time; all steps are powers of two of it
   double origin = 0;    // time at 0 units
   std::int64_t units = 0;
   int level = 0;        // of the next step
-  std::vector<std::uint8_t> moved; // for each contact
+  std::vector<std::uint8_t> moved = {}; // for each contact
   bool hasSine = false;
 
   struct Saved {

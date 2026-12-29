@@ -18,16 +18,16 @@ inline constexpr Nanoseconds kMicrosecond = 1000, kMillisecond = 1'000'000, kSec
 // What is around a device at this moment.
 struct World {
   Nanoseconds now = 0;
-  std::span<const double> felt;   // what its sliders stand for, in SI-like units of the slider
-  std::span<const double> values; // its parameters
-  std::span<const std::optional<double>> volts; // of its pins, counted from its ground
+  std::span<const double> felt = {};   // what its sliders stand for, in SI-like units of the slider
+  std::span<const double> values = {}; // its parameters
+  std::span<const std::optional<double>> volts = {}; // of its pins, counted from its ground
 };
 
 // What a display shows at this moment, dot by dot.
 struct Picture {
   int width = 0, height = 0;         // in dots
   int cellWidth = 0, cellHeight = 0; // of a letter, with a gap after it; 0 without gaps
-  std::vector<std::uint8_t> dots;    // line by line: 1 is on
+  std::vector<std::uint8_t> dots = {};    // line by line: 1 is on
   double on = 1, off = 0;            // how clearly both kinds can be seen
   bool lit = false;                  // there is light behind it
   bool operator==(const Picture &) const = default;
@@ -83,7 +83,7 @@ public:
 
 struct DeviceType {
   static constexpr std::uint32_t kNone = UINT32_MAX;
-  std::string_view id; // the same as that of its analog part
+  std::string_view id = {}; // the same as that of its analog part
   double lowest, highest; // volts of its supply
   std::uint32_t supply, ground; // pins; kNone for what needs no supply. Voltages are counted from `ground`
   std::uint32_t sda = kNone, scl = kNone;

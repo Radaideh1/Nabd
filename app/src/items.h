@@ -28,9 +28,9 @@ private:
 
 // What the simulation tells about a component.
 struct ComponentValues {
-  std::optional<core::Logic> position; // of a switch or button
-  std::vector<unsigned> numbers;       // on a key pad or each slider
-  std::vector<core::Logic> pins;       // or empty if there are no logic values
+  std::optional<core::Logic> position = {}; // of a switch or button
+  std::vector<unsigned> numbers = {};       // on a key pad or each slider
+  std::vector<core::Logic> pins = {};       // or empty if there are no logic values
   std::string reading = {};            // of a meter
   double load = 0;                     // of an LED
   QString details = {};                // for the tool tip

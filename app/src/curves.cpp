@@ -464,7 +464,7 @@ void Curves::updateCurves() {
   struct Meter {
     const char *type;
     Quantity quantity;
-    QString name;
+    QString name = {};
   };
   for (const Meter &meter : {Meter{"voltmeter", Quantity::Voltage, tr("Voltmeter %1")}, Meter{"ammeter", Quantity::Current, tr("Ammeter %1")}}) {
     std::vector<std::pair<io::Point, io::ItemId>> found; // from top to bottom, as drawn

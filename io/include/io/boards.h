@@ -19,9 +19,9 @@ namespace io {
 // A board that the user can place: which pin of the drawing is which one of the
 // processor.
 struct BoardType {
-  std::string_view part; // id of its analog::PartType
+  std::string_view part = {}; // id of its analog::PartType
   const mcu::Board &board;
-  std::span<const int> pins; // for each pin of the part: the number for the program, or kNoGpio
+  std::span<const int> pins = {}; // for each pin of the part: the number for the program, or kNoGpio
   std::uint32_t enable;      // the pin that holds the processor in reset, or kNoEnable
   int led;                   // number of the pin with a plain LED on the board, or kNoGpio
   bool ledOnLow = false;     // it lights while the pin is LOW
@@ -75,13 +75,13 @@ private:
     ItemId item;
     std::size_t part;
     const devices::DeviceType *type;
-    std::vector<std::uint32_t> nets;
-    std::unique_ptr<devices::Device> device; // null without power
+    std::vector<std::uint32_t> nets = {};
+    std::unique_ptr<devices::Device> device = {}; // null without power
     std::uint32_t levels = 0, told = 0; // a bit for each pin that it listens to: HIGH, and whether it knows
     double turn = 0; // where it stood when it lost its power
     bool fresh = false; // the power came or went, so its wires changed
-    std::vector<double> felt, values;
-    std::vector<std::optional<double>> volts;
+    std::vector<double> felt = {}, values = {};
+    std::vector<std::optional<double>> volts = {};
     devices::World world(double now) const;
     bool listens(std::size_t pin) const { return pin < nets.size() && pin < 32 && (type->listens >> pin & 1) != 0 && nets[pin] != Circuit::kOpen; }
     bool isHigh(std::size_t pin) const { return (levels >> pin & 1) != 0; }
@@ -93,14 +93,14 @@ private:
     ItemId item;
     std::size_t part; // in the analog circuit
     const BoardType *type;
-    std::vector<std::uint32_t> nets;
-    std::shared_ptr<const mcu::Program> program;
-    std::optional<mcu::Machine> machine;
+    std::vector<std::uint32_t> nets = {};
+    std::shared_ptr<const mcu::Program> program = {};
+    std::optional<mcu::Machine> machine = {};
     double start = 0;
     bool held = false; // by the enable pin
     bool stopped = false; // it waits for answer()
     bool ended = false;   // by a mistake
-    std::vector<bool> levels; // of each pin
+    std::vector<bool> levels = {}; // of each pin
     unsigned opened = 0;      // so many serial ports are already checked
     bool mustStart() const { return type->enable < levels.size() && held == levels[type->enable]; }
     bool active() const { return !held && (!ended || stopped); }

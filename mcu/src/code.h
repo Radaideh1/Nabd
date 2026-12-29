@@ -78,14 +78,14 @@ struct Instruction {
 };
 
 struct Procedure {
-  std::string name;
+  std::string name = {};
   std::uint32_t start = 0; // instruction
   struct Parameter {
     std::uint32_t offset; // in the frame
     Form form;            // None: a structure of `bytes`
     std::uint32_t bytes;
   };
-  std::vector<Parameter> parameters;
+  std::vector<Parameter> parameters = {};
   std::uint32_t frame = 0; // bytes
   std::uint32_t depth = 0; // of the stack of values
   bool handlesInterrupts = false; // it can be given to attachInterrupt()
@@ -97,13 +97,13 @@ union Cell {
 };
 
 struct Program {
-  std::vector<Instruction> code;
-  std::vector<int> lines; // for each instruction
-  std::vector<Cell> constants;
-  std::vector<Procedure> procedures; // number 0 is where it begins
-  std::vector<std::uint8_t> memory;  // from kFirstAddress on, at the start
+  std::vector<Instruction> code = {};
+  std::vector<int> lines = {}; // for each instruction
+  std::vector<Cell> constants = {};
+  std::vector<Procedure> procedures = {}; // number 0 is where it begins
+  std::vector<std::uint8_t> memory = {};  // from kFirstAddress on, at the start
   std::uint32_t firstText = 0;       // addresses from here on cannot be changed
-  std::vector<std::string> kinds;    // of the values for printf()
+  std::vector<std::string> kinds = {};    // of the values for printf()
 };
 
 } // namespace mcu

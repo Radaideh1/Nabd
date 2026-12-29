@@ -95,9 +95,9 @@ struct Part {
   static constexpr std::uint32_t kOpen = 0xFFFFFFFFu;
 
   const PartType *type = nullptr;
-  std::vector<double> values; // one for each parameter of the type
+  std::vector<double> values = {}; // one for each parameter of the type
   double setting = 0;         // see Setting
-  std::vector<std::uint32_t> nets; // for each pin; kOpen if not connected
+  std::vector<std::uint32_t> nets = {}; // for each pin; kOpen if not connected
   std::vector<Drive> drives = {};  // for each pin of a board or a device; none if empty
   std::vector<double> more = {};   // where the other sliders stand, see PartType::more
   bool operator==(const Part &) const = default;
@@ -105,10 +105,10 @@ struct Part {
 
 struct PartResult {
   // Empty for a pin whose voltage is not determined.
-  std::vector<std::optional<double>> voltages;
+  std::vector<std::optional<double>> voltages = {};
   // Into the part, for each pin. Empty if not known, as for a closed switch.
-  std::vector<double> currents;
-  std::optional<double> shown; // see Builder::show()
+  std::vector<double> currents = {};
+  std::optional<double> shown = {}; // see Builder::show()
   bool moved = false;          // the contacts of the part are not at rest
 
   std::optional<double> voltage() const; // from pin 1 to pin 0
@@ -141,9 +141,9 @@ struct Measure {
 };
 
 struct PartType {
-  std::string_view id;
+  std::string_view id = {};
   std::uint32_t pins = 2;
-  std::span<const Parameter> parameters;
+  std::span<const Parameter> parameters = {};
   void (*build)(const Part &, Builder &) = nullptr;
   Setting setting = Setting::None;
   // For meters and motors: what they show, and its unit.

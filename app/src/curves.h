@@ -24,7 +24,7 @@ public:
 
   struct Curve {
     Probe probe;
-    QString name;
+    QString name = {};
     int slot = 0; // color and number, from 0; a curve keeps it
     bool operator==(const Curve &) const = default;
   };

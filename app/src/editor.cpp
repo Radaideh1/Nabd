@@ -32,7 +32,7 @@ public:
 private:
   struct Entry {
     io::ItemId id;
-    std::optional<T> before, after;
+    std::optional<T> before = {}, after = {};
   };
   std::vector<Entry> entries_;
 };
