@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Displays over I2C: an OLED with an SSD1306, and LCDs with an HD44780 behind a
-// PCF8574, which gives it six wires more.
+// An OLED with an SSD1306 over I2C, and LCDs with an HD44780: behind a PCF8574,
+// which gives it six wires more, or with a wire for each of its pins.
 #include "devices/letters.h"
 #include "kinds.h"
 
@@ -293,30 +293,22 @@ std::array<std::uint8_t, 8> letterOf(std::uint8_t code) {
 
 namespace {
 
-template <int Columns, int Rows> class Lcd final : public Device {
-public:
-  explicit Lcd(std::uint64_t serial) {
+// The chip, however its wires get to it.
+template <int Columns, int Rows> class Letters : public Device {
+protected:
+  explicit Letters(std::uint64_t serial) {
     text_.fill(' ');
     for (std::size_t i = 0; i < own_.size(); ++i) own_[i] = noise(serial, i) & 0x1F;
   }
-  int address(const World &w) const override { return choice(w, 2) == 0 ? 0x27 : 0x3F; }
-  bool write(const World &w, std::uint8_t value) override {
-    const std::uint8_t before = std::exchange(wires_, value);
-    if ((before & kEnable) != 0 && (value & kEnable) == 0) clock(w, before);
-    return true;
-  }
-  std::uint8_t read(const World &w) override {
-    if ((wires_ & kEnable) == 0 || (wires_ & kReads) == 0) return wires_;
-    const int whole = (wires_ & kIsData) != 0 ? *cell() : (w.now < ready_ ? 0x80 : 0) | place_;
-    return static_cast<std::uint8_t>((wires_ & 0x0F) | ((four_ && second_ ? whole << 4 : whole) & 0xF0));
-  }
 
-  std::optional<Picture> picture(const World &w) const override {
-    Picture p{Columns * 5, Rows * 8, 5, 8, std::vector<std::uint8_t>(static_cast<std::size_t>(Columns * 5 * Rows * 8)), 0, 0, (wires_ & kLight) != 0};
-    // The voltage at the liquid crystals: from the supply, less what the contrast takes.
-    const double volts = w.volts[0].value_or(0) * (0.75 + 0.25 * (w.felt.empty() ? 0.5 : w.felt[0] / 100));
-    p.on = std::clamp((volts - 3.4) / 0.5, 0.0, 1.0);
-    p.off = std::clamp((volts - 4.55) / 0.4, 0.0, 1.0);
+  // What it puts on its data wires while E is HIGH.
+  int answer(const World &w, bool isData) {
+    const int whole = isData ? *cell() : (w.now < ready_ ? 0x80 : 0) | place_;
+    return four_ && second_ ? whole << 4 : whole;
+  }
+  // `on` and `off`: how clearly the dots of both kinds can be seen.
+  Picture shown(const World &w, double on, double off, bool lit) const {
+    Picture p{Columns * 5, Rows * 8, 5, 8, std::vector<std::uint8_t>(static_cast<std::size_t>(Columns * 5 * Rows * 8)), std::clamp(on, 0.0, 1.0), std::clamp(off, 0.0, 1.0), lit};
     for (int row = 0; row < Rows; ++row)
       for (int column = 0; column < Columns; ++column) {
         std::array<std::uint8_t, 8> rows{};
@@ -329,22 +321,22 @@ public:
     return p;
   }
 
-private:
-  static constexpr int kIsData = 1, kReads = 2, kEnable = 4, kLight = 8; // the wires; the other four are data
-  static constexpr int kLine = 40; // letters in the memory for each of two lines
-
   // The enable wire goes LOW: the chip takes what is on the others.
-  void clock(const World &w, std::uint8_t wires) {
-    if ((wires & kReads) != 0) {
+  void clock(const World &w, bool isData, bool reads, std::uint8_t bits) {
+    if (reads) {
       if (four_ && !std::exchange(second_, !second_)) return;
-      if ((wires & kIsData) != 0) move(right_ ? 1 : -1);
+      if (isData) move(right_ ? 1 : -1);
       return;
     }
     if (w.now < ready_) return; // still busy
-    if (!four_) return take(w, (wires & kIsData) != 0, wires & 0xF0);
-    if (!std::exchange(second_, !second_)) high_ = wires & 0xF0;
-    else take(w, (wires & kIsData) != 0, static_cast<std::uint8_t>(high_ | wires >> 4));
+    if (!four_) return take(w, isData, bits);
+    if (!std::exchange(second_, !second_)) high_ = bits & 0xF0;
+    else take(w, isData, static_cast<std::uint8_t>(high_ | bits >> 4));
   }
+
+private:
+  static constexpr int kLine = 40; // letters in the memory for each of two lines
+
   void take(const World &w, bool isData, std::uint8_t v) {
     if (isData) {
       const bool letter = !isOwn_;
@@ -396,11 +388,66 @@ private:
 
   std::array<std::uint8_t, 2 * kLine> text_{};
   std::array<std::uint8_t, 64> own_{}; // eight letters that the program draws
-  std::uint8_t wires_ = 0xFF, high_ = 0; // the PCF8574 starts with all of them HIGH
+  std::uint8_t high_ = 0;
   bool four_ = false, second_ = false, two_ = false, isOwn_ = false;
   bool on_ = false, cursor_ = false, blinks_ = false, right_ = true, follows_ = false;
   int place_ = 0, shift_ = 0;
   Nanoseconds ready_ = 0;
+};
+
+// With a PCF8574 in front of it.
+template <int Columns, int Rows> class Lcd final : public Letters<Columns, Rows> {
+public:
+  explicit Lcd(std::uint64_t serial) : Letters<Columns, Rows>(serial) {}
+  int address(const World &w) const override { return choice(w, 2) == 0 ? 0x27 : 0x3F; }
+  bool write(const World &w, std::uint8_t value) override {
+    const std::uint8_t before = std::exchange(wires_, value);
+    if ((before & kEnable) != 0 && (value & kEnable) == 0) this->clock(w, (before & kIsData) != 0, (before & kReads) != 0, before & 0xF0);
+    return true;
+  }
+  std::uint8_t read(const World &w) override {
+    if ((wires_ & kEnable) == 0 || (wires_ & kReads) == 0) return wires_;
+    return static_cast<std::uint8_t>((wires_ & 0x0F) | (this->answer(w, (wires_ & kIsData) != 0) & 0xF0));
+  }
+  std::optional<Picture> picture(const World &w) const override {
+    // The voltage at the liquid crystals: from the supply, less what the contrast takes.
+    const double volts = w.volts[0].value_or(0) * (0.75 + 0.25 * (w.felt.empty() ? 0.5 : w.felt[0] / 100));
+    return this->shown(w, (volts - 3.4) / 0.5, (volts - 4.55) / 0.4, (wires_ & kLight) != 0);
+  }
+
+private:
+  static constexpr int kIsData = 1, kReads = 2, kEnable = 4, kLight = 8; // the wires; the other four are data
+  std::uint8_t wires_ = 0xFF; // the PCF8574 starts with all of them HIGH
+};
+
+// With a wire for each bit: VSS, VDD, V0, RS, RW, E, D0 to D7, A and K. It never
+// drives its data wires, because no program here reads from it.
+template <int Columns, int Rows> class WiredLcd final : public Letters<Columns, Rows> {
+public:
+  explicit WiredLcd(std::uint64_t serial) : Letters<Columns, Rows>(serial) {}
+  void setLevel(const World &w, std::uint32_t pin, bool high) override {
+    const std::uint32_t before = levels_, bit = 1u << pin;
+    levels_ = high ? levels_ | bit : levels_ & ~bit;
+    if (pin == kEnable && !high && (before & bit) != 0) this->clock(w, (levels_ >> kIsData & 1) != 0, (levels_ >> kReads & 1) != 0, static_cast<std::uint8_t>(levels_ >> kFirst & 0xFF));
+  }
+  std::optional<Picture> picture(const World &w) const override {
+    // Without a voltage at V0 there is none at the liquid crystals. Even with 0 V
+    // there the letters can still be read.
+    const double volts = w.volts[kContrast] ? w.volts[1].value_or(0) - *w.volts[kContrast] : 0;
+    const bool lit = w.volts[kAnode] && w.volts[kCathode] && *w.volts[kAnode] - *w.volts[kCathode] > 2.9;
+    return this->shown(w, (volts - 3.4) / 0.5, (volts - 4.4) / 1.2, lit);
+  }
+  std::string_view trouble(const World &w) const override {
+    if (!w.volts[kReads]) return "RW is not connected. Connect it to GND, or the display does not listen.";
+    if ((levels_ >> kReads & 1) != 0) return "RW is HIGH, so the display does not listen. Connect it to GND.";
+    if (!w.volts[kContrast]) return "V0 is not connected, so nothing can be seen. It needs about 0.5 V, from a potentiometer between 5 V and GND.";
+    return {};
+  }
+
+private:
+  static constexpr std::uint32_t kContrast = 2, kIsData = 3, kReads = 4, kEnable = 5, kFirst = 6, kAnode = 14, kCathode = 15;
+  // The chip holds open inputs at HIGH, but nobody can rely on E.
+  std::uint32_t levels_ = 0x3FFF & ~(1u << kEnable);
 };
 
 } // namespace
@@ -408,5 +455,7 @@ private:
 std::unique_ptr<Device> makeSsd1306(std::uint64_t serial) { return std::make_unique<Ssd1306>(serial); }
 std::unique_ptr<Device> makeLcd1602(std::uint64_t serial) { return std::make_unique<Lcd<16, 2>>(serial); }
 std::unique_ptr<Device> makeLcd2004(std::uint64_t serial) { return std::make_unique<Lcd<20, 4>>(serial); }
+std::unique_ptr<Device> makeWired1602(std::uint64_t serial) { return std::make_unique<WiredLcd<16, 2>>(serial); }
+std::unique_ptr<Device> makeWired2004(std::uint64_t serial) { return std::make_unique<WiredLcd<20, 4>>(serial); }
 
 } // namespace devices

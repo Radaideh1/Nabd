@@ -89,6 +89,7 @@ constexpr Measure kShunt[] = {{"Supply", 0, 1}, {"Bus", 5, 1}, {"Through", 4}};
 constexpr Measure kFineShunt[] = {{"Supply", 0, 1}, {"VBUS", 6, 1}, {"Through", 4}};
 constexpr Measure kCard[] = {{"Supply", 0, 1}, {"SCK", 2, 1}, {"MISO", 3, 1}, {"MOSI", 4, 1}, {"CS", 5, 1}, {"Current", 0}};
 constexpr Measure kFlash[] = {{"Supply", 0, 1}, {"CLK", 5, 1}, {"DO", 3, 1}, {"DI", 4, 1}, {"CS", 2, 1}, {"Current", 0}};
+constexpr Measure kParallel[] = {{"Supply", 1, 0}, {"V0", 2, 0}, {"RS", 3, 0}, {"E", 5, 0}, {"Light", 14}};
 constexpr Measure kOnPort[] = {{"Supply", 0, 1}, {"RX", 2, 1}, {"TX", 3, 1}, {"PWM", 4, 1}, {"Current", 0}};
 constexpr Measure kDustPort[] = {{"Supply", 0, 1}, {"RX", 3, 1}, {"TX", 4, 1}, {"Current", 0}};
 constexpr Measure kChannels[] = {{"VDD", 8, 15}, {"VREF", 9, 15}, {"CH0", 0, 15}, {"CH1", 1, 15}, {"CS", 14, 15}};
@@ -254,6 +255,26 @@ void buildMovedContact(const Part &p, Builder &b) {
   if (p.nets[1] != Part::kOpen) addDrives(p, b, 1);
 }
 
+// VSS, VDD, V0, RS, RW, E, D0 to D7, A and K. The light has a resistor of its own.
+void buildWiredLcd(const Part &p, Builder &b) {
+  addSupply(p, b, 0, 1, 1);
+  if (p.nets[14] == Part::kOpen || p.nets[15] == Part::kOpen) return;
+  const std::uint32_t light = b.innerNode();
+  b.resistor(14, light, 100);
+  addDiode(b, light, 15, 2.9, 2, 5);
+}
+double wiredLoad(const Part &, const PartResult &r) {
+  double most = r.voltages[0] && r.voltages[1] ? std::abs(*r.voltages[1] - *r.voltages[0]) / kMostSupply : 0;
+  if (!r.currents.empty()) most = std::max(most, std::abs(r.currents[14]) / 0.04);
+  return most;
+}
+// Four rows and four columns, with a contact between each two.
+void buildKeys(const Part &p, Builder &b) {
+  const auto keys = static_cast<unsigned>(p.setting);
+  for (std::uint32_t key = 0; key < 16; ++key)
+    if ((keys >> key & 1) != 0 && p.nets[key / 4] != Part::kOpen && p.nets[4 + key % 4] != Part::kOpen) b.resistor(key / 4, 4 + key % 4, 50);
+}
+
 // Too much voltage destroys it.
 template <std::uint32_t Ground> double voltageLoad(const Part &, const PartResult &r) {
   if (!r.voltages[0] || !r.voltages[Ground]) return 0;
@@ -329,6 +350,9 @@ constexpr PartType kTypes[] = {
     {.id = "ssd1306", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "lcd1602", .pins = 4, .parameters = kLcdAddress, .build = buildModule<17000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kContrast, .needsSupply = true},
     {.id = "lcd2004", .pins = 4, .parameters = kLcdAddress, .build = buildModule<25000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kContrast, .needsSupply = true},
+    {.id = "lcd1602p", .pins = 16, .build = buildWiredLcd, .load = wiredLoad, .measures = kParallel, .needsSupply = true},
+    {.id = "lcd2004p", .pins = 16, .build = buildWiredLcd, .load = wiredLoad, .measures = kParallel, .needsSupply = true},
+    {.id = "keypad", .pins = 8, .build = buildKeys, .setting = Setting::Keys, .needsSupply = true},
 };
 
 } // namespace

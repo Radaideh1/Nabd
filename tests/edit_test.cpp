@@ -35,7 +35,7 @@ void branch(Document &doc, ItemId wireId, Point at, WireEnd to) {
 TEST_CASE("every component of the engine has a matching symbol", "[edit]") {
   core::Registry registry;
   core::registerComponents(registry);
-  CHECK(symbols().size() == 365);
+  CHECK(symbols().size() == 368);
   for (const Symbol &s : symbols()) {
     CAPTURE(s.type);
     for (std::uint32_t inputs = 2; inputs <= (s.variableInputs ? 8u : 2u); ++inputs) {
@@ -57,7 +57,7 @@ TEST_CASE("every analog part has a symbol and usable values", "[edit]") {
     REQUIRE(findSymbol(std::string(type.id)));
     const ItemId id = addComponent(doc, std::string(type.id), {0, 0});
     CHECK(doc.components.at(id).values.size() == type.parameters.size());
-    CHECK((findSymbol(std::string(type.id))->numberAt != nullptr) == (type.setting == analog::Setting::Slider));
+    CHECK((findSymbol(std::string(type.id))->numberAt != nullptr) == (type.setting == analog::Setting::Slider || type.setting == analog::Setting::Keys));
   }
   CHECK((io::fromJson(io::toJson(doc), registry) == doc));
 }

@@ -79,6 +79,8 @@ constexpr DeviceType kTypes[] = {
     {"ssd1306", 3.0, 5.5, 0, 1, 3, 2, 0, makeSsd1306},
     {"lcd1602", 3.0, 5.5, 0, 1, 3, 2, 0, makeLcd1602},
     {"lcd2004", 3.0, 5.5, 0, 1, 3, 2, 0, makeLcd2004},
+    {.id = "lcd1602p", .lowest = 3.0, .highest = 5.5, .supply = 1, .ground = 0, .listens = 0x3FF8, .make = makeWired1602},
+    {.id = "lcd2004p", .lowest = 3.0, .highest = 5.5, .supply = 1, .ground = 0, .listens = 0x3FF8, .make = makeWired2004},
     {"sg90", 4.0, 6.0, 0, 1, kNone, kNone, 1 << 2, makeSg90, true},
     {"mg996r", 4.5, 7.2, 0, 1, kNone, kNone, 1 << 2, makeMg996r, true},
     {"fs90r", 4.0, 6.5, 0, 1, kNone, kNone, 1 << 2, makeEndless},

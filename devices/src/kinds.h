@@ -56,6 +56,8 @@ std::unique_ptr<Device> makeW25q80(std::uint64_t);
 std::unique_ptr<Device> makeSsd1306(std::uint64_t);
 std::unique_ptr<Device> makeLcd1602(std::uint64_t);
 std::unique_ptr<Device> makeLcd2004(std::uint64_t);
+std::unique_ptr<Device> makeWired1602(std::uint64_t);
+std::unique_ptr<Device> makeWired2004(std::uint64_t);
 std::unique_ptr<Device> makeSg90(std::uint64_t);
 std::unique_ptr<Device> makeMg996r(std::uint64_t);
 std::unique_ptr<Device> makeEndless(std::uint64_t);

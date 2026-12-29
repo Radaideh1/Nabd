@@ -317,3 +317,80 @@ TEST_CASE("a display does not depend on how a time is divided", "[displays]") {
   CHECK(once.picture() == often.picture());
   CHECK(lines(once.picture()) != "a               |0               |");
 }
+
+namespace {
+// An LCD with a wire for each bit. GPIO 13 to 27 are at these of its pins.
+struct Wired : Bench {
+  io::ItemId esp = 0, screen = 0;
+  Wired(const char *constructor, const std::string &setup, bool eight = false, const std::string &more = "") {
+    // 0 ground, 1 is 5 V, then V0, RS, RW, E, D0 to D7, the light
+    std::vector<std::uint32_t> nets{0, 1, 2, 3, 0, 5, kOpen, kOpen, kOpen, kOpen, 10, 11, 12, 13, 14, 0};
+    std::vector<std::pair<int, std::uint32_t>> wires{{-1, 0}, {-4, 1}, {19, 3}, {23, 5}, {18, 10}, {17, 11}, {16, 12}, {15, 13}};
+    if (more == "write") nets[4] = 4, wires.push_back({22, 4});
+    if (more == "open") nets[4] = kOpen;
+    if (more == "high") nets[4] = 1;
+    if (more == "dark") nets[2] = kOpen;
+    if (eight)
+      for (const auto &[gpio, pin] : {std::pair(27, 6u), std::pair(26, 7u), std::pair(25, 8u), std::pair(33, 9u)}) nets[pin] = pin, wires.push_back({gpio, pin});
+    if (more != "dark") part("potentiometer", {1, 0, 2}, {10e3}, 0.9);
+    part("resistor", {1, 14}, {220});
+    screen = circuit.analogItems[part("lcd1602p", nets)];
+    esp = board(std::string("#include <LiquidCrystal.h>\nLiquidCrystal lcd(") + constructor + ");\nvoid setup() { lcd.begin(16, 2); " + setup + " }\nvoid loop() { delay(100); }", wires);
+    start();
+    run(0.3);
+    if (const auto &error = boards.machine(esp)->error()) FAIL("line " << error->line << ": " << error->text);
+  }
+  Picture picture() { return *boards.picture(screen, analog.time()); }
+  std::string why() { return std::string(boards.trouble(screen, analog.time())); }
+};
+} // namespace
+
+TEST_CASE("an LCD with sixteen wires", "[displays]") {
+  const char *text = "lcd.print(\"Hello\"); lcd.setCursor(4, 1); lcd.print(3.14); uint8_t box[8] = {31, 17, 17, 17, 17, 17, 31, 0}; lcd.createChar(0, box); lcd.setCursor(15, 1); lcd.write((uint8_t)0);";
+  struct Way {
+    const char *constructor;
+    bool eight;
+    const char *more;
+  };
+  for (const Way &way : {Way{"19, 23, 18, 17, 16, 15", false, ""}, Way{"19, 22, 23, 18, 17, 16, 15", false, "write"}, Way{"19, 23, 27, 26, 25, 33, 18, 17, 16, 15", true, ""}}) {
+    Wired s(way.constructor, text, way.eight, way.more);
+    CHECK(lines(s.picture()) == "Hello           |    3.14       ?|");
+    CHECK(art(s.picture(), 75, 8, 5, 3) == "#####\n#...#\n#...#\n");
+    CHECK(s.why() == "");
+    CHECK(s.picture().lit);
+    CHECK(s.picture().on == 1);
+    CHECK(s.picture().off < 0.2);
+  }
+}
+
+TEST_CASE("an LCD with sixteen wires says what is missing", "[displays]") {
+  Wired open("19, 23, 18, 17, 16, 15", "lcd.print(1);", false, "open"), high("19, 23, 18, 17, 16, 15", "lcd.print(1);", false, "high"), dark("19, 23, 18, 17, 16, 15", "lcd.print(1);", false, "dark");
+  CHECK(open.why().starts_with("RW is not connected."));
+  CHECK(high.why().starts_with("RW is HIGH"));
+  CHECK(lines(high.picture()).find('1') == std::string::npos);
+  CHECK(dark.why().starts_with("V0 is not connected"));
+  CHECK(dark.picture().on == 0);
+}
+
+TEST_CASE("a program reads a key pad", "[displays]") {
+  const std::string pad = "#include <Keypad.h>\nchar keys[4][4] = {{'1','2','3','A'},{'4','5','6','B'},{'7','8','9','C'},{'*','0','#','D'}};\nbyte r[4] = {13, 12, 14, 27}, c[4] = {26, 25, 33, 32};\nKeypad k = Keypad(makeKeymap(keys), r, c, 4, 4);\n";
+  struct Pad : Bench {
+    std::size_t keys = part("keypad", {1, 2, 3, 4, 5, 6, 7, 8});
+    io::ItemId esp = 0;
+    explicit Pad(const std::string &program) {
+      esp = board(program, {{-1, 0}, {13, 1}, {12, 2}, {14, 3}, {27, 4}, {26, 5}, {25, 6}, {33, 7}, {32, 8}});
+      start();
+      run(0.05);
+    }
+    void hold(unsigned mask, double seconds = 0.1) { set(keys, mask), run(seconds); }
+  };
+  Pad p(pad + "void setup() { Serial.begin(115200); }\nvoid loop() { char x = k.getKey(); if (x) Serial.print(x); }");
+  for (int key = 0; key < 16; ++key) p.hold(1u << key), p.hold(0);
+  CHECK(p.output(p.esp) == "123A456B789C*0#D");
+  p.hold(1, 1); // once only, however long it is held
+  CHECK(p.output(p.esp) == "1");
+
+  Pad two(pad + "void setup() { Serial.begin(115200); }\nvoid loop() { if (k.getKeys()) for (int i = 0; i < LIST_MAX; i++) if (k.key[i].stateChanged) { Serial.print(k.key[i].kchar); Serial.print(\"IPHR\"[k.key[i].kstate]); } }");
+  two.hold(1), two.hold(1 | 1 << 5), two.hold(1 << 5, 0.6), two.hold(0);
+  CHECK(two.output(two.esp) == "1P5P1R1I5H5R5I");
+}

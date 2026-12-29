@@ -67,6 +67,7 @@ void Simulation::setDocument(const io::Document &doc) {
   };
   std::erase_if(positions_, [&](const auto &p) { return gone(p.first); });
   std::erase_if(released_, gone);
+  std::erase_if(keys_, [&](const auto &k) { return !doc.components.contains(k.first); });
   std::erase_if(numbers_, [&](const auto &n) {
     const auto it = doc.components.find(n.first.first);
     return it == doc.components.end() || n.first.second >= numbersOf(it->second.type);
@@ -217,6 +218,7 @@ void Simulation::updateAnalog() {
   analogItems_ = circuit_.analogItems;
   for (std::size_t i = 0; i < parts.size(); ++i) {
     if (const auto it = positions_.find(circuit_.analogItems[i]); it != positions_.end()) parts[i].setting = it->second == Logic::One ? 1 : 0;
+    if (const auto it = keys_.find(circuit_.analogItems[i]); it != keys_.end()) parts[i].setting = it->second;
     for (std::size_t slider = 0; slider < parts[i].type->sliders(); ++slider)
       if (const auto it = numbers_.find({circuit_.analogItems[i], slider}); it != numbers_.end()) (slider == 0 ? parts[i].setting : parts[i].more[slider - 1]) = it->second / 100.0;
   }
@@ -442,6 +444,7 @@ void Simulation::clear() {
   programOrigins_.clear();
   memoryOrigins_.clear();
   released_.clear();
+  keys_.clear();
   fraction_ = 0;
   setUnstable({});
   checkOutputs();
@@ -576,6 +579,7 @@ std::optional<Logic> Simulation::inputPosition(io::ItemId component) const {
 
 std::vector<unsigned> Simulation::numbers(io::ItemId component) const {
   std::vector<unsigned> all;
+  if (const auto held = keys_.find(component); held != keys_.end()) return {held->second};
   if (hasSetting(component, analog::Setting::Slider)) {
     const analog::Part &part = circuit_.analogParts[*circuit_.analogPartOf(component)];
     all.push_back(static_cast<unsigned>(std::lround(part.setting * 100)));
@@ -622,11 +626,19 @@ void Simulation::pressButton(io::ItemId component) {
 // A quick click can be over before the simulation has run at all. The button
 // therefore goes up only after the next slice or step has seen it down.
 void Simulation::releaseButton(io::ItemId component) {
-  if (isButton(component)) released_.insert(component);
+  if (isButton(component) || keys_.contains(component)) released_.insert(component);
+}
+
+void Simulation::pressKey(io::ItemId component, unsigned key) {
+  if (!hasKeys(component) || key < 1 || key > 16) return;
+  released_.erase(component);
+  keys_[component] |= 1u << (key - 1);
+  updateAnalog();
+  emit valuesChanged();
 }
 
 void Simulation::chooseNumber(io::ItemId component, unsigned number, std::size_t slider) {
-  if (slider >= numbers(component).size() || number > (hasSetting(component, analog::Setting::Slider) ? kSliderEnd : kLastKey)) return;
+  if (hasKeys(component) || slider >= numbers(component).size() || number > (hasSetting(component, analog::Setting::Slider) ? kSliderEnd : kLastKey)) return;
   numbers_[{component, slider}] = number;
   if (const auto part = circuit_.partOf(component); part && simulator_) simulator_->setNumber(core::ComponentId{*part}, number);
   else updateAnalog();
@@ -644,7 +656,7 @@ void Simulation::choose(io::ItemId component, const Choice &choice) {
 // From the last one back to 0.
 void Simulation::nextNumber(io::ItemId component) {
   const auto now = this->number(component);
-  if (!now) return;
+  if (!now || hasKeys(component)) return;
   if (hasSetting(component, analog::Setting::Slider)) chooseNumber(component, *now >= kSliderEnd ? 0 : std::min(kSliderEnd, *now + kSliderStep));
   else chooseNumber(component, *now >= kLastKey ? 0 : *now + 1);
 }
@@ -772,7 +784,15 @@ void Simulation::advanceDigital(double seconds) {
 
 void Simulation::raiseButtons(bool analog) {
   for (const io::ItemId id : std::set<io::ItemId>(released_))
-    if (circuit_.analogPartOf(id).has_value() == analog) released_.erase(id), setInput(id, Logic::Zero);
+    if (circuit_.analogPartOf(id).has_value() == analog) {
+      released_.erase(id);
+      if (keys_.erase(id) == 0) {
+        setInput(id, Logic::Zero);
+        continue;
+      }
+      updateAnalog();
+      emit valuesChanged();
+    }
 }
 
 void Simulation::afterRun() {

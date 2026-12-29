@@ -121,6 +121,7 @@ enum class Setting : std::uint8_t {
   Switch,  // 1 is closed
   Slider,  // from 0 to 1
   Button,  // 1 as long as it is held
+  Keys,    // a bit for each key that is held: 1, 2, 4, 8 ...
 };
 
 // What a slider stands for, for example the light on a sensor.

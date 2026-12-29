@@ -25,7 +25,7 @@ Pins, symbols and texts are our own work.
 | Distance, position and motion, for programs | HC-SR04, VL53L0X, Sharp GP2Y0A21, MPU6050, ADXL345, BNO055, HMC5883L |
 | Weight, turning, flow, wind, rain, for programs | load cell, HX711, rotary encoder, water flow sensor YF-S201, anemometer, rain gauge |
 | Converters, meters, more pins, for programs | ADS1115, MCP3008, MCP4725, INA219, INA226, ACS712, PCF8574, MCP23017, PCA9685, TCA9548A, MPR121 |
-| Displays for programs | OLED 128×64 (SSD1306), LCD 16×2 and 20×4, over I²C |
+| Displays and keys for programs | OLED 128×64 (SSD1306), LCD 16×2 and 20×4 over I²C and with sixteen wires, key pad 4×4 |
 | Motors and drivers | servos SG90 and MG996R, FS90R that turns without end, brushless motor with controller, stepper motors 28BYJ-48 and NEMA 17; drivers L298N, L293D, TB6612, DRV8833, A4988, DRV8825 |
 | Lamps, motors and sound | lamp, RGB LED, buzzer, DC motor, fan, water pump, solenoid |
 | Analog diodes | diode, Schottky diode, Zener diode, LED with two pins, bridge rectifier |

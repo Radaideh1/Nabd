@@ -464,3 +464,21 @@ TEST_CASE("stored data shows files and values, and erases them after a question"
   }
   CHECK_FALSE(w.sim.memory(board).empty());
 }
+
+TEST_CASE("a key of the key pad is held by the mouse, and an LCD with sixteen wires shows it", "[boards-ui]") {
+  Lab w;
+  w.window.resize(1300, 1000);
+  const ItemId pad = w.drop("keypad", {-26, 0});
+  w.drop("lcd1602p", {0, 0});
+  w.sim.advance(0.02);
+  w.window.scene().select({});
+  w.view.fitCircuit();
+  const QPoint key = w.at({-26 + 2, -5}); // of the first row, the third one
+  QTest::mousePress(w.view.viewport(), Qt::LeftButton, {}, key);
+  w.sim.advance(0.02);
+  CHECK(w.sim.numbers(pad) == std::vector<unsigned>{1u << 2});
+  w.screenshot("lcd-and-keys");
+  QTest::mouseRelease(w.view.viewport(), Qt::LeftButton, {}, key);
+  w.sim.advance(0.02);
+  CHECK(w.sim.numbers(pad).empty());
+}

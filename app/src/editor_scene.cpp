@@ -467,6 +467,8 @@ void EditorScene::mousePressEvent(QGraphicsSceneMouseEvent *event) {
   if (operatePressed_ && editor_.document().components.contains(pressedItem_)) {
     pressedButton_ = pressedItem_;
     simulation_.pressButton(pressedItem_);
+    if (const auto pad = components_.find(pressedItem_); simulation_.hasKeys(pressedItem_) && pad != components_.end())
+      if (const auto key = findSymbol(editor_.document().components.at(pressedItem_).type)->numberAt(pad->second->mapFromScene(at) / kGrid)) simulation_.pressKey(pressedItem_, key->number);
   }
 }
 
@@ -548,7 +550,7 @@ void EditorScene::mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event) {
   if (event->button() == Qt::LeftButton && mode_ == Mode::Idle && !anchorAt(at, !wireTool_)) {
     // Switches and buttons are often clicked fast; those are named with F2.
     const DocumentItem *item = itemUnder(at);
-    if (item && components_.contains(item->id()) && !simulation_.inputPosition(item->id()) && !simulation_.number(item->id())) {
+    if (item && components_.contains(item->id()) && !simulation_.inputPosition(item->id()) && !simulation_.number(item->id()) && !simulation_.hasKeys(item->id())) {
       select({item->id()});
       event->accept();
       emit detailsRequested();

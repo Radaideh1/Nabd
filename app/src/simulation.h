@@ -143,6 +143,9 @@ public slots:
   void toggle(io::ItemId component);        // switches only, also analog ones
   void pressButton(io::ItemId component);   // buttons and pulsers only
   void releaseButton(io::ItemId component);
+  // Of a key pad with a contact for each key, counted from 1. It stays down until releaseButton().
+  bool hasKeys(io::ItemId component) const { return hasSetting(component, analog::Setting::Keys); }
+  void pressKey(io::ItemId component, unsigned key);
   void chooseNumber(io::ItemId component, unsigned number, std::size_t slider = 0); // key pads and sliders only
   void choose(io::ItemId component, const Choice &choice); // what a click on its symbol means
   void nextNumber(io::ItemId component);
@@ -209,6 +212,7 @@ private:
   std::map<io::ItemId, double> turns_;   // degrees, of motors
   std::set<io::ItemId> overloaded_;      // since the last change
   std::map<io::ItemId, core::Logic> positions_; // of switches and buttons, also analog switches
+  std::map<io::ItemId, unsigned> keys_;         // that are held, see analog::Setting::Keys
   std::map<std::pair<io::ItemId, std::size_t>, unsigned> numbers_; // of key pads and of each slider
   std::set<io::ItemId> released_; // buttons that go up after the next run
 
