@@ -16,6 +16,7 @@ struct Wave {
   double offset = 0, amplitude = 0, frequency = 1;
   double duty = 0.5;  // of a square wave: how much of each period is the upper half
   int steps = 128;    // at least so many in each period, if they can matter
+  bool operator==(const Wave &) const = default;
 };
 
 // Lets a current through in one direction. It carries `amperes` at `volts`.
@@ -30,6 +31,7 @@ struct Channel {
   double threshold;   // volts from gate to source; below 0 for a p-channel
   double strength;    // amperes for a square volt
   double lengthening; // more current for each volt at the drain
+  bool operator==(const Channel &) const = default;
 };
 
 // Ideal elements that parts are made of. The solver knows only these, so a new

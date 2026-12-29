@@ -39,6 +39,11 @@ template <std::uint32_t Micro> void stepper(io::Circuit &c) { // 3: sixteen step
   add(c, "a4988", {0, Micro, Micro, Micro, 11, 11, 1, 0, 6, 0, 10, 9, 7, 8, 3, 0});
   add(c, "nema17", {7, 8, 9, 10});
 }
+void gas(io::Circuit &c) { // at GPIO 16 and 17
+  add(c, "battery", {6, 0}, {5, 0.1});
+  add(c, "mhz19", {6, 0, 16, 15, kNone});
+}
+void converter(io::Circuit &c) { add(c, "mcp3008", {3, kNone, kNone, kNone, kNone, kNone, kNone, kNone, 3, 3, 0, 12, 13, 14, 4, 0}); }
 
 constexpr Case kCases[] = {
     {"blink", "void setup() { pinMode(4, OUTPUT); } void loop() { digitalWrite(4, HIGH); delay(500); digitalWrite(4, LOW); delay(500); }", false},
@@ -55,6 +60,10 @@ constexpr Case kCases[] = {
     {"OLED all the time", "#include <Adafruit_SSD1306.h>\nAdafruit_SSD1306 d(128, 64); int n; void setup() { d.begin(SSD1306_SWITCHCAPVCC, 0x3C); d.setTextColor(WHITE); } "
                           "void loop() { d.clearDisplay(); d.setCursor(0, 0); d.setTextSize(2); d.print(n++); d.setTextSize(1); d.println(\" a line of text\"); d.drawCircle(64, 40, 20, WHITE); d.fillRect(0, 50, 60, 10, WHITE); d.display(); }", false, "ssd1306"},
     {"LCD all the time", "#include <LiquidCrystal_I2C.h>\nLiquidCrystal_I2C l(0x27, 16, 2); int n; void setup() { l.init(); } void loop() { l.setCursor(0, 0); l.print(n++); }", false, "lcd1602"},
+    {"asks an MH-Z19B all the time", "#include <MHZ19.h>\nMHZ19 m; int v; void setup() { Serial1.begin(9600, SERIAL_8N1, 16, 17); m.begin(Serial1); } void loop() { v = m.getCO2(); }", false, nullptr, gas},
+    {"sends all the time with 115200 baud", "void setup() { Serial1.begin(115200, SERIAL_8N1, 16, 17); } void loop() { Serial1.println(\"a line of text\"); }", false, nullptr, gas},
+    {"MCP3008 all the time", "#include <Adafruit_MCP3008.h>\nAdafruit_MCP3008 a; int v; void setup() { a.begin(5); } void loop() { v = a.readADC(0); }", false, nullptr, converter},
+    {"the same bit by bit", "#include <Adafruit_MCP3008.h>\nAdafruit_MCP3008 a; int v; void setup() { a.begin(18, 23, 19, 5); } void loop() { v = a.readADC(0); }", false, nullptr, converter},
     {"servo that moves all the time", "#include <ESP32Servo.h>\nServo s; void setup() { s.attach(4); } void loop() { s.write(0); delay(500); s.write(180); delay(500); }", false, nullptr, servo},
     {"motor behind an L298N, PWM of 1 kHz", "void setup() { analogWrite(4, 99); } void loop() { delay(1000); }", false, nullptr, motor},
     {"stepper motor behind an A4988, 1000 steps", "#include <AccelStepper.h>\nAccelStepper m(1, 4, 13); void setup() { m.setMaxSpeed(1000); m.setSpeed(1000); } void loop() { m.runSpeed(); }", false, nullptr, stepper<0>},
@@ -76,7 +85,10 @@ int main() {
     nets[13] = 0;
     nets[25] = 1; // GPIO 4
     nets[29] = 3, nets[19] = 4, nets[16] = 5, nets[22] = 4; // 3.3 V, SDA, SCL, GPIO 5
-    if (test.sensor && std::string_view(test.sensor) != "bme280") nets[19] = nets[16] = kOpen;
+    const analog::PartType *sensor = test.sensor ? analog::findPartType(test.sensor) : nullptr;
+    if (test.more == converter) nets[19] = kOpen, nets[21] = 12, nets[20] = 13, nets[15] = 14; // GPIO 18, 19, 23
+    else if (test.more == gas) nets[22] = kOpen, nets[24] = 16, nets[23] = 15;                  // GPIO 16, 17
+    else if (sensor && sensor->pins == 3) nets[19] = nets[16] = kOpen;
     else nets[22] = kOpen;
     c.analogParts.push_back({analog::findPartType("esp32"), {}, 0, nets});
     c.analogParts.push_back({analog::findPartType("resistor"), {test.filtered ? 10e3 : 220.0}, 0, {1, 2}});
@@ -84,13 +96,12 @@ int main() {
     else c.analogParts.push_back({analog::findPartType("lightdiode"), {2, 0.03}, 0, {2, 0}});
     c.analogItems = {1, 2, 3, 4, 5};
     c.analogParts.push_back({analog::findPartType("resistor"), {4700}, 0, {3, 4}});
-    if (test.sensor) {
-      const analog::PartType *sensor = analog::findPartType(test.sensor);
+    if (sensor) {
       c.analogParts.push_back({sensor, std::vector<double>(sensor->parameters.size()), 0.5, sensor->pins == 4 ? std::vector<std::uint32_t>{3, 0, 5, 4} : std::vector<std::uint32_t>{3, 4, 0}});
     } else {
       c.analogItems.pop_back();
     }
-    if (test.more) c.netCount = 12, test.more(c);
+    if (test.more) c.netCount = 17, test.more(c);
     core::Simulator digital(io::buildNetlist(c, registry));
     io::Bridge bridge(c, registry);
     io::Boards boards;

@@ -6,6 +6,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
+#include <random>
 #include <vector>
 
 using namespace analog;
@@ -119,4 +120,59 @@ TEST_CASE("a board tells when its pins have to stand too much") {
   CHECK(load(input, part("vsource", {1, 0}, {-1})) > 1);
   CHECK(load(board(29, 1, {}), part("resistor", {1, 0}, {10})) < 1);
   CHECK(load(board(29, 1, {}), part("resistor", {1, 0}, {3})) > 1);
+}
+
+TEST_CASE("a circuit whose pins switch is solved like a new one") {
+  // GPIO 4, 5, 18 and 19 of a board, with a transistor, an LED, a thermometer
+  // that can also drive GPIO 19, and resistors between the pins.
+  std::vector<double> gain;
+  for (const Parameter &p : findPartType("npn")->parameters) gain.push_back(p.standard);
+  std::vector<Part> parts{board(29, 1, {}), part("ds18b20", {1, 5, 0}, {}), part("resistor", {1, 5}, {4700}), part("resistor", {2, 6}, {220}), part("lightdiode", {6, 0}, {2, 0.03}),
+                          part("resistor", {3, 7}, {1000}), part("npn", {7, 8, 0}, gain), part("resistor", {1, 8}, {330}), part("resistor", {4, 3}, {10e3})};
+  constexpr std::uint32_t kPins[] = {25, 22, 21, 20};
+  for (std::uint32_t i = 0; i < 4; ++i) parts[0].nets[kPins[i]] = 2 + i;
+  Simulator switched;
+  switched.setCircuit(parts, 9);
+  std::mt19937 random(5);
+  using Kind = Drive::Kind;
+  constexpr Kind kKinds[] = {Kind::None, Kind::Volts, Kind::Volts, Kind::Volts, Kind::PullUp, Kind::PullDown};
+  for (int i = 0; i < 400; ++i) {
+    CAPTURE(i);
+    const Kind kind = kKinds[random() % std::size(kKinds)];
+    parts[0].drives[kPins[random() % 4]] = {kind, random() % 2 != 0 ? 3.3 : 0.0};
+    parts[1].drives.assign(3, {});
+    if (random() % 3 == 0) parts[1].drives[1] = {Kind::Volts, random() % 2 != 0 ? 1.0 : 0.0};
+    if (i % 50 == 49) parts[3].values[0] = static_cast<double>(100 + random() % 1000); // the user turns a knob in between
+    switched.setCircuit(parts, 9);
+    const Solution expected = solve(parts, 9), &got = switched.solution();
+    REQUIRE(expected.faults.empty());
+    REQUIRE(got.faults.empty());
+    for (std::size_t n = 0; n < 9; ++n) {
+      CAPTURE(n);
+      REQUIRE(got.voltages[n].has_value() == expected.voltages[n].has_value());
+      if (expected.voltages[n]) REQUIRE(std::abs(*got.voltages[n] - *expected.voltages[n]) < 1e-6);
+    }
+    for (std::size_t p = 0; p < parts.size(); ++p) {
+      REQUIRE(got.parts[p].currents.size() == expected.parts[p].currents.size());
+      for (std::size_t pin = 0; pin < expected.parts[p].currents.size(); ++pin) REQUIRE(std::abs(got.parts[p].currents[pin] - expected.parts[p].currents[pin]) < 1e-8);
+    }
+  }
+}
+
+TEST_CASE("a charge stays while pins switch between circuits that were there before") {
+  // GPIO 4 charges 1 µF over 10 kΩ. It is an output or an input by turns.
+  std::vector<Part> parts{board(kGpio4, 1, {}), part("resistor", {1, 2}, {10e3}), part("capacitor", {2, 0}, {1e-6})};
+  Simulator s;
+  double expected = 0, time = 0;
+  for (int i = 0; i < 40; ++i) {
+    CAPTURE(i);
+    const int what = i % 4; // HIGH, nothing, LOW, nothing
+    parts[0].drives[kGpio4] = what % 2 != 0 ? Drive{} : Drive{Drive::Kind::Volts, what == 0 ? 3.3 : 0.0};
+    s.setCircuit(parts, 3);
+    CHECK_THAT(volts(s, 2), WithinAbs(expected, 1e-3));
+    time += 3e-3;
+    while (s.stepExactly(time)) {}
+    if (what % 2 == 0) expected += ((what == 0 ? 3.3 : 0.0) - expected) * (1 - std::exp(-3e-3 / (10030 * 1e-6)));
+    CHECK_THAT(volts(s, 2), WithinAbs(expected, 1e-3));
+  }
 }

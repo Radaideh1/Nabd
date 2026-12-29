@@ -107,6 +107,7 @@ struct Contact {
   double on, off;
   std::size_t part;
 
+  bool operator==(const Contact &) const = default;
   // Where it is with this voltage, if it was at `moved` before.
   bool movedAt(double volts, bool moved) const { return moved ? std::abs(volts) > off : std::abs(volts) >= on; }
 };
@@ -114,9 +115,13 @@ struct Contact {
 // Turns the parts into elements between nodes. Node 0 is ground, then come the
 // nets, then open pins and inner nodes.
 class Elements : public Builder {
+  std::vector<std::uint8_t> moved_;
+
 public:
   // `moved` tells the contacts that are not at rest; all others are.
-  Elements(std::span<const Part> parts, std::uint32_t netCount, const std::vector<std::uint8_t> &moved = {}) : moved_(moved), firstExtra(netCount + 1), nodeCount(firstExtra) {
+  Elements(std::span<const Part> parts, std::uint32_t netCount, std::vector<std::uint8_t> moved = {}) : moved_(std::move(moved)), firstExtra(netCount + 1), nodeCount(firstExtra) {
+    list.reserve(4 * parts.size());
+    pins.reserve(parts.size());
     for (const Part &part : parts) {
       if (!part.type || part.values.size() != part.type->parameters.size() || part.nets.size() != part.type->pins)
         throw std::invalid_argument("an analog part does not fit its type");
@@ -193,7 +198,7 @@ public:
   }
   void ground(std::uint32_t a) override { joins.emplace_back(current_[a], kGround); }
 
-  const Node firstExtra;
+  Node firstExtra;
   Node nodeCount;
   std::vector<std::vector<Node>> pins; // for each part
   std::vector<bool> joined;            // parts whose current is not known
@@ -219,7 +224,6 @@ private:
   }
   std::vector<Node> current_; // of the part being built
   bool inside_ = false;
-  const std::vector<std::uint8_t> &moved_;
 };
 
 // The parts of the voltage elements that already lead from one node to the other.
@@ -249,6 +253,7 @@ struct Area {
   bool solved = false;
   bool changes = false; // with time
   bool curved = false; // has diodes or transistors
+  bool settled = false; // `x` stays right until a value changes
   std::size_t channels = 0;
   // Capacitors in a loop with sources, or inductors that alone carry a current:
   // their current or voltage would be endless for a moment when something jumps.
@@ -290,13 +295,27 @@ constexpr int kAfterSwitch = 8; // a good first level after a jump; if it is too
 
 } // namespace
 
-struct Simulator::State {
-  std::vector<Part> parts;
-  std::uint32_t netCount = 0;
+// What analyse() finds out about a circuit. The areas point into the elements.
+struct Shape {
   std::optional<Elements> elements;
   std::optional<Groups> wires;
   std::vector<Area> areas;
-  std::vector<std::size_t> column;
+  std::vector<std::size_t> column; // of each node
+  bool changes = false;
+  bool simple = false; // nothing that changes has a past, so every step is exact
+  double preparedFor = 0; // the shortest step that belongs to the equations in the areas
+
+  bool isWhole() const { return elements && std::all_of(areas.begin(), areas.end(), [](const Area &area) { return area.solved; }); }
+  bool fits(const Elements &next);
+  std::vector<std::pair<double, double>> points() const;
+  void takePoints(const std::vector<std::pair<double, double>> &points);
+};
+constexpr std::size_t kMostShapes = 8;
+
+struct Simulator::State : Shape {
+  std::vector<Part> parts;
+  std::uint32_t netCount = 0;
+  std::vector<Shape> others; // that the circuit had before a program switched a pin, the last one first
   std::vector<std::optional<double>> voltage; // of each node
   Solution solution;
 
@@ -310,8 +329,6 @@ struct Simulator::State {
   std::int64_t units = 0;
   int level = 0;        // of the next step
   std::vector<std::uint8_t> moved; // for each contact
-  bool changes = false;
-  bool simple = false; // nothing that changes has a past, so every step is exact
   bool hasSine = false;
 
   struct Saved {
@@ -329,6 +346,9 @@ struct Simulator::State {
   double time() const { return origin + static_cast<double>(units) * shortest; }
 
   void analyse();
+  void takeJoined(Element &e);
+  bool switchTo(const Elements &next);
+  void startSteps();
   void chooseUnit();
   void showNow();
   std::vector<double> matrixOf(const Area &area, double length);
@@ -346,7 +366,7 @@ struct Simulator::State {
   bool leaves(const Limit &limit);     // in that step
   bool movesContact();                 // likewise
   bool moveContacts(); // to where they belong now; false if they are there
-  void rebuild();
+  void rebuild(bool comesBack = false);
   void publish();
 };
 
@@ -401,9 +421,7 @@ void Simulator::State::analyse() {
         continue;
       }
       e.known = true;
-      if (e.kind == Element::Kind::Current) e.current = e.value;
-      if (e.kind == Element::Kind::Capacitor) stores[e.store] = 0; // emptied at once
-      if (e.kind == Element::Kind::Inductor) e.current = stores[e.store]; // goes on in its circle
+      takeJoined(e);
       continue;
     }
     Area &area = areas[areaIndex[areaOf.find(e.a != ground ? e.a : e.b)]];
@@ -473,12 +491,79 @@ void Simulator::State::analyse() {
   }
 }
 
-// The unit is chosen so that the fastest wave has a whole number of longest
-// steps in its half period. Its jumps are then at the end of a step.
-void Simulator::State::chooseUnit() {
+// An element whose ends are one node.
+void Simulator::State::takeJoined(Element &e) {
+  if (e.kind == Element::Kind::Current) e.current = e.value;
+  if (e.kind == Element::Kind::Capacitor) stores[e.store] = 0; // emptied at once
+  if (e.kind == Element::Kind::Inductor) e.current = stores[e.store]; // goes on in its circle
+}
+
+// True if the circuit differs in nothing but values.
+bool Shape::fits(const Elements &next) {
+  const Elements &now = *elements;
+  if (next.nodeCount != now.nodeCount || next.list.size() != now.list.size() || next.pins != now.pins || next.joins != now.joins || next.joined != now.joined || next.shown != now.shown ||
+      next.contacts != now.contacts || next.curves != now.curves || next.channels != now.channels)
+    return false;
+  const auto isAt = [this](Node n, Node raw) { return n == raw || (raw != Element::kNoNode && n == wires->find(raw)); };
+  for (std::size_t i = 0; i < now.list.size(); ++i) {
+    const Element &e = now.list[i], &to = next.list[i];
+    if (e.kind != to.kind || e.part != to.part || e.pinA != to.pinA || e.pinB != to.pinB || e.pinC != to.pinC || !isAt(e.a, to.a) || !isAt(e.b, to.b) || !isAt(e.c, to.c) || !isAt(e.d, to.d)) return false;
+    if (e.wave != to.wave || e.store != to.store || e.curve != to.curve || e.shareA != to.shareA || e.shareB != to.shareB || e.shareC != to.shareC || e.inside != to.inside) return false;
+    if (e.a == e.b && e.value != to.value) return false;
+  }
+  return true;
+}
+
+// Goes to a shape that is known, instead of looking at all wires again: a program can
+// switch a pin a hundred thousand times in a second. False if there is none.
+bool Simulator::State::switchTo(const Elements &next) {
+  if (!solution.faults.empty() || !isWhole()) return false;
+  if (!fits(next)) {
+    const auto found = std::find_if(others.begin(), others.end(), [&next](Shape &shape) { return shape.fits(next); });
+    if (found == others.end()) return false;
+    const auto before = points();
+    std::swap(static_cast<Shape &>(*this), *found);
+    std::rotate(others.begin(), found, found + 1);
+    takePoints(before);
+    for (Element &e : elements->list)
+      if (e.a == e.b) takeJoined(e);
+    for (Area &area : areas) area.settled = area.settled && !area.curved;
+    voltage.assign(elements->nodeCount, std::nullopt);
+    voltage[wires->find(kGround)] = 0;
+  }
+  Elements &now = *elements;
+  for (Area &area : areas) {
+    bool equations = false; // not only their right side
+    for (Element *e : area.elements) {
+      const double value = next.list[static_cast<std::size_t>(e - now.list.data())].value;
+      if (value == e->value) continue;
+      e->value = value;
+      area.settled = false;
+      if (e->kind == Element::Kind::Current) e->current = value;
+      else equations = equations || e->kind != Element::Kind::Voltage;
+    }
+    if (!area.settled)
+      for (Element *e : area.elements) e->offset = 0;
+    if (!equations) continue;
+    for (auto &system : area.systems) system.reset();
+    for (auto &matrix : area.matrices) matrix.clear();
+    area.passiveSign.reset();
+  }
+  return true;
+}
+
+void Simulator::State::startSteps() {
   origin = time();
   units = 0;
   level = 0;
+  for (Element &e : elements->list)
+    if (e.kind == Element::Kind::Wave) e.half = e.edgeBefore(origin);
+}
+
+// The unit is chosen so that the fastest wave has a whole number of longest
+// steps in its half period. Its jumps are then at the end of a step.
+void Simulator::State::chooseUnit() {
+  startSteps();
   double rate = 0; // of steps
   hasSine = false;
   for (const Element &e : elements->list)
@@ -487,8 +572,8 @@ void Simulator::State::chooseUnit() {
   if (rate > 0)
     for (step = 1 / rate; step > longest;) step /= 2;
   shortest = std::ldexp(step, 1 - kLevels);
-  for (Element &e : elements->list)
-    if (e.kind == Element::Kind::Wave) e.half = e.edgeBefore(time());
+  if (shortest == preparedFor) return;
+  preparedFor = shortest;
   for (Area &area : areas) {
     for (auto &system : area.systems) system.reset();
     for (auto &matrix : area.matrices) matrix.clear();
@@ -771,10 +856,11 @@ void Simulator::State::takeStores(const Area &area, double length) {
 // The values at this moment, after something may have jumped.
 void Simulator::State::showNow() {
   for (Area &area : areas) {
-    if (!area.solved) continue;
+    if (!area.solved || area.settled) continue;
     base = stores;
     if (!area.jumps) {
       if (!solveArea(area, kInstant, 0, time())) fail(area);
+      else area.settled = !area.changes;
       continue;
     }
     // Lets an endless current flow for the shortest time, then looks again.
@@ -861,16 +947,31 @@ bool Simulator::State::moveContacts() {
 }
 
 // The same circuit with other values or contacts.
-void Simulator::State::rebuild() {
+// Where the curves were looked at last. A circuit of transistors can have two
+// states, and stays in the one it has.
+std::vector<std::pair<double, double>> Shape::points() const {
   std::vector<std::pair<double, double>> points;
   if (elements)
     for (const Element &e : elements->list)
       if (e.isCurved()) points.emplace_back(e.point, e.gatePoint);
-  analyse();
-  // A circuit of transistors can have two states, and stays in the one it has.
+  return points;
+}
+
+void Shape::takePoints(const std::vector<std::pair<double, double>> &points) {
   auto point = points.begin();
   for (Element &e : elements->list)
     if (e.isCurved() && point != points.end()) std::tie(e.point, e.gatePoint) = *point++;
+}
+
+// `comesBack` if the circuit will probably have its present shape again.
+void Simulator::State::rebuild(bool comesBack) {
+  const auto before = points();
+  if (comesBack && solution.faults.empty() && isWhole()) {
+    if (others.size() == kMostShapes) others.pop_back();
+    others.insert(others.begin(), std::move(static_cast<Shape &>(*this)));
+  }
+  analyse();
+  takePoints(before);
   chooseUnit();
   showNow();
 }
@@ -927,7 +1028,15 @@ bool Simulator::setCircuit(std::vector<Part> parts, std::uint32_t netCount) {
                     std::equal(parts.begin(), parts.end(), s.parts.begin(), s.parts.end(), [](const Part &a, const Part &b) { return a.type == b.type && a.nets == b.nets; });
   // Only a driver switched, as with PWM: how large the charges get is still known.
   const bool switched = same && std::equal(parts.begin(), parts.end(), s.parts.begin(), [](const Part &a, const Part &b) { return a.values == b.values && a.setting == b.setting; });
-  const Elements next(parts, netCount); // throws before anything is changed
+  const Elements next(parts, netCount, same ? s.moved : std::vector<std::uint8_t>{}); // throws before anything is changed
+  if (!same) s.others.clear();
+  if (switched && s.switchTo(next)) {
+    s.parts = std::move(parts);
+    s.chooseUnit();
+    s.showNow();
+    s.level = kAfterSwitch;
+    return false;
+  }
   const std::size_t stores = next.stores;
   s.parts = std::move(parts);
   s.netCount = netCount;
@@ -945,7 +1054,7 @@ bool Simulator::setCircuit(std::vector<Part> parts, std::uint32_t netCount) {
     for (const double value : s.stores) s.peak.push_back(std::abs(value));
   }
   if (!same) s.elements.reset();
-  s.rebuild();
+  s.rebuild(switched);
   if (switched) s.level = kAfterSwitch;
   return !same;
 }

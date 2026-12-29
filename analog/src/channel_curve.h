@@ -16,6 +16,7 @@ public:
     double overGate, overDrain; // slopes: amperes for each volt from gate and from drain to source
   };
   Point at(double gateVolts, double drainVolts) const;
+  bool operator==(const ChannelCurve &) const = default;
 
 private:
   Channel channel_;

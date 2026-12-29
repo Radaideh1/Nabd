@@ -18,6 +18,7 @@ public:
   Point at(double volts) const;
   double voltageFor(double amperes) const; // for a current above 0
   double knee() const { return knee_; }    // where a noticeable current begins
+  bool operator==(const DiodeCurve &) const = default;
 
 private:
   double ohms_, step_;     // step_: volts for e times the current
