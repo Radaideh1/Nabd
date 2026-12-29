@@ -35,6 +35,9 @@ inline bool isReal(Form f) { return f == Form::F32 || f == Form::F64; }
 // has the highest bit, then the number of the text and the place in it. So a
 // String is the same as the address of its first character.
 inline constexpr std::uint32_t kFirstAddress = 0x1000, kStackBytes = 8192, kMaxStatic = 256 * 1024;
+// A value for a function is its number, which is below kFirstAddress. That of one with
+// variables in its [ ] is the address of a closure: the number, then the variables.
+inline constexpr std::uint32_t kClosureHead = 8;
 inline constexpr std::uint32_t kTextBit = 0x80000000u, kTextShift = 12, kMaxText = (1u << kTextShift) - 1;
 
 enum class Op : std::uint8_t {
@@ -65,6 +68,8 @@ enum class Op : std::uint8_t {
   IsTrueD,
   Jump, JumpIfZero, JumpIfNot, // the last: not zero
   Call,       // function `value`
+  CallValue,  // function, `count` values -> result; the function is a number or the address of a closure
+  CallVirtual, // object, values -> result; `value`: how many values, and 256 times where the class is in the object; `count`: which function
   Return,     // with a value on the stack or without
   Library,    // function `value` of the library
   Repeat,     // after each loop()
@@ -88,7 +93,6 @@ struct Procedure {
   std::vector<Parameter> parameters = {};
   std::uint32_t frame = 0; // bytes
   std::uint32_t depth = 0; // of the stack of values
-  bool handlesInterrupts = false; // it can be given to attachInterrupt()
 };
 
 union Cell {
@@ -104,6 +108,7 @@ struct Program {
   std::vector<std::uint8_t> memory = {};  // from kFirstAddress on, at the start
   std::uint32_t firstText = 0;       // addresses from here on cannot be changed
   std::vector<std::string> kinds = {};    // of the values for printf()
+  std::vector<std::vector<std::uint32_t>> classes = {}; // the virtual functions of each class with some; number 0 is none
 };
 
 } // namespace mcu

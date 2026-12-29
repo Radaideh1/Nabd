@@ -10,7 +10,12 @@
 
 namespace mcu {
 
-void fail(int line, std::string text) { throw Mistake{{line, std::move(text)}}; }
+void fail(int line, std::string text) {
+  // Inside of the translation, names of the standard library are written std.name.
+  for (std::size_t at = text.find("std."); at != std::string::npos; at = text.find("std.", at + 4))
+    if (at + 4 < text.size() && text[at + 4] >= 'a' && text[at + 4] <= 'z') text.replace(at, 4, "std::");
+  throw Mistake{{line, std::move(text)}};
+}
 
 namespace {
 
@@ -27,7 +32,7 @@ bool isWord(char c) { return isLetter(c) || isDigit(c); }
 constexpr std::string_view kSigns[] = {"<<=", ">>=", "...", "::", "->", "++", "--", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "##",
                                        "+", "-", "*", "/", "%", "=", "<", ">", "!", "~", "&", "|", "^", "?", ":", ";", ",", ".", "(", ")", "[", "]", "{", "}", "#"};
 
-constexpr std::string_view kHeaders[] = {"Arduino.h", "math.h", "cmath", "stdio.h", "cstdio", "stdlib.h", "cstdlib", "string.h", "cstring", "stdint.h", "cstdint", "stdbool.h", "limits.h", "climits", "WString.h"};
+constexpr std::string_view kHeaders[] = {"Arduino.h", "math.h", "cmath", "stdio.h", "cstdio", "stdlib.h", "cstdlib", "string.h", "cstring", "stdint.h", "cstdint", "stdbool.h", "limits.h", "climits", "WString.h", "functional", "FunctionalInterrupt.h", "freertos/FreeRTOS.h", "freertos/task.h", "freertos/queue.h", "freertos/semphr.h", "freertos/timers.h"};
 
 struct Macro {
   bool isFunction = false;
@@ -229,6 +234,13 @@ public:
         {"Serial1", "HardwareSerial.h"}, {"Serial2", "HardwareSerial.h"}, {"HardwareSerial", "HardwareSerial.h"}, {"Stream", "HardwareSerial.h"}, {"shiftOut", "__shift.h"}, {"shiftIn", "__shift.h"}};
     for (const auto &[word, header] : kWithout)
       if (mentions(word)) library(header);
+    for (const std::string_view word : {"strchr", "strrchr", "strstr", "strtok", "strtok_r", "strncat", "strcasecmp", "strncasecmp", "memcmp", "strtol", "strtoul", "strtod", "strtof", "itoa", "utoa", "ltoa", "dtostrf"})
+      if (mentions(word)) library("__text.h");
+    if (mentions("Print") && mentions("Serial")) library("HardwareSerial.h"); // so that Serial is an object that can be a Print &
+    for (const std::string_view word : {"std::sort", "std::swap", "std::reverse", "std::fill", "std::find", "std::count", "std::min_element", "std::max_element"})
+      if (source_.find(word) != std::string_view::npos) library("std/algorithm.h");
+    for (const std::string_view word : {"std::pair", "std::make_pair"})
+      if (source_.find(word) != std::string_view::npos) library("std/utility.h");
     Lexer lexer(source_);
     read(lexer, false);
     Token end;
@@ -325,7 +337,7 @@ private:
     if (line.size() >= 3 && line[2].kind == Kind::Text) name = line[2].text;
     else
       for (std::size_t i = 3; i < line.size() && !line[i].is(">"); ++i) name += line[i].text;
-    if (library(name)) return;
+    if (library(name) || library("std/" + name + ".h")) return;
     if (std::find(std::begin(kHeaders), std::end(kHeaders), name) != std::end(kHeaders)) return;
     if (line.size() >= 3 && line[2].kind == Kind::Text && name.ends_with(".h") && !name.starts_with("Adafruit")) fail(line[0].line, "The file " + name + " is not available in the simulator. A program must be in one file.");
     if (name == "Servo.h") fail(line[0].line, "Servo.h does not work with an ESP32. Write #include <ESP32Servo.h>, the rest stays the same.");

@@ -36,6 +36,7 @@ add_executable(unit_tests
   mcu_board_test.cpp mcu_class_test.cpp
   mcu_errors_test.cpp
   mcu_language_test.cpp
+  mcu_values_test.cpp
   motors_test.cpp
   movement_test.cpp
   project_file_test.cpp
@@ -44,7 +45,7 @@ add_executable(unit_tests
   timing_test.cpp
   version_test.cpp)
 target_link_libraries(unit_tests PRIVATE analog core io mcu Catch2::Catch2WithMain)
-target_compile_definitions(unit_tests PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}" SKETCHES="${CMAKE_CURRENT_SOURCE_DIR}/sketches")
+target_compile_definitions(unit_tests PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}" SKETCHES="${CMAKE_CURRENT_SOURCE_DIR}/sketches" LANGUAGE="${CMAKE_CURRENT_SOURCE_DIR}/language")
 enable_warnings(unit_tests)
 catch_discover_tests(unit_tests)
 

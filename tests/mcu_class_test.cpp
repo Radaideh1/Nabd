@@ -90,8 +90,8 @@ TEST_CASE("mistakes with classes are explained", "[mcu]") {
   CHECK(errorOf("void a();", "a();") == "1: The function a is announced, but it is written nowhere.");
   CHECK(errorOf("class A { public: void f(); };\nA a;", "a.f();") == "1: The function A::f is announced, but it is written nowhere.");
   CHECK(errorOf("class A { A inner; };").starts_with("1: The field inner cannot be of the type that it belongs to."));
-  CHECK(errorOf("class A : public B { };").starts_with("1: A class that is made from another one"));
-  CHECK(errorOf("class A { ~A() { } };").starts_with("1: A function that ends an object"));
+  CHECK(errorOf("class A : public B { };").starts_with("1: The class B is unknown"));
+  CHECK(errorOf("class A { ~A() { } };").empty());
   CHECK(errorOf("class A { public: static int f() { return x; } int x; };") == "1: x belongs to an object, which a static function does not have.");
   CHECK(errorOf("class A { public: int x; };", "A a; a.xx = 1;") == "3: The struct A has no field xx. Do you mean x?");
   CHECK(errorOf("void f(int a) { }\nvoid f(int b) { }") == "2: The function f is written twice, first on line 1.");

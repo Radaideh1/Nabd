@@ -34,7 +34,7 @@ std::string mistakeIn(const std::string &source) {
 } // namespace
 
 TEST_CASE("the programs of the gauge that were accepted stay accepted", "[mcu][gauge]") {
-  const std::set<int> accepted{6, 7, 8, 22, 29, 31, 34, 43, 44};
+  const std::set<int> accepted{1, 2, 3, 4, 5, 6, 7, 8, 22, 29, 31, 33, 34, 43, 44};
   for (int number = 1; number <= 44; ++number) {
     const std::string name = (number < 10 ? "0" : "") + std::to_string(number) + ".ino";
     const std::string mistake = mistakeIn(content(std::filesystem::path(SKETCHES) / name));

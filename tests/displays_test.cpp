@@ -66,13 +66,12 @@ TEST_CASE("a class made from Print shows everything that Serial.print() shows", 
   CHECK(outputOf("a.printf(\"%d %s %.2f|\", 42, \"abc\", 1.005); Serial.print(a.count);", shout) == "42 abc 1.00|12");
   CHECK(outputOf("uint8_t b = 65; unsigned long u = 4000000000UL; long long l = -5000000000LL; a.print(b); a.print(' '); a.print(u); a.print(' '); a.print(l); a.print(' '); a.print(true); a.print(' '); a.println(b);", shout) == "65 4000000000 -5000000000 1 65\n");
   CHECK(outputOf("Loud b; b.print(\"ab\"); a.print(\"c\"); Serial.print(b.count); Serial.print(a.count); Loud *p = &a; p->printf(\"%d\", 5);", shout) == "abc215");
-  // Only this one can be the start of another class.
   const auto error = [](const std::string &text) {
     const mcu::Compiled result = mcu::compile(text + "\nvoid setup() { }\nvoid loop() { }", mcu::esp32());
     return result.errors.empty() ? "" : std::to_string(result.errors[0].line) + ": " + result.errors[0].text;
   };
   CHECK(error("class A : public Print { };").starts_with("1: Print needs its library."));
-  CHECK(error("struct A { };\nclass B : public A { };").starts_with("2: A class that is made from another one"));
+  CHECK(error("struct A { };\nclass B : public A { };").empty());
   CHECK(error("#include <Print.h>\nclass A : public Print {\n  int x\n};").starts_with("3: "));
 }
 

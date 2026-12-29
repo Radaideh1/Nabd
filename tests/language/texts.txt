@@ -1,0 +1,3 @@
+one|two|three|llo|lo|o world|null|null|abcd|0
+-42xyz|3163521474836474000000000
+3.50e|01

@@ -1,0 +1,8 @@
+circle shape 12.00
+box flat 7.00
+square even 16.00
+square even 2.25
+4
+70
+idle run run run idle 
+idle run idle oneidle tworun 

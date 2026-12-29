@@ -11,6 +11,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <set>
 #include <span>
 #include <utility>
@@ -28,6 +29,8 @@ constexpr Nanoseconds kMicrosecond = 1000, kMillisecond = 1'000'000, kSecond = 1
 constexpr std::size_t kCells = 4096;      // of the stack of values
 constexpr std::uint32_t kFrameExtra = 16; // bytes that each call needs
 constexpr std::size_t kSerialBuffer = 128, kSerialInput = 4096;
+constexpr std::uint32_t kHeapBytes = 280'000; // for new, malloc() and texts
+constexpr std::uint32_t kBlockExtra = 8;  // bytes that each piece of it needs
 constexpr std::size_t kTextMemory = 200 * 1024;
 constexpr int kAdcBits = 12;
 constexpr double kLedcClock = 80e6;
@@ -109,7 +112,7 @@ struct Machine::State {
     int channel = -1;   // of ledc
     Nanoseconds toneEnds = kNever; // or the next edge for a servo
     Nanoseconds servoPeriod = 0, servoWidth = 0, servoStart = 0; // no servo if 0
-    std::uint32_t handler = 0; // of its interrupt
+    std::uint32_t handler = 0; // of its interrupt: a function, see code.h
     int edge = 0;
   };
   struct Timer {
@@ -128,6 +131,17 @@ struct Machine::State {
   std::vector<Frame> frames = {};
   std::uint32_t ip = 0, base = 0, frameEnd = 0;
   std::uint32_t current = 0; // the instruction that is executed
+
+  // What new and malloc() gave, by the address. It lies behind the stack.
+  struct Block {
+    std::uint32_t size;
+    bool isManaged; // cleared away once nothing points to it: closures and what a vector holds
+    bool isUsed = false;
+  };
+  std::map<std::uint32_t, Block> blocks = {};
+  std::map<std::uint32_t, std::uint32_t> gaps = {}; // between them: address and size
+  std::set<std::uint32_t> givenBack = {};
+  std::uint32_t heapStart = 0, heapBytes = 0, managedBytes = 0, managedLimit = 0;
 
   std::vector<std::string> texts = {};
   std::vector<std::uint32_t> freeTexts = {};
@@ -183,9 +197,15 @@ struct Machine::State {
 
   void begin() {
     boot = time;
-    memory = program->memory;
+    memory.clear();
+    memory.reserve(program->memory.size() + kStackBytes + kHeapBytes); // so that it never moves
+    memory.assign(program->memory.begin(), program->memory.end());
     stackStart = kFirstAddress + static_cast<std::uint32_t>(memory.size());
     memory.resize(memory.size() + kStackBytes);
+    heapStart = kFirstAddress + static_cast<std::uint32_t>(memory.size());
+    blocks.clear(), givenBack.clear();
+    gaps = {{heapStart, kHeapBytes}};
+    heapBytes = managedBytes = 0, managedLimit = 32 * 1024;
     top = 0;
     frames.clear();
     ip = program->procedures[0].start;
@@ -220,7 +240,13 @@ struct Machine::State {
     toneEnds = kNever;
   }
 
-  int line() const { return program->lines[current]; }
+  // Of the program, also if it happens in a library, whose lines are 0.
+  int line() const {
+    int line = program->lines[current];
+    for (std::size_t i = frames.size(); line == 0 && i-- > 0;)
+      if (frames[i].back > 0) line = program->lines[frames[i].back - 1];
+    return line;
+  }
   void note(std::string text) {
     if (notes.size() < 20 && noted.insert(text).second) notes.push_back({line(), std::move(text)});
   }
@@ -325,12 +351,66 @@ struct Machine::State {
     return kTextBit | number << kTextShift;
   }
 
-  // Finds the texts that are still in use: everything that looks like the
-  // address of one counts.
+  // --- Memory while the program runs ---
+
+  // 0 if there is no room. The new memory is 0 everywhere.
+  std::uint32_t allocate(std::uint64_t bytes, bool isManaged) {
+    const std::uint64_t room = (std::max<std::uint64_t>(bytes, 1) + 7) / 8 * 8 + kBlockExtra;
+    if (isManaged && managedBytes > managedLimit) collect();
+    const auto fits = [&] { return heapBytes + textBytes + room <= kHeapBytes; };
+    const auto find = [&] { return std::find_if(gaps.begin(), gaps.end(), [&](const auto &gap) { return gap.second >= room; }); };
+    auto gap = fits() ? find() : gaps.end();
+    if (gap == gaps.end()) {
+      collect();
+      gap = fits() ? find() : gaps.end();
+    }
+    if (gap == gaps.end()) return 0;
+    const auto size = static_cast<std::uint32_t>(room);
+    const std::uint32_t start = gap->first, rest = gap->second - size;
+    gaps.erase(gap);
+    if (rest > 0) gaps.emplace(start + size, rest);
+    const std::size_t end = start - kFirstAddress + size;
+    if (memory.size() < end) memory.resize(end);
+    std::memset(memory.data() + (start - kFirstAddress), 0, size);
+    heapBytes += size;
+    if (isManaged) managedBytes += size;
+    blocks.insert_or_assign(start, Block{size, isManaged});
+    if (!givenBack.empty()) givenBack.erase(givenBack.lower_bound(start), givenBack.lower_bound(start + size));
+    return start;
+  }
+  void release(std::map<std::uint32_t, Block>::iterator block) {
+    std::uint32_t start = block->first, size = block->second.size;
+    heapBytes -= size;
+    if (block->second.isManaged) managedBytes -= size;
+    blocks.erase(block);
+    if (const auto next = gaps.find(start + size); next != gaps.end()) size += next->second, gaps.erase(next);
+    if (auto before = gaps.lower_bound(start); before != gaps.begin() && (--before, before->first + before->second == start)) before->second += size;
+    else gaps.emplace(start, size);
+  }
+  void giveBack(std::uint32_t a) {
+    if (a == 0) return;
+    const auto block = blocks.find(a);
+    if (block == blocks.end() || block->second.isManaged) throw Fault{givenBack.contains(a) ? "This memory was given back already." : "This was not made with new or malloc(), so it cannot be given back."};
+    release(block);
+    givenBack.insert(a);
+  }
+
+  // Finds the texts and the blocks that are still in use: everything that looks like
+  // the address of one counts.
   void collect() {
     std::vector<bool> used(texts.size());
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> found; // blocks to look through
+    const std::uint32_t heapEnd = heapStart + kHeapBytes;
     const auto look = [&](std::uint32_t a) {
-      if (const std::uint32_t number = (a & ~kTextBit) >> kTextShift; isText(a) && number < used.size()) used[number] = true;
+      if (isText(a)) {
+        if (const std::uint32_t number = (a & ~kTextBit) >> kTextShift; number < used.size()) used[number] = true;
+      } else if (a >= heapStart && a <= heapEnd) {
+        auto block = blocks.upper_bound(a);
+        if (block == blocks.begin()) return;
+        --block;
+        if (a - block->first > block->second.size || std::exchange(block->second.isUsed, true)) return;
+        found.emplace_back(block->first, block->second.size);
+      }
     };
     const auto scan = [&](std::size_t from, std::size_t to) {
       for (std::size_t i = from; i + 4 <= to; i += 4) look(get<std::uint32_t>(memory.data() + i));
@@ -339,6 +419,20 @@ struct Machine::State {
     scan(stackStart - kFirstAddress, frameEnd - kFirstAddress);
     for (std::size_t i = 0; i < top; ++i)
       if (cells[i].whole > 0 && cells[i].whole <= UINT32_MAX) look(static_cast<std::uint32_t>(cells[i].whole));
+    for (const Pin &p : pins) look(p.handler);
+    for (const std::uint32_t handler : pending) look(handler);
+    for (auto &[start, block] : blocks)
+      if (!block.isManaged && !std::exchange(block.isUsed, true)) found.emplace_back(start, block.size);
+    while (!found.empty()) {
+      const auto [start, size] = found.back();
+      found.pop_back();
+      scan(start - kFirstAddress, start - kFirstAddress + size);
+    }
+    for (auto it = blocks.begin(); it != blocks.end();) {
+      const auto block = it++;
+      if (!std::exchange(block->second.isUsed, false)) release(block);
+    }
+    managedLimit = std::max<std::uint32_t>(32 * 1024, 2 * managedBytes);
     freeTexts.clear();
     textBytes = 0;
     for (std::size_t i = texts.size(); i-- > 0;) {
@@ -372,6 +466,34 @@ struct Machine::State {
     base = start;
     frameEnd = start + p.frame;
     ip = p.start;
+  }
+  // One that is a value: the number of a function, or the address of a closure. Its
+  // `count` values are on the stack above `place`, which belongs to the function itself.
+  void enterValue(std::size_t place, std::size_t count, bool interrupt) {
+    const auto value = static_cast<std::uint32_t>(cells[place].whole);
+    if (value == 0) throw Fault{"This function is not set. Give the variable a function before it is called."};
+    std::uint32_t number = value;
+    if (value >= kFirstAddress) {
+      number = isText(value) ? 0 : get<std::uint32_t>(at(value, kClosureHead));
+      cells[place].whole = value + kClosureHead;
+      ++count;
+    } else {
+      std::copy(cells.begin() + static_cast<std::ptrdiff_t>(place) + 1, cells.begin() + static_cast<std::ptrdiff_t>(top), cells.begin() + static_cast<std::ptrdiff_t>(place));
+      --top;
+    }
+    if (number == 0 || number >= program->procedures.size() || program->procedures[number].parameters.size() != count) throw Fault{"This is not a function. Did something else change the variable?"};
+    enter(number, interrupt);
+  }
+  // The class of the object says which function it is.
+  std::uint32_t virtualOf(const Instruction &i) const {
+    const Cell &object = cells[top - 1 - static_cast<std::size_t>(i.value % 256)];
+    const auto a = static_cast<std::uint32_t>(object.whole);
+    if (isText(a)) badAddress(kFirstAddress);
+    const auto id = get<std::uint32_t>(at(a + static_cast<std::uint32_t>(i.value / 256), 4));
+    if (id == 0 || id >= program->classes.size() || i.count >= program->classes[id].size()) throw Fault{"There is no object here with this function. Was it made with new, and does it still exist?"};
+    const std::uint32_t number = program->classes[id][i.count];
+    if (number == 0) throw Fault{"This function is = 0 in the class that calls it."};
+    return number;
   }
   void leave() { // of a function
     const Frame frame = frames.back();
@@ -691,7 +813,7 @@ struct Machine::State {
 
   bool interruptWaits() const { return !pending.empty() && interruptsOn && !inInterrupt; }
   // Not between the end of a function and the copy of the struct that it returned.
-  static bool mayInterrupt(Op op) { return op == Op::Jump || op == Op::JumpIfZero || op == Op::JumpIfNot || op == Op::Call || op == Op::Library || op == Op::Repeat; }
+  static bool mayInterrupt(Op op) { return op == Op::Jump || op == Op::JumpIfZero || op == Op::JumpIfNot || op == Op::Call || op == Op::CallValue || op == Op::CallVirtual || op == Op::Library || op == Op::Repeat; }
 
   // Until one of: the time, no instructions left, the program waits, a pin
   // changed, or a question.
@@ -722,7 +844,8 @@ struct Machine::State {
           pending.erase(pending.begin());
           interrupted = std::exchange(wait, {});
           inInterrupt = true;
-          enter(handler, true);
+          push(handler);
+          enterValue(top - 1, 0, true);
           continue;
         }
         if (wait.kind == Wait::Kind::Port && !inputOf(wait.pin).empty()) {
@@ -872,6 +995,16 @@ void Machine::State::execute(Nanoseconds until, std::uint64_t &budget) {
       case Op::Call:
         save();
         enter(static_cast<std::uint32_t>(i.value), false);
+        s = cells.data() + top, at_ = ip;
+        break;
+      case Op::CallValue:
+        save();
+        enterValue(top - 1 - i.count, i.count, false);
+        s = cells.data() + top, at_ = ip;
+        break;
+      case Op::CallVirtual:
+        save();
+        enter(virtualOf(i), false);
         s = cells.data() + top, at_ = ip;
         break;
       case Op::Return: {
@@ -1323,7 +1456,46 @@ void Machine::State::library(const Instruction &i) {
   case Lib::Restart:
     begin();
     return;
-  case Lib::FreeHeap: push(static_cast<std::int64_t>(280'000 - std::min<std::size_t>(textBytes, kTextMemory))); break;
+  case Lib::FreeHeap: push(static_cast<std::int64_t>(kHeapBytes - std::min<std::size_t>(heapBytes + textBytes, kHeapBytes))); break;
+  case Lib::New:
+  case Lib::Storage: {
+    if (whole(0) < 0) throw Fault{"new needs a number of elements that is not below 0."};
+    const std::uint32_t a_ = allocate(std::min(bits(whole(0)), bits(kHeapBytes) + 1) * bits(whole(1)), id == Lib::Storage);
+    if (a_ == 0) throw Fault{id == Lib::Storage ? "The memory is full." : "The memory is full. Is something made with new again and again, and never given back with delete?"};
+    push(a_);
+    break;
+  }
+  case Lib::Allocate: push(allocate(bits(whole(0)), false)); break;
+  case Lib::AllocateClear: push(allocate(std::min(bits(whole(0)), bits(kHeapBytes) + 1) * std::min(bits(whole(1)), bits(kHeapBytes) + 1), false)); break;
+  case Lib::Reallocate: {
+    const std::uint32_t old = address(0), next = allocate(bits(whole(1)), false);
+    if (old != 0 && next != 0) {
+      const auto block = blocks.find(old);
+      if (block != blocks.end()) std::memcpy(memory.data() + (next - kFirstAddress), memory.data() + (old - kFirstAddress), std::min<std::size_t>(block->second.size - kBlockExtra, static_cast<std::size_t>(whole(1))));
+      giveBack(old);
+    }
+    push(next);
+    break;
+  }
+  case Lib::Delete: giveBack(address(0)); break;
+  case Lib::Closure: { // object, function, bytes
+    const auto size = static_cast<std::uint32_t>(whole(2));
+    const std::uint32_t a_ = allocate(size + kClosureHead, true);
+    if (a_ == 0) throw Fault{"The memory is full."};
+    std::uint8_t *to = memory.data() + (a_ - kFirstAddress);
+    const auto number = static_cast<std::uint32_t>(whole(1));
+    std::memcpy(to, &number, sizeof number);
+    std::memcpy(to + kClosureHead, at(address(0), size), size);
+    push(a_);
+    break;
+  }
+  case Lib::CheckIndex:
+    if (whole(0) < 0 || whole(0) >= whole(1)) {
+      const std::string what = textAt(address(2)), count = std::to_string(whole(1));
+      throw Fault{"The index " + std::to_string(whole(0)) + " is outside of the " + what + ". It has " + (whole(1) == 0 ? "no places." : whole(1) == 1 ? "1 place: 0." : count + " places: 0 to " + std::to_string(whole(1) - 1) + ".")};
+    }
+    break;
+  case Lib::Fail: throw Fault{textAt(address(0))};
   default: textFunction(id, a, given);
   }
   if (!isShort && wait.kind == Kind::None) sleep(cost);

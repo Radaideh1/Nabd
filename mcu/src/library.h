@@ -26,16 +26,17 @@ enum class Lib : std::uint16_t {
   WireBegin, WireExchange, // what Wire.h is made of
   SpiBegin, SpiEnd, SpiExchange, // SPI.h
   UartBegin, UartEnd, UartWrite, UartCount, UartRead, UartWait, UartFlush, UartSize, // HardwareSerial.h
-  Restart, FreeHeap,
+  New, Delete, Allocate, AllocateClear, Reallocate, Storage, Closure, CheckIndex, Fail, // memory while the program runs
+  Restart, FreeHeap, // the last one
 };
 
 // Kinds in `parameters`: i int, u unsigned, l long long, d double, b bool, c character, s const char*,
-// S String, p pointer to something, f function, R address of a String that is changed.
+// S String, p pointer to something, f function without values, F one with a void *, R address of a String that is changed.
 // Those after a | can be left out: 0 is given then. A * at the end: any more values.
 struct LibraryFunction {
   std::string_view name = {};
   Lib id;
-  char result; // the same letters, v for nothing
+  char result; // the same letters, v for nothing, P for void *
   std::string_view parameters = {};
   std::int32_t nanoseconds = 200; // that it takes
 };

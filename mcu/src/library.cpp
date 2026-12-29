@@ -117,6 +117,13 @@ constexpr LibraryFunction kFunctions[] = {
     {"printf", Lib::PrintFormat, 'i', "s*", 2000},
     {"sprintf", Lib::FormatTo, 'i', "ps*", 2000},
     {"snprintf", Lib::FormatToN, 'i', "pus*", 2000},
+    {"malloc", Lib::Allocate, 'P', "u", 1000},
+    {"calloc", Lib::AllocateClear, 'P', "uu", 1000},
+    {"realloc", Lib::Reallocate, 'P', "pu", 1000},
+    {"free", Lib::Delete, 'v', "p", 1000},
+    {"__storage", Lib::Storage, 'P', "uu", 1000}, // for std::vector, which nobody has to give back
+    {"__checkIndex", Lib::CheckIndex, 'v', "iis", 40},
+    {"__fail", Lib::Fail, 'v', "S"},
     {"__format", Lib::FormatText, 'S', "s*", 2000},
 };
 

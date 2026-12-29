@@ -6,6 +6,6 @@
 
 namespace mcu {
 
-Tree parse(std::vector<Token> tokens);
+std::unique_ptr<Source> parse(std::vector<Token> tokens);
 
 } // namespace mcu
