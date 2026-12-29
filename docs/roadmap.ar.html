@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>خطة CircuitLab</title>
+<style>
+:root{--paper:#f6f8f7;--card:#fff;--ink:#16211d;--soft:#55645e;--line:#d8e0dc;--main:#0d7a5f;--tint:#e2f1ec;--warn:#9a4a00;--warnbg:#fdf0e0}
+@media (prefers-color-scheme:dark){:root{--paper:#111816;--card:#1a2320;--ink:#e6eeea;--soft:#9fb0a9;--line:#2f3c37;--main:#4fc3a1;--tint:#18332b;--warn:#f0b070;--warnbg:#33260f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.85 "Segoe UI","Noto Sans Arabic",Tahoma,sans-serif}
+main{max-width:900px;margin:0 auto;padding:40px 20px 80px}
+h1{font-size:2rem;line-height:1.35;margin:0 0 8px}
+h2{font-size:1.4rem;margin:52px 0 14px;padding-top:20px;border-top:2px solid var(--line)}
+h3{font-size:1.12rem;margin:0}
+p{margin:0 0 14px;max-width:70ch}
+.lead{font-size:1.1rem;color:var(--soft)}
+bdi,code{unicode-bidi:isolate}
+code{direction:ltr;font-family:Consolas,"DejaVu Sans Mono",monospace;font-size:.88em;background:var(--tint);padding:1px 6px;border-radius:4px}
+.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%}
+td:first-child{min-width:110px}
+th,td{text-align:right;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--soft);font-weight:600;font-size:.92rem}
+tr:last-child td{border-bottom:0}
+td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
+.fact{background:var(--warnbg);border-radius:8px;padding:14px 18px;margin:0 0 12px}
+.fact b{color:var(--warn)}
+.fact p{margin:2px 0 0}
+.phase{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px 20px;margin:0 0 14px}
+.phase header{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}
+.phase .num{color:var(--main);font-weight:700;font-size:1.3rem;line-height:1}
+.phase .size{color:var(--soft);font-size:.92rem;margin-inline-start:auto}
+.phase ul{margin:0 0 10px;padding-inline-start:22px}
+.done{background:var(--tint);border-radius:6px;padding:8px 14px;margin:0;max-width:none}
+.bar{display:grid;grid-template-columns:minmax(120px,170px) 1fr 64px;gap:12px;align-items:center;margin:0 0 8px}
+.track{height:12px;background:var(--line);border-radius:4px;overflow:hidden}
+.fill{height:100%;background:var(--main);border-radius:4px}
+.bar span:last-child{font-variant-numeric:tabular-nums;color:var(--soft)}
+ol.ask{padding-inline-start:24px}
+ol.ask li{margin-bottom:14px}
+.small{color:var(--soft);font-size:.94rem}
+</style>
+</head>
+<body><main>
+<h1>خطة المشروع: أين نحن، وماذا بقي</h1>
+<p class="lead">كُتبت يوم 29 كانون الأول 2026. هذه مقترحات تنتظر موافقتك، ولم يبدأ تنفيذ أي شيء منها.</p>
+
+<p>الأساس جاهز وقوي: المحاكاة الرقمية والتماثلية تعمل، ولوحات ESP32 تشغّل برامج حقيقية مع عشرات الحساسات. الناقص نوعان: قطع وميزات لم نصل إليها بعد، مثل الواي فاي والبطاريات، وأمور تمنع الطالب من استعمال البرنامج أصلاً. أقترح أن نبدأ بالنوع الثاني لأنه قصير، ثم نكمل حسب ترتيبك.</p>
+
+<h2>ماذا أنجزنا</h2>
+<div class="wrap"><table>
+<tr><th>القسم</th><th>الحالة</th></tr>
+<tr><td>المحرّر والحفظ والأمثلة</td><td>جاهز، مع 83 مثالاً</td></tr>
+<tr><td>الدوائر الرقمية</td><td>البوابات، والقلّابات، والعدّادات، والشاشات، و117 شريحة من عائلة 74، و67 من عائلة 4000، والذاكرة، ومخطط الإشارات</td></tr>
+<tr><td>الدوائر التماثلية</td><td>المقاومات، والمكثفات، والملفات، والدايودات، والترانزستورات، والمضخّمات، مع منحنيات الجهد والتيار</td></tr>
+<tr><td>إنترنت الأشياء</td><td>ست لوحات من عائلة ESP32، والحساسات على <bdi>I²C</bdi> و<bdi>SPI</bdi> و<bdi>UART</bdi>، والمحركات، وثلاث شاشات، والعمل مع VS Code</td></tr>
+<tr><td>الاختبارات الآلية</td><td>432 اختباراً، كلها ناجحة على Windows</td></tr>
+</table></div>
+
+<h2>ثلاث مشاكل يجب أن تعرفها</h2>
+<div class="fact"><b>آخر 51 حفظة (commits) لم تُفحص على Linux.</b><p>كلها على حاسوبك فقط. فيها المحرك التماثلي كاملاً، واللوحات، والحساسات. وإن تعطّل القرص ضاعت. كلما تأخرنا صار إيجاد الأخطاء أصعب.</p></div>
+<div class="fact"><b>لا يستطيع أي طالب تشغيل البرنامج اليوم.</b><p>لا يوجد ملف للتحميل. ولو نسخت المجلد إلى حاسوب عادي فقد لا يعمل، لأنه يحتاج مكتبات من Microsoft غير موجودة في المجلد. وإذا تعطّل البرنامج يضيع كل ما لم يُحفظ.</p></div>
+<div class="fact"><b>أغلب برامج الشروحات لا تعمل بعد.</b><p>كتبت 44 برنامجاً قصيراً مثل التي يجدها الطالب في الإنترنت، فقَبِل المحاكي 9 منها. اخترتها عمداً لكشف النواقص، فهي مقياس لتقدّمنا وليست إحصاء.</p></div>
+
+<h2>المراحل بالترتيب</h2>
+<p>الحجم بعدد «الخطوات». الخطوة الواحدة مما سبق أخذت بين 20 دقيقة وساعة و45 دقيقة من عملي. الخطة كلها 37 إلى 41 خطوة، أي بين 25 و40 ساعة عمل تقريباً، عدا وقت تجربتك. هذا تقدير، ويصير أضعف كلما ابتعدت المرحلة.</p>
+
+<section class="phase"><header><span class="num">0</span><h3>البرنامج يصل إلى الطلاب</h3><span class="size">خطوة إلى خطوتين</span></header>
+<ul><li>فحص كل شيء على Windows وLinux، وإصلاح ما يظهر.</li><li>ملف واحد للتحميل لكل نظام، لا يحتاج تثبيت أي شيء معه.</li><li>نسخة احتياطية من العمل غير المحفوظ كل نصف دقيقة.</li><li>أيقونة خاصة بنا، وصفحة تشرح التحميل والبداية.</li></ul>
+<p class="done"><b>تنتهي عندما</b> يحمّل طالب الملف ويفتح مثالاً دون مساعدة.</p></section>
+
+<section class="phase"><header><span class="num">1</span><h3>برامج الشروحات تعمل</h3><span class="size">3 إلى 4 خطوات</span></header>
+<ul><li>أجزاء لغة ++C الناقصة، مثل الدوال بلا اسم والقوالب والأصناف الموروثة.</li><li>أكثر من ملف في البرنامج الواحد.</li><li>عدة مهام تعمل معاً على اللوحة (<bdi>FreeRTOS</bdi>).</li></ul>
+<p>هذا التغيير الوحيد في ترتيبك. السبب أن مكتبات الساعة وبطاقة الذاكرة والواي فاي تحتاج هذه الأجزاء، ولو أخّرناها لكتبنا المكتبات مرتين.</p>
+<p class="done"><b>تنتهي عندما</b> يقبل المحاكي 21 من 44 برنامجاً، ويعمل مثال فيه مهمتان.</p></section>
+
+<section class="phase"><header><span class="num">2</span><h3>الشاشات والساعات والذاكرة</h3><span class="size">3 خطوات، باقي <bdi>I6</bdi></span></header>
+<ul><li>شاشة ملوّنة، وأرقام ومصفوفة LED، وشريط أضواء ملوّن.</li><li>ساعة <bdi>DS3231</bdi> و<bdi>DS1307</bdi>.</li><li>بطاقة SD وذاكرة تبقى بعد إعادة التشغيل، ولوحة مفاتيح 4×4.</li></ul>
+<p class="done"><b>تنتهي عندما</b> تعرض محطة الطقس قراءاتها وتحفظها على البطاقة مع الوقت.</p></section>
+
+<section class="phase"><header><span class="num">3</span><h3>الشبكة داخل المحاكي</h3><span class="size">4 إلى 5 خطوات، <bdi>I8</bdi></span></header>
+<ul><li>واي فاي، وصفحات ويب من اللوحة، و<bdi>MQTT</bdi>، ولوحة عرض للقيم.</li><li>أعطال يختارها الطالب: كلمة سر خطأ، أو إشارة ضعيفة.</li><li>كل شيء داخل البرنامج، ولا يخرج شيء إلى الإنترنت الحقيقي.</li></ul>
+<p class="done"><b>تنتهي عندما</b> تتبادل لوحتان القيم وتظهر على لوحة العرض.</p></section>
+
+<section class="phase"><header><span class="num">4</span><h3>الاتصال اللاسلكي والصناعي</h3><span class="size">4 خطوات، <bdi>I9</bdi></span></header>
+<ul><li><bdi>LoRa</bdi> و<bdi>Bluetooth</bdi> وبطاقات <bdi>RFID</bdi> وتحديد الموقع والريموت.</li><li><bdi>RS-485</bdi> مع <bdi>Modbus</bdi>، و<bdi>CAN</bdi>، و<bdi>Ethernet</bdi>.</li></ul>
+<p class="done"><b>تنتهي عندما</b> يصل حساس بعيد إلى المحطة عبر <bdi>LoRa</bdi>.</p></section>
+
+<section class="phase"><header><span class="num">5</span><h3>البطاريات والطاقة</h3><span class="size">3 خطوات، <bdi>I10</bdi></span></header>
+<ul><li>بطاريات تفرغ، وشاحن، ولوح شمسي، ومحوّلات جهد.</li><li>وضع النوم للوحة، وتقرير يبيّن من يستهلك وكم.</li></ul>
+<p class="done"><b>تنتهي عندما</b> يخبرك المحاكي كم تدوم البطارية، ويطابق ذلك الحساب باليد.</p></section>
+
+<section class="phase"><header><span class="num">6</span><h3>الجولة الثانية من التماثلي</h3><span class="size">5 إلى 6 خطوات</span></header>
+<ul><li>أولاً: مؤقّت <bdi>555</bdi>، ومنحنى التردد (<bdi>Bode</bdi>)، والمحوّل، و<bdi>JFET</bdi>.</li><li>ثم إلكترونيات القدرة، وكتل التحكم، وقطع الاتصالات.</li></ul></section>
+
+<section class="phase"><header><span class="num">7</span><h3>أدوات تعلّم المنطق الرقمي</h3><span class="size">5 خطوات</span></header>
+<ul><li>جدول الحقيقة، وخريطة كارنو، ورسم الدائرة من المعادلة.</li><li>دوائر يصنعها الطالب ويستعملها كقطعة، وصورة وتقرير للواجبات.</li></ul></section>
+
+<section class="phase"><header><span class="num">8</span><h3>العربية والدروس والنسخة 1.0</h3><span class="size">4 خطوات</span></header>
+<ul><li>واجهة عربية كاملة من اليمين إلى اليسار.</li><li>دروس خطوة بخطوة، وخمسة مشاريع كبيرة من ملفك.</li></ul></section>
+
+<p>وبين المراحل من 1 إلى 5 نضيف خمس دفعات من الحساسات الباقية في ملفك، في كل دفعة نحو عشر قطع: المناخ، ثم الهواء والضوء، ثم الحركة والمسافة، ثم الماء والطاقة، ثم الصوت.</p>
+
+<h2>كيف نقيس التقدّم</h2>
+<p>عدد برامج الشروحات التي يقبلها المحاكي، من أصل 44:</p>
+<div class="bar"><span>اليوم</span><div class="track"><div class="fill" style="width:20.5%"></div></div><span>9</span></div>
+<div class="bar"><span>بعد المرحلة 1</span><div class="track"><div class="fill" style="width:47.7%"></div></div><span>21</span></div>
+<div class="bar"><span>بعد المرحلة 2</span><div class="track"><div class="fill" style="width:70.5%"></div></div><span>31</span></div>
+<div class="bar"><span>بعد المرحلة 3</span><div class="track"><div class="fill" style="width:86.4%"></div></div><span>38</span></div>
+<div class="bar"><span>بعد المرحلة 4</span><div class="track"><div class="fill" style="width:97.7%"></div></div><span>43</span></div>
+<div class="bar"><span>بعد المرحلة 5</span><div class="track"><div class="fill" style="width:100%"></div></div><span>44</span></div>
+<p class="small">«يقبل» تعني أن البرنامج يُترجم ويعمل ثانية كاملة دون خطأ، ولا تعني أني قارنت كل نتيجة. والأعداد بعد اليوم هي أهداف.</p>
+
+<h2>قرارات أحتاجها منك</h2>
+<ol class="ask">
+<li><b>هل الترتيب مناسب؟</b> يمكن تبديل المراحل 6 و7 و8 بينها بلا ضرر. إن كانت الواجهة العربية أهم عندك نقدّمها.</li>
+<li><b>رفع الحفظات إلى GitHub.</b> المرحلة 0 لا تكتمل دونه، لأن فحص Linux يتم هناك. أسألك قبل الرفع، ولا أرفع شيئاً دون موافقتك.</li>
+<li><b>اسم البرنامج.</b> يوجد محاكي دوائر معروف اسمه <bdi>CircuitLab</bdi>، ونشر برنامجنا بالاسم نفسه قد يسبب مشكلة. أقترح <bdi>Nabd</bdi>، وهو اسم مستودعك.</li>
+<li><b>أدوات المرحلة 7 والواجهة العربية</b> مكتوبة في ملف المشروع «فقط عند الطلب»، فأحتاج موافقتك عليها.</li>
+</ol>
+
+<h2>المخاطر</h2>
+<div class="wrap"><table>
+<tr><th>الخطر</th><th>ماذا نفعل</th></tr>
+<tr><td>ظهور أخطاء كثيرة على Linux دفعة واحدة</td><td>نبدأ به، ثم نفحص بعد كل خطوة توافق على رفعها</td></tr>
+<tr><td>تحذير من Windows عند أول تشغيل</td><td>يظهر لأن البرنامج بلا توقيع مدفوع. نشرحه في صفحة التحميل. التوقيع يكلّف مالاً كل سنة، والقرار لك</td></tr>
+<tr><td>مكتبات لا يعرفها المحاكي</td><td>رسالة واضحة مع رقم السطر، ونبدأ بالمكتبات الأكثر استعمالاً</td></tr>
+<tr><td>البطء مع عدة لوحات وشبكة</td><td>نقيس السرعة أولاً، قبل بناء الشبكة</td></tr>
+<tr><td>لم يجرّب البرنامج غيرك</td><td>ثلاثة إلى خمسة طلاب بعد المرحلة 0، ثم بعد المرحلة 3</td></tr>
+</table></div>
+
+<h2>ما لا تشمله الخطة</h2>
+<p>تصميم اللوحات المطبوعة، والحسابات والخدمات السحابية، والاتصال بشبكات حقيقية. ولوحات <bdi>Arduino</bdi> و<bdi>Raspberry Pi</bdi> و<bdi>STM32</bdi> مؤجّلة حتى تطلبها. وكتابة الكود تبقى في VS Code.</p>
+<p class="small">التفاصيل التقنية بالإنجليزية في <code>docs/roadmap.md</code>، وخطوات المرحلة 0 في <code>docs/superpowers/plans/2026-12-29-phase-0-hand-out.md</code>.</p>
+</main></body></html>
