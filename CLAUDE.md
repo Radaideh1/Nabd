@@ -4,7 +4,7 @@ Project brief for Claude Code. Read all of it before writing code.
 
 ## 1. What we are building
 
-A desktop circuit simulator for students, inspired by the classic CircuitMaker but modern. Working name: **CircuitLab** (may change, keep it in one place).
+A desktop circuit simulator for students, inspired by the classic CircuitMaker but modern. Name: **NabdCircuit** (kept in one place, `CMakeLists.txt`).
 
 Long-term goal: one unified learning environment, built in this order:
 

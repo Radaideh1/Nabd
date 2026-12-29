@@ -1,4 +1,4 @@
-# CircuitLab
+# NabdCircuit
 
 A free desktop circuit simulator for students, for Windows and Linux.
 Digital logic came first, and analog circuits are being added step by step;
@@ -103,7 +103,7 @@ MSVC 2022 64-bit. In a "Developer PowerShell for VS", with your own Qt path:
 cmake --preset windows -DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/msvc2022_64
 cmake --build --preset windows-release
 ctest --preset windows-release
-.\build\windows\app\Release\CircuitLab.exe
+.\build\windows\app\Release\NabdCircuit.exe
 ```
 
 ### Linux (Ubuntu 24.04)
@@ -113,7 +113,7 @@ sudo apt install g++ cmake ninja-build qt6-base-dev
 cmake --preset linux
 cmake --build --preset linux-release
 ctest --preset linux-release
-./build/linux/app/Release/CircuitLab
+./build/linux/app/Release/NabdCircuit
 ```
 
 ### Engine only, without Qt

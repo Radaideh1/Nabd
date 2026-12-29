@@ -49,7 +49,7 @@ The board then shows a message with the line. The libraries come with the parts 
 
 ## Libraries
 
-They are built in, so nothing has to be installed here. They are written for CircuitLab and have the names and functions of the known ones, so
+They are built in, so nothing has to be installed here. They are written for NabdCircuit and have the names and functions of the known ones, so
 the same program runs on a real board after installing those in the Arduino software.
 
 | `#include` | For | Pins |

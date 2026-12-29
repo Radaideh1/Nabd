@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 # The product name lives here and nowhere else in the code.
 # It reaches C++ through the generated header app_info.h.
-set(APP_DISPLAY_NAME "CircuitLab")
+set(APP_DISPLAY_NAME "NabdCircuit")
 
 project(${APP_DISPLAY_NAME} VERSION 0.1.0 LANGUAGES CXX)
 

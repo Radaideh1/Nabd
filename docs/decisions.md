@@ -589,9 +589,9 @@ General teaching models. What they leave out:
 
 ## 57. Programs for the boards are written in Visual Studio Code
 
-- Decided by the project owner on 2026-12-28. CircuitLab gets no editor for code. An editor of our own would cost a lot of
+- Decided by the project owner on 2026-12-28. NabdCircuit gets no editor for code. An editor of our own would cost a lot of
   work and stay worse than the one that students use anyway.
-- A board in the circuit points to a file (`.ino`). CircuitLab opens it in Visual Studio Code, watches it and takes
+- A board in the circuit points to a file (`.ino`). NabdCircuit opens it in Visual Studio Code, watches it and takes
   it over after each saving. It works with any other editor too.
 - What executes the program is in entry 58.
 
@@ -804,3 +804,8 @@ General teaching models. What they leave out:
 - A path that already costs more than the best one is not compared with the remaining wires, and one that was already tried is not tried again.
 - Only pieces of wires that are near each other are compared.
 - Forty random series of edits gave exactly the same documents before and after. The slowest five needed 27 s before and 3.6 s now.
+
+## 82. The name is NabdCircuit
+
+- Decided by the project owner on 2026-12-29. The working name CircuitLab belongs to a circuit simulator that exists (circuitlab.com).
+- Project files keep their ending `.circuit` and their format. Settings such as the theme lie in a folder with the name and start anew once.

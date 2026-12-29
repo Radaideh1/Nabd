@@ -69,11 +69,11 @@ TVS diode and protection, supervisor, sleep of the boards.
 
 ## Where programs are written: Visual Studio Code
 
-Decided on 2026-12-28 by the project owner. There is no editor for code in CircuitLab. A board
+Decided on 2026-12-28 by the project owner. There is no editor for code in NabdCircuit. A board
 has a file (`.ino`):
 
 - "Open in VS Code" opens it, and makes a small example first if there is none.
-- CircuitLab watches the file. After each saving it takes over the new program and starts the board again.
+- NabdCircuit watches the file. After each saving it takes over the new program and starts the board again.
 - Mistakes are shown with the number of the line, and a click opens that line in VS Code.
 - The project file keeps the path relative to itself, so that a folder can be handed in or passed on.
 - Any other editor works too. If VS Code is missing, the program says so and offers the usual editor of the system.
@@ -82,7 +82,7 @@ An extension for VS Code, with the simulation or its messages inside of it, can 
 
 ## What runs the program
 
-VS Code writes a program but does not run it. CircuitLab does that with an interpreter of its own (`mcu/`), decided on 2026-12-28.
+VS Code writes a program but does not run it. NabdCircuit does that with an interpreter of its own (`mcu/`), decided on 2026-12-28.
 It works offline and without installing anything, is the same for all boards, and can say in plain words what is wrong in which line.
 It knows a part of C++ and the usual functions, see [programs.md](programs.md), and not every library.
 
