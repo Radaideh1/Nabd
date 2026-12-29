@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// They measure the circuit itself: ADS1115 (voltages) and INA219 (a current).
+// They measure the circuit itself: ADS1115 (voltages), INA219 and INA226 (a current).
 #include "kinds.h"
 
 #include <array>
@@ -18,7 +18,7 @@ public:
     return true;
   }
   bool write(const World &w, std::uint8_t value) override {
-    if (std::exchange(isPointer_, false)) return pointer_ = value & 7, high_ = true, true;
+    if (std::exchange(isPointer_, false)) return pointer_ = place(value), high_ = true, true;
     if (std::exchange(high_, !high_)) return first_ = value, true;
     update(w);
     set(w, pointer_, static_cast<std::uint16_t>(first_ << 8 | value));
@@ -27,17 +27,16 @@ public:
   std::uint8_t read(const World &) override { return byteOf(words_[pointer_], std::exchange(high_, !high_) ? 8 : 0); }
 
 protected:
+  virtual std::size_t place(std::uint8_t number) const { return number & 7; }
   virtual void update(const World &) = 0; // before somebody reads
   virtual void set(const World &, std::size_t, std::uint16_t) = 0;
-  std::array<std::uint16_t, 8> words_{};
+  std::array<std::uint16_t, 11> words_{};
 
 private:
   std::size_t pointer_ = 0;
   std::uint8_t first_ = 0;
   bool isPointer_ = true, high_ = true;
 };
-
-double voltsAt(const World &w, std::size_t pin) { return pin < w.volts.size() ? w.volts[pin].value_or(0) : 0; }
 
 // Pins 4 to 7 are its inputs.
 class Ads1115 final : public Words {
@@ -99,8 +98,49 @@ private:
   }
 };
 
+// As the INA219, but finer, and with a wire of its own for the voltage: pin 6 (VBUS).
+class Ina226 final : public Words {
+public:
+  Ina226() { restart(); }
+  int address(const World &w) const override { return 0x40 + choice(w, 16); }
+  std::string_view trouble(const World &w) const override { return w.volts.size() > 6 && !w.volts[6] ? "VBUS is not connected, so the voltage is always 0. Connect it to the wire whose voltage counts." : ""; }
+
+private:
+  static constexpr std::size_t kNobody = 10; // reads as 0
+  std::size_t place(std::uint8_t number) const override { return number < 8 ? number : number == 0xFE ? 8 : number == 0xFF ? 9 : kNobody; }
+  void restart() {
+    words_ = {0x4127, 0, 0, 0, 0, 0, 0, 0, 0x5449, 0x2260, 0};
+    due_ = 0;
+  }
+  bool measures(int what) const { return (words_[0] & what) != 0; } // 1 the shunt, 2 the bus
+  Nanoseconds duration() const {
+    constexpr int kTimes[] = {140, 204, 332, 588, 1100, 2116, 4156, 8244}, kMeans[] = {1, 4, 16, 64, 128, 256, 512, 1024};
+    const auto time = [&](int shift) { return static_cast<Nanoseconds>(kTimes[words_[0] >> shift & 7]) * kMicrosecond; };
+    return kMeans[words_[0] >> 9 & 7] * ((measures(1) ? time(3) : 0) + (measures(2) ? time(6) : 0));
+  }
+  void update(const World &w) override {
+    if ((words_[0] & 3) == 0) return;
+    if (due_ == 0) due_ = w.now + duration();
+    if (w.now < due_) return;
+    if (measures(1)) words_[1] = static_cast<std::uint16_t>(rounded((voltsAt(w, 4) - voltsAt(w, 5)) / 2.5e-6, -32768, 32767));
+    if (measures(2)) words_[2] = static_cast<std::uint16_t>(rounded(voltsAt(w, 6) / 1.25e-3, 0, 32767));
+    const std::int32_t current = rounded(static_cast<double>(static_cast<std::int16_t>(words_[1])) * words_[5] / 2048, -32768, 32767);
+    words_[4] = static_cast<std::uint16_t>(current);
+    words_[3] = static_cast<std::uint16_t>(rounded(std::abs(static_cast<double>(current)) * words_[2] / 20000, 0, 65535));
+    words_[6] |= 8; // ready
+    due_ = (words_[0] & 4) != 0 ? due_ + ((w.now - due_) / duration() + 1) * duration() : kNever; // always, or once
+  }
+  void set(const World &w, std::size_t number, std::uint16_t value) override {
+    if (number == 0 && (value & 0x8000) != 0) return restart();
+    if (number == 0) words_[0] = value, due_ = w.now + duration(), words_[6] = static_cast<std::uint16_t>(words_[6] & ~8);
+    if (number >= 5 && number <= 7) words_[number] = value;
+  }
+  Nanoseconds due_ = 0;
+};
+
 } // namespace
 
+std::unique_ptr<Device> makeIna226(std::uint64_t) { return std::make_unique<Ina226>(); }
 std::unique_ptr<Device> makeAds1115(std::uint64_t) { return std::make_unique<Ads1115>(); }
 std::unique_ptr<Device> makeIna219(std::uint64_t) { return std::make_unique<Ina219>(); }
 

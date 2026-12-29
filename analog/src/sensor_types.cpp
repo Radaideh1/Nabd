@@ -31,6 +31,8 @@ constexpr Parameter kPtc[] = {{"Resistance at 25 °C", "Ω", 100, 1, 1e6, true},
 constexpr Parameter kForceOhms[] = {{"Resistance at 1 N", "Ω", 10e3, 1, 1e8}};
 constexpr Parameter kBendOhms[] = {{"Resistance when straight", "Ω", 25e3, 1, 1e8}, {"Resistance at 90°", "Ω", 100e3, 1, 1e8}};
 constexpr Parameter kTone[] = {{"Frequency of the tone", "Hz", 1000, 1, 1e5}};
+constexpr Parameter kThrough[] = {{"Range: 0 to 2 for 5 A, 20 A, 30 A", "", 0, 0, 2, false, "The output changes by 185, 100 or 66 mV for each ampere."}};
+constexpr Measure kFelt[] = {{"Supply", 0, 2}, {"Out", 1, 2}, {"Through", 3}};
 constexpr Measure kSupplied[] = {{"Supply", 0, 2}, {"Out", 1, 2}, {"Current", 0}};
 
 void buildPhotoResistor(const Part &p, Builder &b) { b.resistor(0, 1, p.values[0] * std::pow(chosen(p) / 10, -p.values[1])); }
@@ -49,6 +51,24 @@ void buildPhotoTransistor(const Part &p, Builder &b) {
   addBipolar(b, base, 0, 1, kGain, false);
   b.resistor(0, 1, kDarkOhms);
   b.current(0, base, p.values[0] * chosen(p) / 1000 / (kGain + 1));
+}
+
+// ACS712: VCC, OUT, GND, and a thick wire from IP+ to IP-. The chip feels the
+// magnetic field around it. Without a current OUT stands at half the supply.
+void buildAmmeter(const Part &p, Builder &b) {
+  constexpr double kWireOhms = 1.2e-3, kHalfOhms = 400;
+  constexpr double kVoltsPerAmpere[] = {0.185, 0.1, 0.066};
+  if (p.nets[3] != Part::kOpen && p.nets[4] != Part::kOpen) b.resistor(3, 4, kWireOhms);
+  b.resistor(0, 1, kHalfOhms);
+  b.resistor(1, 2, kHalfOhms);
+  const auto range = static_cast<std::size_t>(std::clamp(std::round(p.values[0]), 0.0, 2.0));
+  if (p.nets[3] != Part::kOpen && p.nets[4] != Part::kOpen) b.transfer(3, 4, 2, 1, kVoltsPerAmpere[range] / kWireOhms / (kHalfOhms / 2));
+  addDiode(b, 1, 0, 0.3, 1, 1); // it stays between both supply wires
+  addDiode(b, 2, 1, 0.3, 1, 1);
+}
+double ammeterLoad(const Part &, const PartResult &r) {
+  const double volts = r.voltages[0] && r.voltages[2] ? std::abs(*r.voltages[0] - *r.voltages[2]) : 0;
+  return std::max(volts / 8, r.currents.size() > 3 ? std::abs(r.currents[3]) / 100 : 0);
 }
 
 void buildNtc(const Part &p, Builder &b) { b.resistor(0, 1, p.values[0] * std::exp(p.values[1] * (1 / (chosen(p) + kKelvin) - 1 / (25 + kKelvin)))); }
@@ -115,6 +135,7 @@ const PartType kTypes[] = {
     {.id = "ntc", .parameters = kNtc, .build = buildNtc, .setting = Setting::Slider, .quantity = kWarmth},
     {.id = "ptc", .parameters = kPtc, .build = buildPtc, .setting = Setting::Slider, .quantity = kWarmth},
     {.id = "lm35", .pins = 3, .build = buildLm35, .setting = Setting::Slider, .load = mostCurrent<10>, .measures = kSupplied, .quantity = kWarmth, .needsSupply = true},
+    {.id = "acs712", .pins = 5, .parameters = kThrough, .build = buildAmmeter, .load = ammeterLoad, .measures = kFelt, .needsSupply = true},
     {.id = "tmp36", .pins = 3, .build = buildTmp36, .setting = Setting::Slider, .load = mostCurrent<10>, .measures = kSupplied, .quantity = kColdAndWarm, .needsSupply = true},
     {.id = "moisture", .pins = 3, .build = buildMoisture, .setting = Setting::Slider, .load = mostCurrent<20>, .measures = kSupplied, .quantity = kMoisture, .needsSupply = true},
     {.id = "waterlevel", .pins = 3, .build = buildLevel, .setting = Setting::Slider, .load = mostCurrent<20>, .measures = kSupplied, .quantity = kLevel, .needsSupply = true},

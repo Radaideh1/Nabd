@@ -103,6 +103,13 @@ struct Bench {
     (slider == 0 ? part.setting : part.more[slider - 1]) = place;
     if (digital) apply();
   }
+  // What a slider stands for now.
+  double felt(std::size_t p, std::size_t slider) const {
+    const analog::Part &part = circuit.analogParts[p];
+    const analog::Quantity &q = part.type->quantityOf(slider);
+    const double place = slider == 0 ? part.setting : part.more.at(slider - 1);
+    return q.powers ? q.low * std::pow(q.high / q.low, place) : q.low + (q.high - q.low) * place;
+  }
   double amps(std::size_t p, std::size_t pin = 0) const { return analog.solution().parts.at(p).currents.at(pin); }
 };
 

@@ -42,18 +42,6 @@ double humidity(double raw, double fine) {
   return std::clamp(h * (1 - c.h1 * h / 524288), 0.0, 100.0);
 }
 
-namespace {
-// The number for which a function that always rises comes closest to a value.
-template <typename Function> std::int32_t inverse(double wanted, std::int32_t low, std::int32_t high, Function of) {
-  while (low < high) {
-    const std::int32_t middle = low + (high - low) / 2;
-    if (of(middle) < wanted) low = middle + 1;
-    else high = middle;
-  }
-  return low > 0 && std::abs(of(low - 1) - wanted) < std::abs(of(low) - wanted) ? low - 1 : low;
-}
-} // namespace
-
 std::int32_t rawTemperature(double wanted) {
   return inverse(wanted, 0, 0xFFFFF, [](std::int32_t raw) { return celsius(raw); });
 }
@@ -154,16 +142,6 @@ private:
   int humidity_ = 0;
   Nanoseconds ready_ = kNever;
 };
-
-// Both others have the same way to check a message.
-std::uint8_t checksum(std::span<const std::uint8_t> bytes) {
-  std::uint8_t crc = 0xFF;
-  for (const std::uint8_t b : bytes) {
-    crc = static_cast<std::uint8_t>(crc ^ b);
-    for (int i = 0; i < 8; ++i) crc = static_cast<std::uint8_t>((crc & 0x80) != 0 ? crc << 1 ^ 0x31 : crc << 1);
-  }
-  return crc;
-}
 
 class Sht31 final : public Device {
 public:

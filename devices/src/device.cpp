@@ -11,6 +11,15 @@ namespace {
 
 constexpr std::uint32_t kNone = DeviceType::kNone;
 
+// Modules with VCC, GND, SCL and SDA first, as most of them have.
+constexpr DeviceType onBus(std::string_view id, std::unique_ptr<Device> (*make)(std::uint64_t), std::uint32_t listens = 0, double lowest = 3.0) {
+  return {.id = id, .lowest = lowest, .highest = 5.5, .supply = 0, .ground = 1, .sda = 3, .scl = 2, .listens = listens, .make = make};
+}
+constexpr DeviceType withWays(DeviceType type, std::uint32_t first, std::uint32_t count) {
+  type.ways = first, type.wayCount = count;
+  return type;
+}
+
 constexpr DeviceType kTypes[] = {
     // id, supply, its pins, SDA and SCL, the pins that it listens to
     {"dht11", 3.0, 5.5, 0, 2, kNone, kNone, 1 << 1, makeDht11},
@@ -25,6 +34,24 @@ constexpr DeviceType kTypes[] = {
     {"mpu6050", 3.0, 5.5, 0, 1, 3, 2, 0, makeMpu6050},
     {"ads1115", 2.0, 5.5, 0, 1, 3, 2, 0, makeAds1115},
     {"ina219", 3.0, 5.5, 0, 1, 3, 2, 0, makeIna219},
+    onBus("ina226", makeIna226),
+    onBus("bme680", makeBme680),
+    onBus("sgp30", makeSgp30),
+    onBus("ccs811", makeCcs811, 1 << 4),
+    onBus("scd41", makeScd41),
+    onBus("veml7700", makeVeml7700),
+    onBus("tsl2561", makeTsl2561),
+    onBus("tcs34725", makeTcs34725),
+    onBus("apds9960", makeApds9960),
+    onBus("mpr121", makeMpr121),
+    onBus("mcp4725", makeMcp4725, 0, 2.7),
+    onBus("pcf8574", makePcf8574, 0xFF << 5, 2.5),
+    onBus("mcp23017", makeMcp23017, 0xFFFF << 7 | 1 << 4, 1.8),
+    withWays(onBus("tca9548a", makeTca9548a, 1 << 4, 1.65), 5, 8),
+    {.id = "mhz19", .lowest = 4.5, .highest = 5.5, .supply = 0, .ground = 1, .listens = 1 << 2, .make = makeMhz19, .uart = {2, 3}},
+    {.id = "pms5003", .lowest = 4.5, .highest = 5.5, .supply = 0, .ground = 1, .listens = 0b101100, .make = makePms5003, .uart = {3, 4}},
+    {.id = "mcp3008", .lowest = 2.7, .highest = 5.5, .supply = 8, .ground = 15, .listens = 0b1101 << 11, .make = makeMcp3008, .spi = {11, 13, 12, 14}},
+    {.id = "max6675", .lowest = 3.0, .highest = 5.5, .supply = 1, .ground = 0, .listens = 0b1100, .make = makeMax6675, .spi = {2, kNone, 4, 3, 0b0011}},
     {"ssd1306", 3.0, 5.5, 0, 1, 3, 2, 0, makeSsd1306},
     {"lcd1602", 3.0, 5.5, 0, 1, 3, 2, 0, makeLcd1602},
     {"lcd2004", 3.0, 5.5, 0, 1, 3, 2, 0, makeLcd2004},

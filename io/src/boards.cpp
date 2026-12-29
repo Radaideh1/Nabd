@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <iterator>
 #include <limits>
 #include <tuple>
@@ -88,6 +89,7 @@ void Boards::set(const Circuit &circuit, const Programs &programs, double now) {
     One &one = next.emplace_back(old != boards_.end() ? std::move(*old) : One{program->first, p, type, {}, program->second, {}});
     one.part = p;
     one.nets = circuit.analogParts[p].nets;
+    one.opened = 0;
     if (!one.machine) begin(one, now);
   }
   boards_ = std::move(next);
@@ -172,7 +174,9 @@ void Boards::drive(std::vector<analog::Part> &parts) const {
     drives.assign(g.nets.size(), {});
     if (!g.device) continue;
     for (std::uint32_t pin = 0; pin < g.nets.size(); ++pin)
-      if (const Line line = g.device->line(pin); line != Line::Released) drives[pin] = {Kind::Volts, line == Line::High ? 1.0 : 0.0};
+      if (const Line line = g.device->line(pin); line == Line::PulledUp) drives[pin].kind = Kind::PullUp;
+      else if (line != Line::Released) drives[pin] = {Kind::Volts, line == Line::High ? 1.0 : 0.0};
+      else if (const auto output = g.device->output(pin)) drives[pin] = {Kind::Volts, *output};
       else if (const double amperes = g.device->amperes(pin); amperes != 0) drives[pin] = {Kind::Current, 0, 0, 0, amperes};
   }
 }
@@ -229,7 +233,9 @@ void Boards::takeLevels(Gadget &g, const analog::Simulator &analog) {
 void Boards::takeLevels(const analog::Simulator &analog) {
   const analog::Solution &solution = analog.solution();
   for (Gadget &g : devices_) takeLevels(g, analog);
-  for (One &one : boards_)
+  for (One &one : boards_) {
+    // The program can be a little ahead of the circuit already.
+    const mcu::Nanoseconds since = std::llround((analog.time() - one.start) * 1e9);
     for (std::size_t pin = 0; pin < one.nets.size(); ++pin) {
       const int gpio = one.type->pins[pin];
       if (one.nets[pin] == Circuit::kOpen || (gpio == kNoGpio && pin != one.type->enable)) continue;
@@ -237,8 +243,35 @@ void Boards::takeLevels(const analog::Simulator &analog) {
       if (volts) one.levels[pin] = one.levels[pin] ? *volts >= kLow * one.type->board.volts : *volts > kHigh * one.type->board.volts;
       if (gpio == kNoGpio) continue;
       one.machine->setFloating(gpio, !volts);
-      one.machine->setLevel(gpio, one.levels[pin]);
+      one.machine->setLevel(gpio, one.levels[pin], since);
     }
+    if (one.machine->opened() != one.opened) checkPorts(one);
+  }
+}
+
+void Boards::checkPorts(One &one) {
+  one.opened = one.machine->opened();
+  const auto netOf = [](const One &board, int gpio) {
+    const auto pin = static_cast<std::size_t>(std::find(board.type->pins.begin(), board.type->pins.end(), gpio) - board.type->pins.begin());
+    return gpio != kNoGpio && pin < board.nets.size() ? board.nets[pin] : Circuit::kOpen;
+  };
+  const auto same = [](std::uint32_t a, std::uint32_t b) { return a == b && a != Circuit::kOpen; };
+  for (const mcu::Machine::Port &port : one.machine->ports()) {
+    const std::uint32_t rx = netOf(one, port.rx), tx = netOf(one, port.tx);
+    const std::string name = port.number < 3 ? "Serial" + std::to_string(port.number) : "SoftwareSerial", pins = " (RX is GPIO " + std::to_string(port.rx) + ", TX is GPIO " + std::to_string(port.tx) + ")";
+    const std::string crossed = name + pins + ": TX is connected to TX, or RX to RX. The TX of one side belongs to the RX of the other.";
+    for (const Gadget &g : devices_) {
+      if (g.type->uart.tx == devices::DeviceType::kNone) continue;
+      const std::uint32_t itsRx = g.nets[g.type->uart.rx], itsTx = g.nets[g.type->uart.tx];
+      if (same(tx, itsTx) || same(rx, itsRx)) one.machine->remark(crossed);
+      if (!same(rx, itsTx) && !same(tx, itsRx)) continue;
+      if (!g.device) one.machine->remark("The sensor at " + name + pins + " has no supply. It needs " + (g.type->lowest > 4 ? "5 V" : "VCC") + " and GND.");
+      if (std::abs(port.baud / g.type->uart.baud - 1) > 0.03) one.machine->remark("The sensor at " + name + " speaks with " + std::to_string(std::lround(g.type->uart.baud)) + " baud, but the program with " + std::to_string(std::lround(port.baud)) + ".");
+    }
+    for (const One &other : boards_)
+      for (const mcu::Machine::Port &its : other.machine->ports())
+        if (&other != &one && same(tx, netOf(other, its.tx))) one.machine->remark(crossed);
+  }
 }
 
 double Boards::run(double until, const std::function<bool()> &goOn) {
@@ -287,19 +320,97 @@ bool Boards::mustStart() const {
   return std::any_of(boards_.begin(), boards_.end(), [](const One &one) { return one.mustStart(); }) || std::any_of(devices_.begin(), devices_.end(), [](const Gadget &g) { return g.fresh; });
 }
 
+mcu::Reply Boards::exchangeSpi(const One &one, const mcu::Transfer &transfer, double now) {
+  const auto pinOf = [&](int gpio) { return static_cast<std::size_t>(std::find(one.type->pins.begin(), one.type->pins.end(), gpio) - one.type->pins.begin()); };
+  const auto netOf = [&](int gpio) { return pinOf(gpio) < one.nets.size() ? one.nets[pinOf(gpio)] : Circuit::kOpen; };
+  const std::uint32_t clock = netOf(transfer.sck), in = netOf(transfer.miso), out = netOf(transfer.mosi);
+  const std::string sck = "SCK (GPIO " + std::to_string(transfer.sck) + ")", miso = "MISO (GPIO " + std::to_string(transfer.miso) + ")", mosi = "MOSI (GPIO " + std::to_string(transfer.mosi) + ")";
+  mcu::Reply reply;
+  // Without an answer it reads the level that the wire has.
+  reply.in.assign(transfer.out.size(), pinOf(transfer.miso) < one.levels.size() && one.levels[pinOf(transfer.miso)] ? 0xFF : 0);
+  std::vector<Gadget *> there, meant;
+  bool dark = false;
+  for (Gadget &g : devices_) {
+    const devices::DeviceType::Spi &pins = g.type->spi;
+    if (pins.clock == devices::DeviceType::kNone || clock == Circuit::kOpen || g.nets[pins.clock] != clock) continue;
+    there.push_back(&g);
+    dark = dark || !g.device;
+    if (g.device && g.device->isSelected()) meant.push_back(&g);
+  }
+  if (meant.empty()) {
+    if (there.empty()) reply.note = "No chip for SPI is connected to " + sck + ".";
+    else if (dark) reply.note = "A chip for SPI at " + sck + " has no supply. It needs VCC and GND.";
+    else if (std::any_of(there.begin(), there.end(), [](const Gadget *g) { return g->nets[g->type->spi.select] == Circuit::kOpen; })) reply.note = "The CS pin of the chip at " + sck + " is not connected, so it never answers.";
+    else reply.note = "SPI sends, but no chip is selected. Its CS pin must be LOW during that: digitalWrite(cs, LOW), and HIGH again after it.";
+    return reply;
+  }
+  if (meant.size() > 1) reply.note = std::to_string(meant.size()) + " chips for SPI are selected at once, so their answers mix. Only one CS pin can be LOW.";
+  std::fill(reply.in.begin(), reply.in.end(), std::uint8_t{0xFF});
+  for (Gadget *g : meant) {
+    const devices::DeviceType::Spi &pins = g->type->spi;
+    const devices::World world = g->world(now);
+    const bool hears = pins.in != devices::DeviceType::kNone, isHeard = in != Circuit::kOpen && g->nets[pins.out] == in, toIt = !hears || (out != Circuit::kOpen && g->nets[pins.in] == out);
+    if (reply.note.empty()) {
+      if (hears && in != Circuit::kOpen && out != Circuit::kOpen && g->nets[pins.in] == in && g->nets[pins.out] == out) reply.note = "MISO and MOSI are swapped: the output of the chip belongs to " + miso + ", and its input to " + mosi + ".";
+      else if (!isHeard) reply.note = "The output of the chip is not connected to " + miso + ".";
+      else if (!toIt) reply.note = "The input of the chip is not connected to " + mosi + ".";
+      else if ((pins.modes >> transfer.mode & 1) == 0) reply.note = "This chip does not understand SPI_MODE" + std::to_string(transfer.mode) + ", so the bits are in the wrong places. Use SPI_MODE0.";
+      else if (transfer.hertz > g->device->fastest(world) * 1.001) {
+        char text[128];
+        std::snprintf(text, sizeof text, "SPI runs with %.3g MHz, but this chip can follow only up to %.3g MHz with its supply.", transfer.hertz / 1e6, g->device->fastest(world) / 1e6);
+        reply.note = text;
+      } else {
+        reply.note = g->device->trouble(world);
+      }
+    }
+    // In a mode that does not fit, both sides look one bit too late.
+    const bool late = (pins.modes >> transfer.mode & 1) == 0;
+    const auto turned = [&](std::uint8_t byte) {
+      if (!transfer.lowFirst) return byte;
+      std::uint8_t other = 0;
+      for (int bit = 0; bit < 8; ++bit) other = static_cast<std::uint8_t>(other << 1 | (byte >> bit & 1));
+      return other;
+    };
+    unsigned sent = 0, got = 0;
+    for (std::size_t i = 0; i < transfer.out.size(); ++i) {
+      sent = sent << 8 | turned(transfer.out[i]);
+      got = got << 8 | g->device->exchange(world, static_cast<std::uint8_t>(toIt ? sent >> (late ? 1 : 0) & 0xFF : 0));
+      if (isHeard) reply.in[i] = static_cast<std::uint8_t>(reply.in[i] & turned(static_cast<std::uint8_t>(got >> (late ? 1 : 0) & 0xFF)));
+      else reply.in[i] = 0;
+    }
+  }
+  return reply;
+}
+
 mcu::Reply Boards::exchange(const One &one, const mcu::Transfer &transfer, double now) {
+  if (transfer.isSpi) return exchangeSpi(one, transfer, now);
   using Kind = mcu::Reply::Kind;
   const auto pinOf = [&](int gpio) { return static_cast<std::size_t>(std::find(one.type->pins.begin(), one.type->pins.end(), gpio) - one.type->pins.begin()); };
   const std::size_t sdaPin = pinOf(transfer.sda), sclPin = pinOf(transfer.scl);
   const std::uint32_t sda = sdaPin < one.nets.size() ? one.nets[sdaPin] : Circuit::kOpen, scl = sclPin < one.nets.size() ? one.nets[sclPin] : Circuit::kOpen;
   const std::string both = "SDA (GPIO " + std::to_string(transfer.sda) + ") and SCL (GPIO " + std::to_string(transfer.scl) + ")";
+  // The two wires, and those behind the ways of a switch that are open.
+  using Wires = std::pair<std::uint32_t, std::uint32_t>;
+  const auto areWires = [](const Wires &w) { return w.first != Circuit::kOpen && w.second != Circuit::kOpen; };
+  const auto isOn = [&](const Gadget &g, const Wires &w) { return g.type->sda != devices::DeviceType::kNone && areWires(w) && g.nets[g.type->sda] == w.first && g.nets[g.type->scl] == w.second; };
+  std::vector<Wires> reached{{sda, scl}}, closed;
+  for (std::size_t i = 0; i < reached.size(); ++i)
+    for (const Gadget &g : devices_) {
+      if (g.type->ways == devices::DeviceType::kNone || !g.device || !isOn(g, reached[i])) continue;
+      for (std::uint32_t way = 0; way < g.type->wayCount; ++way) {
+        const Wires wires{g.nets[g.type->ways + 2 * way], g.nets[g.type->ways + 2 * way + 1]};
+        const bool isOpen = (g.device->openWays() >> way & 1) != 0;
+        if (areWires(wires) && std::find(reached.begin(), reached.end(), wires) == reached.end()) (isOpen ? reached : closed).push_back(wires);
+      }
+    }
   std::vector<Gadget *> asked, others;
-  bool swapped = false, dark = false;
+  bool swapped = false, dark = false, isBehind = false;
   for (Gadget &g : devices_) {
-    if (g.type->sda == devices::DeviceType::kNone || sda == Circuit::kOpen || scl == Circuit::kOpen) continue;
-    const std::uint32_t itsData = g.nets[g.type->sda], itsClock = g.nets[g.type->scl];
-    swapped = swapped || (itsData == scl && itsClock == sda);
-    if (itsData != sda || itsClock != scl) continue;
+    if (g.type->sda == devices::DeviceType::kNone) continue;
+    const auto is = [&](const Wires &w) { return isOn(g, w); };
+    swapped = swapped || std::any_of(reached.begin(), reached.end(), [&](const Wires &w) { return isOn(g, {w.second, w.first}); });
+    if (g.device && g.device->address(g.world(now)) == transfer.address && std::any_of(closed.begin(), closed.end(), is)) isBehind = true;
+    if (std::none_of(reached.begin(), reached.end(), is)) continue;
     dark = dark || !g.device;
     if (g.device) (g.device->address(g.world(now)) == transfer.address ? asked : others).push_back(&g);
   }
@@ -313,6 +424,7 @@ mcu::Reply Boards::exchange(const One &one, const mcu::Transfer &transfer, doubl
     if (swapped) return reply.note = "SDA and SCL are swapped at one of the sensors.", reply;
     if (dark) return reply.note = noSupply, reply;
     if (transfer.out.empty() && transfer.in == 0) return reply; // a program that looks who is there
+    if (isBehind) return reply.note = hex(transfer.address) + " is behind a way of the TCA9548A that is closed. Open it first with selectChannel().", reply;
     reply.note = "Nobody has the I\u00B2C address " + hex(transfer.address) + " at " + both + ". ";
     if (others.empty()) return reply.note += "No sensor is connected to both of them.", reply;
     reply.note += "There ";
@@ -325,7 +437,12 @@ mcu::Reply Boards::exchange(const One &one, const mcu::Transfer &transfer, doubl
   const bool reads = transfer.in > 0;
   bool answered = false;
   for (Gadget *g : asked) answered = g->device->start(g->world(now), reads) || answered;
-  if (!answered) return reply.kind = Kind::NoAnswer, reply;
+  if (!answered) {
+    reply.kind = Kind::NoAnswer;
+    if (reply.note.empty()) reply.note = asked[0]->device->trouble(asked[0]->world(now));
+    return reply;
+  }
+  if (reply.note.empty()) reply.note = asked[0]->device->trouble(asked[0]->world(now));
   for (const std::uint8_t byte : transfer.out) {
     bool taken = false;
     for (Gadget *g : asked) taken = g->device->write(g->world(now), byte) || taken;

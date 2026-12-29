@@ -45,15 +45,25 @@ public:
   virtual bool write(const World &, std::uint8_t) { return true; }  // false: refused
   virtual std::uint8_t read(const World &) { return 0xFF; }
 
+  // --- SPI, one byte at a time, the highest bit first ---
+  virtual bool isSelected() const { return false; } // its CS pin is LOW
+  virtual std::uint8_t exchange(const World &, std::uint8_t) { return 0xFF; }
+  virtual double fastest(const World &) const { return std::numeric_limits<double>::infinity(); } // clock, in hertz
+
+  // Of a switch for I2C: a bit for each of its ways that is open now.
+  virtual std::uint32_t openWays() const { return 0; }
+
   // Empty for all that is no display.
   virtual std::optional<Picture> picture(const World &) const { return std::nullopt; }
 
   // --- Wires that it listens to and drives by itself ---
-  enum class Line : std::uint8_t { Released, Low, High };
+  enum class Line : std::uint8_t { Released, Low, High, PulledUp }; // the last one is weak
   virtual Line line(std::uint32_t /*pin*/) const { return Line::Released; }
   // Also called when the device itself moved the wire. Line() must not change here,
   // only in proceed().
   virtual void setLevel(const World &, std::uint32_t /*pin*/, bool /*high*/) {}
+  // The voltage that it puts on a wire, if it is one between LOW and HIGH.
+  virtual std::optional<double> output(std::uint32_t /*pin*/) const { return std::nullopt; }
   // The current that it takes out of a wire by itself; below 0 it gives.
   virtual double amperes(std::uint32_t /*pin*/) const { return 0; }
   virtual void sense(const World &) {} // whenever voltages may have changed
@@ -78,6 +88,17 @@ struct DeviceType {
   std::uint32_t listens = 0; // a bit for each pin whose level matters. One that is not connected stays as the device assumes
   std::unique_ptr<Device> (*make)(std::uint64_t serial) = nullptr; // the number tells two of a kind apart
   bool turns = false; // a servo or a motor
+
+  struct Spi {
+    std::uint32_t clock = kNone, in = kNone, out = kNone, select = kNone; // `in`: what the chip hears
+    unsigned modes = 0b1001; // a bit for each that it understands
+  } spi;
+  struct Uart {
+    std::uint32_t rx = kNone, tx = kNone; // `rx`: what the sensor hears
+    double baud = 9600;
+  } uart;
+  std::uint32_t ways = kNone; // of a switch for I2C: the first of its pins SD0, SC0, SD1, SC1 ...
+  std::uint32_t wayCount = 0;
 };
 
 std::span<const DeviceType> deviceTypes();

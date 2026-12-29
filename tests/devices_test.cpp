@@ -1,72 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Sensors that talk to programs, over the wires of the circuit.
-#include "bench.h"
 #include "devices/bme280.h"
 #include "devices/device.h"
+#include "station.h"
 
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <set>
-#include <sstream>
-#include <stdexcept>
 
 using namespace test;
 using Catch::Matchers::WithinAbs;
 using Catch::Matchers::WithinRel;
-
-namespace {
-
-constexpr std::uint32_t kPlus = 1, kSda = 2, kScl = 3, kData = 4;
-
-// An ESP32 with 3.3 V on net 1 and sensors.
-struct Station : Bench {
-  io::ItemId esp = 0;
-  std::string first; // all that it sent in numbers()
-  std::size_t add(const char *type, std::vector<std::uint32_t> nets, std::vector<double> values = {}) {
-    const std::size_t p = part(type, std::move(nets), std::move(values));
-    circuit.analogParts[p].setting = circuit.analogParts[p].type->quantity.start / 100.0;
-    for (const analog::Quantity &q : circuit.analogParts[p].type->more) circuit.analogParts[p].more.push_back(q.start / 100.0);
-    return p;
-  }
-  std::size_t onBus(const char *type, double address = 0) {
-    const auto count = analog::findPartType(type)->parameters.size();
-    return add(type, {kPlus, 0, kScl, kSda}, std::vector<double>(count, address));
-  }
-  void program(const std::string &before, const std::string &setup, const std::string &loop, std::vector<std::pair<int, std::uint32_t>> more = {}) {
-    std::vector<std::pair<int, std::uint32_t>> wires{{-1, 0}, {-2, kPlus}};
-    wires.insert(wires.end(), more.begin(), more.end());
-    esp = board(before + "\nvoid setup() { Serial.begin(2000000); " + setup + " }\nvoid loop() { " + loop + " }", wires);
-    start();
-  }
-  // Runs until a line arrived that was sent after now, and gives its numbers.
-  std::vector<double> numbers(double seconds = 5) {
-    output(esp);
-    std::string text;
-    for (double t = 0; t < seconds; t += 0.05) {
-      run(0.05);
-      if (const auto &error = boards.machine(esp)->error()) FAIL("line " << error->line << ": " << error->text);
-      text += output(esp);
-      first = text;
-      if (const std::size_t end = text.rfind('\n'); end != std::string::npos && end > 0) {
-        const std::size_t before = text.rfind('\n', end - 1);
-        if (before == std::string::npos) continue; // the first line can be from before
-        std::istringstream line(text.substr(before + 1, end - before - 1));
-        std::vector<double> all;
-        for (std::string word; line >> word;) all.push_back(word == "nan" ? std::nan("") : std::stod(word));
-        return all;
-      }
-    }
-    throw std::runtime_error("no line: " + text + notes());
-  }
-  std::string notes() {
-    std::string text;
-    for (const mcu::Message &n : boards.machine(esp)->notes()) text += "[" + n.text + "]";
-    return text;
-  }
-};
-const std::vector<std::pair<int, std::uint32_t>> kBus{{21, kSda}, {22, kScl}};
-
-} // namespace
 
 TEST_CASE("sensors fit together in all layers", "[devices]") {
   std::set<std::string_view> ids;
@@ -85,8 +29,21 @@ TEST_CASE("sensors fit together in all layers", "[devices]") {
     }
     CHECK(type.lowest < type.highest);
     CHECK(type.supply < part->pins);
-    CHECK((type.sda < part->pins) != (type.listens != 0)); // either I2C or wires of its own
+    CHECK(((type.sda < part->pins) || type.listens != 0)); // I2C, wires of its own, or both
     CHECK((type.sda < part->pins) == (type.scl < part->pins));
+    constexpr std::uint32_t kNone = devices::DeviceType::kNone;
+    const auto hears = [&](std::uint32_t pin) { return pin < part->pins && (type.listens >> pin & 1) != 0; };
+    if (type.spi.clock != kNone) {
+      CHECK(hears(type.spi.clock));
+      CHECK(hears(type.spi.select));
+      CHECK(type.spi.out < part->pins);
+      CHECK((type.spi.in == kNone || hears(type.spi.in)));
+    }
+    if (type.uart.tx != kNone) {
+      CHECK(hears(type.uart.rx));
+      CHECK(type.uart.tx < part->pins);
+    }
+    if (type.ways != kNone) CHECK(type.ways + 2 * type.wayCount == part->pins);
   }
 }
 

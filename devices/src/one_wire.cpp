@@ -11,7 +11,7 @@
 namespace devices {
 namespace {
 
-std::uint8_t checksum(std::span<const std::uint8_t> bytes) {
+std::uint8_t sum(std::span<const std::uint8_t> bytes) {
   std::uint8_t crc = 0;
   for (std::uint8_t b : bytes)
     for (int i = 0; i < 8; ++i, b = static_cast<std::uint8_t>(b >> 1)) crc = static_cast<std::uint8_t>(((crc ^ b) & 1) != 0 ? crc >> 1 ^ 0x8C : crc >> 1);
@@ -23,7 +23,7 @@ public:
   explicit Ds18b20(std::uint64_t serial) {
     number_[0] = 0x28;
     for (int i = 0; i < 6; ++i) number_[static_cast<std::size_t>(i) + 1] = static_cast<std::uint8_t>(serial >> 8 * i & 0xFF);
-    number_[7] = checksum(std::span(number_).first(7));
+    number_[7] = sum(std::span(number_).first(7));
   }
 
   Line line(std::uint32_t pin) const override { return pin == kData && pulls_ ? Line::Low : Line::Released; }
@@ -115,7 +115,7 @@ private:
     } else if (command == 0xBE) {
       if (!isReady_ && w.now >= ready_) isReady_ = true, shown_ = temperature_;
       std::vector<std::uint8_t> all{byteOf(shown_, 0), byteOf(shown_, 8), high_, low_, settings_, 0xFF, 0x0C, 0x10};
-      all.push_back(checksum(all));
+      all.push_back(sum(all));
       send(std::move(all));
     } else if (command == 0x4E) {
       state_ = State::Settings;

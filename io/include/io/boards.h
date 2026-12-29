@@ -100,6 +100,7 @@ private:
     bool stopped = false; // it waits for answer()
     bool ended = false;   // by a mistake
     std::vector<bool> levels; // of each pin
+    unsigned opened = 0;      // so many serial ports are already checked
     bool mustStart() const { return type->enable < levels.size() && held == levels[type->enable]; }
     bool active() const { return !held && (!ended || stopped); }
     double time() const { return start + static_cast<double>(machine->time()) * 1e-9; }
@@ -107,6 +108,9 @@ private:
   void begin(One &one, double now);
   // Lets the sensors on these two wires answer.
   mcu::Reply exchange(const One &one, const mcu::Transfer &transfer, double now);
+  mcu::Reply exchangeSpi(const One &one, const mcu::Transfer &transfer, double now);
+  // Tells the program when a serial port is connected in a way that cannot work.
+  void checkPorts(One &one);
   std::vector<One> boards_;
   std::vector<Gadget> devices_;
 };

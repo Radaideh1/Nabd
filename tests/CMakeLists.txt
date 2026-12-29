@@ -24,6 +24,7 @@ add_executable(unit_tests
   chips_unknown_test.cpp
   analog_parts_test.cpp
   bridge_test.cpp
+  buses_test.cpp
   circuit_test.cpp
   circuits_test.cpp
   devices_test.cpp

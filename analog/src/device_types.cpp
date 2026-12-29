@@ -28,6 +28,21 @@ constexpr Quantity kMoreMotion[] = {{"Pitch", "°", -90, 90, false, 50, true}, {
 
 constexpr Quantity kContrast{"Contrast", "%", 0, 100, false, 50, true};
 
+constexpr Quantity kBrightness{"Light", "lx", 1, 1e5, true, 50};
+constexpr Quantity kCarbon{"CO₂", "ppm", 400, 5000, true, 30, true};
+constexpr Quantity kMayBeCarbon{"eCO₂", "ppm", 400, 5000, true, 30, true};
+constexpr Quantity kDust{"PM2.5", "µg/m³", 0, 500, false, 5, true};
+constexpr Quantity kFurnace{"Temperature", "°C", 0, 1000, false, 20};
+constexpr Quantity kRed{"Red", "%", 0, 100, false, 70, true};
+constexpr Quantity kHand{"Hand at", "cm", 1, 20, false, 100, true};
+constexpr Quantity kKey{"Key", "", 0, 12, false, 0};
+constexpr Quantity kMoreAir[] = {kHumidity, kPressure, {"Gas", "kΩ", 5, 500, true, 70, true}};
+constexpr Quantity kMoreVapour[] = {{"TVOC", "ppb", 0, 1000, false, 12, true}};
+constexpr Quantity kMoreWarmth[] = {kWarmth};
+constexpr Quantity kMoreClimate[] = {kWarmth, kHumidity};
+constexpr Quantity kMoreColours[] = {{"Green", "%", 0, 100, false, 50, true}, {"Blue", "%", 0, 100, false, 30, true}};
+constexpr Quantity kMoreHand[] = {{"Right", "cm", -10, 10, false, 50, true}, {"Up", "cm", -10, 10, false, 50, true}};
+
 constexpr const char *kAddressNote = "Two of them on the same wires need different addresses. On the real module a pin or a small bridge chooses it.";
 constexpr Parameter kBoschAddress[] = {{"Address: 0 for 0x76, 1 for 0x77", "", 0, 0, 1, false, kAddressNote}};
 constexpr Parameter kShtAddress[] = {{"Address: 0 for 0x44, 1 for 0x45", "", 0, 0, 1, false, kAddressNote}};
@@ -39,22 +54,42 @@ constexpr Parameter kMeterAddress[] = {{"Address: 0 to 3 for 0x40, 0x41, 0x44, 0
 constexpr Parameter kOledAddress[] = {{"Address: 0 for 0x3C, 1 for 0x3D", "", 0, 0, 1, false, kAddressNote}};
 constexpr Parameter kLcdAddress[] = {{"Address: 0 for 0x27, 1 for 0x3F", "", 0, 0, 1, false, kAddressNote}};
 
+constexpr Parameter kGasAddress[] = {{"Address: 0 for 0x77, 1 for 0x76", "", 0, 0, 1, false, kAddressNote}};
+constexpr Parameter kVapourAddress[] = {{"Address: 0 for 0x5A, 1 for 0x5B", "", 0, 0, 1, false, kAddressNote}};
+constexpr Parameter kDiodeAddress[] = {{"Address: 0 to 2 for 0x39, 0x29, 0x49", "", 0, 0, 2, false, kAddressNote}};
+constexpr Parameter kOutputAddress[] = {{"Address: 0x60 and this number, 0 to 7", "", 2, 0, 7, false, kAddressNote}};
+constexpr Parameter kPinsAddress[] = {{"Address: 0x20 and this number, 0 to 7", "", 0, 0, 7, false, kAddressNote}};
+constexpr Parameter kSwitchAddress[] = {{"Address: 0x70 and this number, 0 to 7", "", 0, 0, 7, false, kAddressNote}};
+constexpr Parameter kFineAddress[] = {{"Address: 0x40 and this number, 0 to 15", "", 0, 0, 15, false, kAddressNote}};
+constexpr Parameter kTouchAddress[] = {{"Address: 0x5A and this number, 0 to 3", "", 0, 0, 3, false, kAddressNote}};
+
 constexpr Measure kOnBus[] = {{"Supply", 0, 1}, {"SCL", 2, 1}, {"SDA", 3, 1}, {"Current", 0}};
 constexpr Measure kOnWire[] = {{"Supply", 0, 2}, {"Data", 1, 2}, {"Current", 0}};
 constexpr Measure kSound[] = {{"Supply", 0, 3}, {"Trig", 1, 3}, {"Echo", 2, 3}, {"Current", 0}};
 constexpr Measure kInputs[] = {{"Supply", 0, 1}, {"A0", 4, 1}, {"A1", 5, 1}, {"A2", 6, 1}, {"A3", 7, 1}};
 constexpr Measure kShunt[] = {{"Supply", 0, 1}, {"Bus", 5, 1}, {"Through", 4}};
 
+constexpr Measure kFineShunt[] = {{"Supply", 0, 1}, {"VBUS", 6, 1}, {"Through", 4}};
+constexpr Measure kOnPort[] = {{"Supply", 0, 1}, {"RX", 2, 1}, {"TX", 3, 1}, {"PWM", 4, 1}, {"Current", 0}};
+constexpr Measure kDustPort[] = {{"Supply", 0, 1}, {"RX", 3, 1}, {"TX", 4, 1}, {"Current", 0}};
+constexpr Measure kChannels[] = {{"VDD", 8, 15}, {"VREF", 9, 15}, {"CH0", 0, 15}, {"CH1", 1, 15}, {"CS", 14, 15}};
+constexpr Measure kThermocouple[] = {{"Supply", 1, 0}, {"CS", 3, 0}, {"SO", 4, 0}};
+constexpr Measure kOutput[] = {{"Supply", 0, 1}, {"Out", 4, 1}, {"Current out", 4}};
+
 constexpr double kPullOhms = 10e3, kPinOhms = 50, kMostSupply = 5.5;
 
 // It takes about this current at 3.3 V.
-void addSupply(const Part &p, Builder &b, std::uint32_t ground, double milliamperes) {
-  if (p.nets[0] != Part::kOpen && p.nets[ground] != Part::kOpen) b.resistor(0, ground, 3300 / milliamperes);
+void addSupply(const Part &p, Builder &b, std::uint32_t ground, double milliamperes, std::uint32_t supply = 0) {
+  if (p.nets[supply] != Part::kOpen && p.nets[ground] != Part::kOpen) b.resistor(supply, ground, 3300 / milliamperes);
 }
-// Pins that it drives by itself.
-void addDrives(const Part &p, Builder &b, std::uint32_t ground) {
-  for (std::uint32_t pin = 0; pin < p.drives.size(); ++pin)
-    if (p.drives[pin].kind == Drive::Kind::Volts && p.nets[pin] != Part::kOpen) b.resistor(pin, p.drives[pin].volts > 0 ? 0 : ground, kPinOhms);
+// Pins that it drives by itself, HIGH with the voltage at `high`, or holds HIGH weakly.
+void addDrives(const Part &p, Builder &b, std::uint32_t ground, std::uint32_t high = 0) {
+  constexpr double kWeakOhms = 100e3;
+  for (std::uint32_t pin = 0; pin < p.drives.size(); ++pin) {
+    if (p.nets[pin] == Part::kOpen) continue;
+    if (p.drives[pin].kind == Drive::Kind::Volts) b.resistor(pin, p.drives[pin].volts > 0 ? high : ground, kPinOhms);
+    if (p.drives[pin].kind == Drive::Kind::PullUp) b.resistor(pin, high, kWeakOhms);
+  }
 }
 
 // VCC, GND, SCL and SDA. The usual modules have resistors that hold both lines
@@ -100,6 +135,52 @@ void buildUltrasonic(const Part &p, Builder &b) {
   addDrives(p, b, 3);
 }
 
+void buildIna226(const Part &p, Builder &b) {
+  buildModule<330, false>(p, b);
+  if (p.nets[4] != Part::kOpen && p.nets[5] != Part::kOpen) b.resistor(4, 5, 0.1);
+  if (p.nets[1] == Part::kOpen) return;
+  for (const std::uint32_t pin : {4u, 5u, 6u})
+    if (p.nets[pin] != Part::kOpen) b.resistor(pin, 1, pin == 6 ? 830e3 : 10e6);
+}
+// The module of a CCS811 holds WAK at HIGH, that of an MPR121 IRQ.
+template <int Microamperes> void buildFivePins(const Part &p, Builder &b) {
+  buildModule<Microamperes, true>(p, b);
+  if (p.nets[0] != Part::kOpen && p.nets[4] != Part::kOpen) b.resistor(4, 0, kPullOhms);
+  addDrives(p, b, 1);
+}
+template <int Microamperes> void buildExpander(const Part &p, Builder &b) {
+  buildModule<Microamperes, false>(p, b);
+  addDrives(p, b, 1);
+}
+void buildMcp4725(const Part &p, Builder &b) {
+  buildModule<210, false>(p, b);
+  if (p.nets[1] == Part::kOpen || p.nets[4] == Part::kOpen || p.drives.size() <= 4 || p.drives[4].kind != Drive::Kind::Volts) return;
+  const std::uint32_t out = b.innerNode();
+  b.voltage(out, 1, p.drives[4].volts);
+  b.resistor(out, 4, 1);
+}
+// They need 5 V, but speak with 3.3 V.
+template <int Milliamperes> void buildSerial(const Part &p, Builder &b) {
+  addSupply(p, b, 1, Milliamperes);
+  if (p.nets[1] == Part::kOpen) return;
+  const std::uint32_t high = b.innerNode();
+  b.voltage(high, 1, 3.3);
+  addDrives(p, b, 1, high);
+}
+void buildMcp3008(const Part &p, Builder &b) {
+  addSupply(p, b, 15, 0.4, 8);
+  if (p.nets[15] == Part::kOpen) return;
+  for (std::uint32_t pin = 0; pin < 8; ++pin)
+    if (p.nets[pin] != Part::kOpen) b.resistor(pin, 15, 10e6);
+  if (p.nets[9] != Part::kOpen) b.resistor(9, 15, 33e3);
+  if (p.nets[10] != Part::kOpen) b.resistor(10, 15, 5);
+  if (p.nets[8] != Part::kOpen) addDrives(p, b, 15, 8);
+}
+void buildMax6675(const Part &p, Builder &b) {
+  addSupply(p, b, 0, 1, 1);
+  if (p.nets[0] != Part::kOpen && p.nets[1] != Part::kOpen) addDrives(p, b, 0, 1);
+}
+
 // Too much voltage destroys it.
 template <std::uint32_t Ground> double voltageLoad(const Part &, const PartResult &r) {
   if (!r.voltages[0] || !r.voltages[Ground]) return 0;
@@ -113,6 +194,15 @@ double inputLoad(const Part &p, const PartResult &r) {
     if (r.voltages[pin]) most = std::max({most, (*r.voltages[pin] - *r.voltages[1]) / highest, (*r.voltages[1] - *r.voltages[pin]) / 0.3});
   return most;
 }
+double channelLoad(const Part &, const PartResult &r) {
+  if (!r.voltages[8] || !r.voltages[15]) return 0;
+  const double supply = *r.voltages[8] - *r.voltages[15];
+  double most = std::abs(supply) / kMostSupply;
+  for (std::uint32_t pin = 0; pin < 10; ++pin)
+    if (r.voltages[pin] && pin != 8) most = std::max({most, (*r.voltages[pin] - *r.voltages[15]) / (supply + 0.6), (*r.voltages[15] - *r.voltages[pin]) / 0.6});
+  return most;
+}
+double probeLoad(const Part &, const PartResult &r) { return r.voltages[0] && r.voltages[1] ? std::abs(*r.voltages[1] - *r.voltages[0]) / kMostSupply : 0; }
 double shuntLoad(const Part &p, const PartResult &r) { return std::max(voltageLoad<1>(p, r), r.currents.empty() ? 0 : std::abs(r.currents[4]) / 3.2); }
 
 constexpr PartType kTypes[] = {
@@ -128,6 +218,24 @@ constexpr PartType kTypes[] = {
     {.id = "mpu6050", .pins = 4, .parameters = kMotionAddress, .build = buildModule<3900, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kRoll, .more = kMoreMotion, .needsSupply = true},
     {.id = "ads1115", .pins = 8, .parameters = kAdcAddress, .build = buildAds1115, .load = inputLoad, .measures = kInputs, .needsSupply = true},
     {.id = "ina219", .pins = 6, .parameters = kMeterAddress, .build = buildIna219, .load = shuntLoad, .measures = kShunt, .needsSupply = true},
+    {.id = "ina226", .pins = 7, .parameters = kFineAddress, .build = buildIna226, .load = shuntLoad, .measures = kFineShunt, .needsSupply = true},
+    {.id = "bme680", .pins = 4, .parameters = kGasAddress, .build = buildModule<12000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kWarmth, .more = kMoreAir, .needsSupply = true},
+    {.id = "sgp30", .pins = 4, .build = buildModule<48000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kMayBeCarbon, .more = kMoreVapour, .needsSupply = true},
+    {.id = "ccs811", .pins = 5, .parameters = kVapourAddress, .build = buildFivePins<26000>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kMayBeCarbon, .more = kMoreVapour, .needsSupply = true},
+    {.id = "scd41", .pins = 4, .build = buildModule<15000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kCarbon, .more = kMoreClimate, .needsSupply = true},
+    {.id = "mhz19", .pins = 5, .build = buildSerial<20>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnPort, .quantity = kCarbon, .more = kMoreWarmth, .needsSupply = true},
+    {.id = "pms5003", .pins = 6, .build = buildSerial<80>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kDustPort, .quantity = kDust, .needsSupply = true},
+    {.id = "veml7700", .pins = 4, .build = buildModule<200, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kBrightness, .needsSupply = true},
+    {.id = "tsl2561", .pins = 4, .parameters = kDiodeAddress, .build = buildModule<240, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kLight, .needsSupply = true},
+    {.id = "tcs34725", .pins = 4, .build = buildModule<20000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kRed, .more = kMoreColours, .needsSupply = true},
+    {.id = "apds9960", .pins = 4, .build = buildModule<800, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kHand, .more = kMoreHand, .needsSupply = true},
+    {.id = "mcp3008", .pins = 16, .build = buildMcp3008, .load = channelLoad, .measures = kChannels, .needsSupply = true},
+    {.id = "max6675", .pins = 5, .build = buildMax6675, .setting = Setting::Slider, .load = probeLoad, .measures = kThermocouple, .quantity = kFurnace, .needsSupply = true},
+    {.id = "mcp4725", .pins = 5, .parameters = kOutputAddress, .build = buildMcp4725, .load = voltageLoad<1>, .measures = kOutput, .needsSupply = true},
+    {.id = "pcf8574", .pins = 13, .parameters = kPinsAddress, .build = buildExpander<100>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
+    {.id = "mcp23017", .pins = 23, .parameters = kPinsAddress, .build = buildExpander<1000>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
+    {.id = "tca9548a", .pins = 21, .parameters = kSwitchAddress, .build = buildExpander<50>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
+    {.id = "mpr121", .pins = 5, .parameters = kTouchAddress, .build = buildFivePins<100>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kKey, .needsSupply = true},
     {.id = "ssd1306", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "lcd1602", .pins = 4, .parameters = kLcdAddress, .build = buildModule<17000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kContrast, .needsSupply = true},
     {.id = "lcd2004", .pins = 4, .parameters = kLcdAddress, .build = buildModule<25000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kContrast, .needsSupply = true},
