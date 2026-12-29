@@ -140,6 +140,33 @@ TEST_CASE("the example with a potentiometer measures it", "[boards-ui]") {
   w.screenshot("board_potentiometer");
 }
 
+TEST_CASE("the example with two tasks blinks as fast as the potentiometer says", "[boards-ui]") {
+  Lab w;
+  w.open("Two tasks and a queue");
+  w.checkNoClashes();
+  const ItemId led = w.find("lightdiode", "LED"), knob = w.find("potentiometer", "Knob");
+  const auto changes = [&](unsigned position) { // in two seconds
+    w.sim.chooseNumber(knob, position);
+    w.run(1.1);
+    int count = 0;
+    bool was = w.sim.load(led) > 0.05;
+    for (int i = 0; i < 100; ++i) {
+      w.run(0.02);
+      const bool is = w.sim.load(led) > 0.05;
+      count += is != was, was = is;
+    }
+    CHECK(w.sim.problem() == Problem::None);
+    return count;
+  };
+  const int a = changes(0), b = changes(100);
+  CHECK(std::max(a, b) >= 35); // 50 ms
+  CHECK(std::min(a, b) <= 2);  // a second
+  CHECK(std::min(a, b) >= 1);
+  CHECK(w.monitor().contains("The pause is 1000 ms now"));
+  CHECK(w.monitor().contains("The pause is 50 ms now"));
+  w.screenshot("board_tasks");
+}
+
 TEST_CASE("a program file is chosen, watched and saved with the project", "[boards-ui]") {
   Lab w;
   const ItemId board = w.drop("esp32", {0, 0});

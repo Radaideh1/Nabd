@@ -946,9 +946,20 @@ void loop() {
   return d.doc;
 }
 
-Document readPotentiometer() {
+// An LED and a potentiometer.
+Document knobAndLight(const char *code) {
   Drawing d;
-  const ItemId board = addBoard(d, {0, 0}, R"(// The potentiometer sets how bright the LED is.
+  const ItemId board = addBoard(d, {0, 0}, code);
+  addLight(d, board);
+  const ItemId knob = d.addAnalog("potentiometer", {-20, -8}, 1, {10'000}, "Knob");
+  d.wire(board, kPin34, knob, 2);
+  d.wire(board, kSupplyPin, knob, 0);
+  d.toGround(knob, 1, {-20, 0});
+  return d.doc;
+}
+
+Document readPotentiometer() {
+  return knobAndLight(R"(// The potentiometer sets how bright the LED is.
 const int led = 2;
 const int knob = 34;
 
@@ -965,12 +976,54 @@ void loop() {
   delay(200);
 }
 )");
-  addLight(d, board);
-  const ItemId knob = d.addAnalog("potentiometer", {-20, -8}, 1, {10'000}, "Knob");
-  d.wire(board, kPin34, knob, 2);
-  d.wire(board, kSupplyPin, knob, 0);
-  d.toGround(knob, 1, {-20, 0});
-  return d.doc;
+}
+
+Document twoTasks() {
+  return knobAndLight(R"(// Two tasks run beside each other. One reads the potentiometer and puts a pause
+// into a queue. The other one takes it out and blinks with it.
+const int led = 2;
+const int knob = 34;
+
+QueueHandle_t pauses;
+
+void readKnob(void *parameter) {
+  int last = -100;
+  for (;;) {  // a task never comes to its end
+    int pause = map(analogRead(knob), 0, 4095, 50, 1000);
+    if (abs(pause - last) > 10) {
+      last = pause;
+      xQueueSend(pauses, &pause, portMAX_DELAY);
+    }
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+}
+
+void blink(void *parameter) {
+  int pause = 500;
+  bool light = false;
+  for (;;) {
+    // Waits for a new pause, but not longer than the old one.
+    if (xQueueReceive(pauses, &pause, pdMS_TO_TICKS(pause)) == pdTRUE) {
+      Serial.printf("The pause is %d ms now\n", pause);
+    } else {
+      light = !light;
+      digitalWrite(led, light);
+    }
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(led, OUTPUT);
+  pauses = xQueueCreate(5, sizeof(int));  // room for five numbers
+  xTaskCreate(readKnob, "read", 2048, NULL, 1, NULL);
+  xTaskCreate(blink, "blink", 2048, NULL, 1, NULL);
+}
+
+void loop() {
+  delay(1000);  // nothing to do here
+}
+)");
 }
 
 // --- Sensors with a program ---
@@ -2342,6 +2395,8 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Click the button: the program sees its pin go LOW and turns the LED on or off."), readButton},
       {boards, QT_TRANSLATE_NOOP("Examples", "Potentiometer and LED"),
        QT_TRANSLATE_NOOP("Examples", "Click along the potentiometer. The program measures its voltage, sets the brightness of the LED and prints both."), readPotentiometer},
+      {boards, QT_TRANSLATE_NOOP("Examples", "Two tasks and a queue"),
+       QT_TRANSLATE_NOOP("Examples", "One task reads the potentiometer, the other one blinks. Click along the potentiometer: the LED blinks faster or slower."), twoTasks},
       {modules, QT_TRANSLATE_NOOP("Examples", "Warning when it is warm"),
        QT_TRANSLATE_NOOP("Examples", "Click the upper slider of the DHT22. Above 28 °C the program turns on the LED of the board. Below you see what it prints."), tooWarm},
       {modules, QT_TRANSLATE_NOOP("Examples", "Weather station"),
