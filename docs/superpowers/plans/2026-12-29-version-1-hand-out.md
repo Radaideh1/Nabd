@@ -1,4 +1,6 @@
-# Phase 0: Hand It Out Implementation Plan
+# Version 1.0: Hand It Out Implementation Plan
+
+> **Waits for phase 8 of the road map** (decided by the owner on 2026-12-29). Check every file name and signature again before starting.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -10,7 +12,7 @@ and knows nothing about the window.
 
 **Tech Stack:** C++20, Qt 6.8.3 Widgets, CMake with CPack, Catch2, GitHub Actions. No new dependency.
 
-**Spec:** [docs/roadmap.md](../../roadmap.md), phase 0, and [CLAUDE.md](../../../CLAUDE.md).
+**Spec:** [docs/roadmap.md](../../roadmap.md), phase 8, and [CLAUDE.md](../../../CLAUDE.md).
 
 ## Global Constraints
 
@@ -19,7 +21,7 @@ and knows nothing about the window.
 - "Use original icons, symbols artwork and UI."
 - "Do not add dependencies without saying why." Building with Qt 6.4 of Ubuntu must still work; only packing needs Qt 6.8.
 - License GPL-3.0-or-later. The archive contains `LICENSE` and the notices for Qt (LGPL-3.0) and nlohmann/json (MIT).
-- **Gates.** Task 4 needs the owner's choice of the name. Tasks 5 and 6 need a separate yes each, because they publish. Tasks 1 to 3 need neither.
+- **Gates.** Tasks 5 and 6 need a separate yes each, because they publish.
 
 ## What was tried before writing this
 
@@ -67,7 +69,7 @@ TEST_CASE("the program checks itself", "[polish]") {
 
 - [ ] **Step 4: Call it in `main()`** if the arguments contain `--check`, before `window.show()`. The window is not shown, no settings are written.
 
-- [ ] **Step 5: Run** `ctest --test-dir build/local -C Release -R app_polish`. Expected: PASS. Then change 6 V to 5 V by hand, see `CircuitLab.exe --check` end with 1, and change it back.
+- [ ] **Step 5: Run** `ctest --test-dir build/local -C Release -R app_polish`. Expected: PASS. Then change 6 V to 5 V by hand, see `NabdCircuit.exe --check` end with 1, and change it back.
 
 - [ ] **Step 6: Commit** "Let the program check itself"
 
@@ -166,18 +168,17 @@ TEST_CASE("a folder that cannot be written disturbs nobody", "[files]") // a fil
 
 - [ ] **Step 6: Commit** "Keep a copy of unsaved work"
 
-### Task 4: Name, icon and the first page (gate: the name)
+### Task 4: Icon and the first page
 
 **Files:**
 - Create: `app/src/app_icon.h`, `app/src/app_icon.cpp` (`QIcon app::appIcon()`, drawn with `QPainter`), `app/icon/app.ico`, `app/icon/app.rc`, `docs/pictures/digital.png`, `docs/pictures/board.png`, `docs/start.md`
-- Modify: `CMakeLists.txt` (name, version `0.2.0`), `app/CMakeLists.txt`, `app/src/main.cpp`, `README.md`, `CLAUDE.md`, `docs/*.md` where the name stands
+- Modify: `CMakeLists.txt` (version `1.0.0`), `app/CMakeLists.txt`, `app/src/main.cpp`, `README.md`
 - Test: `tests/polish_test.cpp`
 
 - [ ] **Step 1: Write the failing test:** `appIcon()` gives a picture of 16, 32, 48 and 256 dots that is not empty, and `MainWindow` has it as `windowIcon()`.
 - [ ] **Step 2: Draw the icon,** our own, readable at 16 dots. Save the four sizes as `app.ico` once with a small helper that is not kept.
-- [ ] **Step 3: Change the name** in `CMakeLists.txt` to the one that the owner chose. `grep -rn CircuitLab` outside of `docs/superpowers` must then only find the entry in `docs/decisions.md` that explains the change. If the owner keeps the name, leave this step out.
-- [ ] **Step 4: Write `docs/start.md`** for students, one page: download, "Extract all", start `bin\<name>.exe`, the message "Windows protected your PC" and why it comes (More info > Run anyway), on Linux `bin/<name>`, the first example. Put a link and the two pictures at the top of `README.md`, before everything about building.
-- [ ] **Step 5: Run all tests** in Release and Debug. Expected: all pass. Commit "Give the program a name, an icon and a first page"
+- [ ] **Step 3: Write `docs/start.md`** for students, one page: download, "Extract all", start `bin\<name>.exe`, the message "Windows protected your PC" and why it comes (More info > Run anyway), on Linux `bin/<name>`, the first example. Put a link and the two pictures at the top of `README.md`, before everything about building.
+- [ ] **Step 4: Run all tests** in Release and Debug. Expected: all pass. Commit "Give the program an icon and a first page"
 
 ### Task 5: Both systems (gate: the owner says yes to pushing all local commits to `main`)
 
@@ -185,7 +186,7 @@ TEST_CASE("a folder that cannot be written disturbs nobody", "[files]") // a fil
 - Modify: `.github/workflows/ci.yml`
 
 - [ ] **Step 1: Add to the job,** only for `release`: `cpack -C Release`, then `cmake -DARCHIVE=... -P tests/check_package.cmake`. On Linux run it with `xvfb-run -a`, and install `xvfb libxcb-cursor0` with apt first. Commit "Check the packages in CI".
-- [ ] **Step 2: Ask, then push,** and read the result of all four jobs. Expected on Windows: green. On Linux errors are likely after 51 commits without a check.
+- [ ] **Step 2: Ask, then push,** and read the result of all four jobs. Expected on Windows: green.
 - [ ] **Step 3: For each error on Linux** first find the cause (superpowers:systematic-debugging), then one commit for each cause. No test is weakened. Different last digits of `double` are possible: then the test compares with a tolerance that is
   written down with its reason in `docs/decisions.md`. Each further push needs no new question while it only repairs CI, if the owner agreed to that in step 2.
 - [ ] **Step 4: Done when** all four jobs are green for the same commit.
@@ -197,6 +198,6 @@ TEST_CASE("a folder that cannot be written disturbs nobody", "[files]") // a fil
 
 - [ ] **Step 1: Write the workflow.** It starts with a tag `v*`, fails unless the tag is `v` + `PROJECT_VERSION`, builds Release on both systems, runs all tests, packs, checks the packages, and makes a **draft** with both archives and their SHA-256 sums (`gh release create --draft`). Only the last job has `contents: write`. Actions are pinned to commits, as in CI.
 - [ ] **Step 2: Write `docs/releasing.md`:** raise the version, tag, wait, download both archives from the draft, start them, publish.
-- [ ] **Step 3: Commit, ask, push the tag `v0.2.0`.** Expected: a draft with two archives.
-- [ ] **Step 4: The owner publishes it,** not the agent, and gives the link to three to five students. Their first ten minutes decide what is repaired before phase 1.
+- [ ] **Step 3: Commit, ask, push the tag `v1.0.0`.** Expected: a draft with two archives.
+- [ ] **Step 4: The owner publishes it,** not the agent, and gives the link to three to five students. Their first ten minutes decide what is repaired next.
 - [ ] **Step 5: Bring `CLAUDE.md`, `docs/roadmap.md` and `docs/decisions.md` up to date.** Commit "Describe the first version"

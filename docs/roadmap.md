@@ -1,13 +1,14 @@
 # Road map
 
-**Proposed on 2026-12-29. Not approved yet:** nothing below has been started. When the project owner agrees, the
+**Proposed on 2026-12-29, changed on the same day after the first answer of the project owner: Linux first, everything for downloading with
+version 1.0, no Arabic interface for now, new name NabdCircuit.** Nothing below has been started. When the project owner agrees, the
 order moves into section 6 of [CLAUDE.md](../CLAUDE.md). An Arabic version to read is [roadmap.ar.html](roadmap.ar.html);
 if they differ, this file counts.
 
 This file says what comes in which order, and why. The parts of each step are in [iot.md](iot.md) and
 [library.md](library.md). A phase gets a detailed plan in `docs/superpowers/plans/` when it is next, not earlier,
 because each phase changes what the following one can build on. The first one is
-[phase 0](superpowers/plans/2026-12-29-phase-0-hand-out.md).
+[phase 0](superpowers/plans/2026-12-29-phase-0-linux.md).
 
 ## Where the project stands
 
@@ -36,49 +37,41 @@ Three facts matter more than the list of parts:
 ## Order
 
 Size counts steps like those done so far. Each of those took 20 to 105 minutes of work, measured from the commits, without the time in
-which the owner tries it. All phases and batches together are 37 to 41 steps, roughly 25 to 40 hours of work by Claude. Later sizes are rougher than earlier ones.
+which the owner tries it. All phases and batches together are 35 to 39 steps, roughly 25 to 40 hours of work by Claude. Later sizes are rougher than earlier ones.
 
 | Phase | Goal | Size | Gauge after it |
 |---|---|---|---|
-| **0** | Hand it out: both systems tested, a package to download, work survives a crash | 1 to 2 | 9 of 44 |
+| **0** | Linux: everything built and tested on both systems; the new name | 1 | 9 of 44 |
 | **1** | Programs from tutorials run | 3 to 4 | 21 |
 | **2** | Rest of I6: displays, clocks, memory | 3 | 31 |
 | **3** | I8: network inside the simulator | 4 to 5 | 38 |
 | **4** | I9: radio and industrial links | 4 | 43 |
 | **5** | I10: batteries, sleep, power budget | 3 | 44 |
 | **6** | Analog, second round | 5 to 6 | |
-| **7** | Learning tools for digital logic | 5 | |
-| **8** | Arabic, lessons, version 1.0 | 4 | |
+| **7** | More tools for digital circuits (only if the owner wants them) | 5 | |
+| **8** | Version 1.0, the first one for students | 2 to 3 | |
 | S1 to S5 | More sensors, one batch after each of the phases 1 to 5 | 1 each | |
 
 Why this order:
 
-- **0 first,** because every further step makes a hidden Linux error harder to find, and because students who try it will tell us more than
-  any list.
+- **0 first,** because every further step makes a hidden Linux error harder to find.
 - **1 before the rest of I6,** the only change to the approved order. The usual libraries for clocks, SD cards and LED strips need operators of
   classes (`if (!file)`, `now + TimeSpan(...)`, `leds[i] += ...`) and templates (`addLeds<WS2812B, 4>`). Web servers and MQTT need functions as
   values. Doing the language later would mean writing these libraries twice.
 - **2 to 5** follow I6, I8, I9, I10 as approved.
-- **6 to 8** do not depend on each other and can change places. Phase 7 and the Arabic interface are "only when asked" in CLAUDE.md, so they
-  need a separate yes.
+- **6 and 7** can change places. Phase 7 is "only when asked" in CLAUDE.md, so it needs a separate yes.
+- **8 last:** the owner wants students to try the program from version 1.0 on, not earlier.
 
-Every phase ends the same way: tests with the code, both systems green, speed measured and written down, examples, documentation, a version to
-download, and the owner tries it before the next one starts.
+Every phase ends the same way: tests with the code, both systems green, speed measured and written down, examples, documentation, and the owner tries it before the next one starts.
 
 ## Phases
 
-### 0. Hand it out
+### 0. Linux
 
-Goal: a student without any developer tools downloads one file, unpacks it, and the examples run.
+- Name the program NabdCircuit. [CircuitLab](https://www.circuitlab.com/) is an existing circuit simulator.
+- Push, build and test on Windows and Linux; repair what Linux finds.
 
-- Push and check on Windows and Linux; repair what Linux finds.
-- Package for each system with everything it needs, checked by starting it from there.
-- A copy of unsaved work every half minute, offered after a crash.
-- An icon, a page that says how to download and start, licenses of Qt and nlohmann/json in the package.
-- **The name must be decided.** [CircuitLab](https://www.circuitlab.com/) is an existing circuit simulator. The proposal is **Nabd**, the name of the
-  repository. It stands in one line of `CMakeLists.txt`.
-
-Done when: the package runs its own check on both systems, and three to five students have tried it.
+Done when: all four jobs of CI are green for the same commit. From then on every step is checked on both systems before the next one starts.
 
 ### 1. Programs from tutorials run
 
@@ -148,17 +141,18 @@ As ordered in [library.md](library.md), with the 555 timer moved to the front be
 
 If circuits get large, the solver changes to a sparse matrix; `analog_bench` decides, not a feeling.
 
-### 7. Learning tools for digital logic
+### 7. More tools for digital circuits
 
 Truth table of a circuit, circuit from an expression, K-map, wires with several bits, subcircuits made by the user, picture and report of a circuit for homework. The seven chips without a sure
 pinout come when we have their data sheets.
 
-### 8. Arabic, lessons, version 1.0
+### 8. Version 1.0
 
-- The interface in Arabic, from right to left. Texts of the window are ready for it (`tr`); messages of the engines and names of parts are plain English and need a
-  table first.
-- Lessons with steps and a check, from the first gate to a node that sends its values.
+The first version that students get. The [detailed plan](superpowers/plans/2026-12-29-version-1-hand-out.md) is written and waits until then.
+
+- One archive for each system with everything it needs, a copy of unsaved work every half minute, an icon, a page that says how to start.
 - The five large projects of the IoT reference as examples: environment monitor, irrigation, industrial telemetry, asset tracker, energy monitor.
+- Three to five students try it before it is published.
 
 ### S1 to S5. More sensors
 
@@ -177,15 +171,15 @@ Each batch is about as large as the last step, which added fourteen parts.
 | Risk | What we do |
 |---|---|
 | Linux finds errors in 51 commits at once | Phase 0 comes first, and from then on each step is pushed when the owner agrees |
-| The name belongs to another product | Decide before the first public version |
+| The name belongs to another product | It becomes NabdCircuit in phase 0 |
 | Windows warns about a program without a paid signature | Say so on the download page, with a picture. A signature costs money each year and is a decision of the owner |
 | The interpreter can never know every library | A clear message with the line, the gauge as a test, and the most used libraries first |
 | Several boards with a network are too slow | Measure first, see phase 3 |
 | New project files are not read by an older version | `formatVersion`, a test that keeps an old file, a clear message |
 | The list of parts never ends | Batches of fixed size between the phases, never instead of them |
-| Only one person has tried the program | Three to five students after phase 0 and after phase 3 |
+| Only one person has tried the program | The owner after each phase, three to five students before version 1.0 |
 
 ## What stays out
 
-PCB design, cloud services, accounts, real networks, radio waves as physics, exact copies of chips. Arduino UNO, Raspberry Pi and STM32 boards stay set aside
+An interface in Arabic and lessons: set aside by the project owner on 2026-12-29. PCB design, cloud services, accounts, real networks, radio waves as physics, exact copies of chips. Arduino UNO, Raspberry Pi and STM32 boards stay set aside
 until the project owner asks for them. There is no editor for code in the program: that is Visual Studio Code.
