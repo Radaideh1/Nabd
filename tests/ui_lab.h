@@ -41,7 +41,8 @@ struct Lab : Window {
       sim.advance(0.02);
     }
   }
-  QString monitor() { return window.board().findChild<QPlainTextEdit *>()->toPlainText(); }
+  QString monitor() { return window.board().findChild<QPlainTextEdit *>("serial")->toPlainText(); }
+  QString talks() { return window.board().findChild<QPlainTextEdit *>("talks")->toPlainText(); }
   std::string chosen(ItemId id) {
     std::string text;
     bool moved = false;

@@ -520,7 +520,7 @@ void EditorScene::mouseReleaseEvent(QGraphicsSceneMouseEvent *event) {
     if (const auto pad = components_.find(pressedItem_); pad != components_.end()) {
       const Symbol *symbol = findSymbol(editor_.document().components.at(pressedItem_).type);
       if (const auto choice = symbol->numberAt ? symbol->numberAt(pad->second->mapFromScene(at) / kGrid) : std::nullopt)
-        simulation_.chooseNumber(pressedItem_, choice->number, choice->slider);
+        simulation_.chooseNumber(pressedItem_, choice->again && simulation_.number(pressedItem_) == choice->number ? 0 : choice->number, choice->slider);
     }
     return;
   }

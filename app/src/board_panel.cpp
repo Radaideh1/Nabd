@@ -15,20 +15,66 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QTabWidget>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <limits>
 
 namespace app {
 namespace {
 
 constexpr int kMaxLines = 2000;
 
+// One line: the time, the wires, the bytes to a chip and those from it.
+QString described(const mcu::Talk &t) {
+  constexpr std::size_t kMost = 32;
+  const auto bytes = [](const char *arrow, const std::vector<std::uint8_t> &all) {
+    if (all.empty()) return QString();
+    QString text = QString::fromUtf8(arrow);
+    for (std::size_t i = 0; i < std::min(all.size(), kMost); ++i) text += QString(" %1").arg(all[i], 2, 16, QLatin1Char('0')).toUpper();
+    return all.size() > kMost ? text + BoardPanel::tr(" ... %1 bytes  ").arg(all.size()) : text + "  ";
+  };
+  QString text = QString("%1 s  ").arg(static_cast<double>(t.start) * 1e-9, 11, 'f', 6);
+  switch (t.bus) {
+  case mcu::Talk::Bus::I2c: text += QString("I²C%1 0x%2  ").arg(t.port > 0 ? QString::number(t.port) : " ").arg(QString("%1").arg(t.address, 2, 16, QLatin1Char('0')).toUpper()); break;
+  case mcu::Talk::Bus::Spi: text += "SPI        "; break;
+  case mcu::Talk::Bus::Uart: text += QString("Serial%1    ").arg(t.port); break;
+  }
+  text += bytes("→", t.out) + bytes("←", t.in);
+  if (t.good && t.out.empty() && t.in.empty()) text += "✓"; // it only asked who is there
+  if (t.bus == mcu::Talk::Bus::Uart) {
+    const std::vector<std::uint8_t> &all = t.out.empty() ? t.in : t.out;
+    QString letters;
+    for (const std::uint8_t b : all) {
+      if (b == '\n') letters += "\\n";
+      else if (b == '\r') letters += "\\r";
+      else if (b >= ' ' && b < 0x7F) letters += QLatin1Char(static_cast<char>(b));
+      else return t.good ? text : text + BoardPanel::tr("✗ not understood");
+    }
+    text += '"' + letters + '"';
+  }
+  if (!t.good) text += t.bus == mcu::Talk::Bus::I2c ? BoardPanel::tr("✗ no answer") : BoardPanel::tr("✗ not understood");
+  return text;
+}
+
+// Adds to the end, and follows it unless the user looks at something further up.
+void append(QPlainTextEdit &to, const QString &text, bool replacesLastLine = false) {
+  QScrollBar *bar = to.verticalScrollBar();
+  const bool follow = bar->value() >= bar->maximum() - 1;
+  const int at = bar->value();
+  QTextCursor cursor(to.document());
+  cursor.movePosition(QTextCursor::End);
+  if (replacesLastLine) cursor.movePosition(QTextCursor::StartOfBlock, QTextCursor::KeepAnchor);
+  cursor.insertText(text);
+  bar->setValue(follow ? bar->maximum() : at);
+}
+
 } // namespace
 
 BoardPanel::BoardPanel(Editor &editor, Simulation &simulation, ProgramFiles &files, QWidget *parent)
     : QWidget(parent), editor_(editor), simulation_(simulation), files_(files), boards_(new QComboBox), file_(new QLabel), message_(new QLabel), choose_(new QPushButton(tr("Choose program..."))),
-      open_(new QPushButton), output_(new QPlainTextEdit), input_(new QLineEdit), send_(new QPushButton(tr("Send"))) {
+      open_(new QPushButton), tabs_(new QTabWidget), output_(new QPlainTextEdit), talks_(new QPlainTextEdit), input_(new QLineEdit), send_(new QPushButton(tr("Send"))) {
   boards_->setAccessibleName(tr("Board"));
   boards_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
   choose_->setToolTip(tr("Use a program from a file. It is loaded again whenever you save it."));
@@ -37,15 +83,21 @@ BoardPanel::BoardPanel(Editor &editor, Simulation &simulation, ProgramFiles &fil
   file_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred); // a long name must not widen the window
   message_->setWordWrap(true);
   message_->setTextFormat(Qt::RichText);
-  output_->setReadOnly(true);
-  output_->setMaximumBlockCount(kMaxLines);
-  output_->setLineWrapMode(QPlainTextEdit::NoWrap);
-  output_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+  for (QPlainTextEdit *text : {output_, talks_}) {
+    text->setReadOnly(true);
+    text->setMaximumBlockCount(kMaxLines);
+    text->setLineWrapMode(QPlainTextEdit::NoWrap);
+    text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+  }
+  output_->setObjectName("serial");
+  talks_->setObjectName("talks");
+  talks_->setAccessibleName(tr("Messages on the wires"));
+  talks_->setPlaceholderText(tr("What the program and other chips tell each other over I²C, SPI and Serial1 appears here."));
   output_->setAccessibleName(tr("Serial monitor"));
   output_->setPlaceholderText(tr("Serial monitor: what the program sends with Serial.print() appears here."));
   input_->setPlaceholderText(tr("Text for Serial.read()"));
   input_->setAccessibleName(tr("Text for the board"));
-  auto *clear = new QPushButton(tr("Clear"));
+  auto *clear = new QPushButton(tr("Clear")), *clearTalks = new QPushButton(tr("Clear"));
 
   auto *top = new QHBoxLayout;
   top->addWidget(boards_);
@@ -56,12 +108,25 @@ BoardPanel::BoardPanel(Editor &editor, Simulation &simulation, ProgramFiles &fil
   bottom->addWidget(input_, 1);
   bottom->addWidget(send_);
   bottom->addWidget(clear);
+  auto *serial = new QWidget;
+  auto *serialLayout = new QVBoxLayout(serial);
+  serialLayout->addWidget(output_, 1);
+  serialLayout->addLayout(bottom);
+  auto *legend = new QHBoxLayout;
+  legend->addWidget(new QLabel(tr("→ sent by the program   ← received   bytes as hexadecimal numbers")), 1);
+  legend->addWidget(clearTalks);
+  auto *wires = new QWidget;
+  auto *wiresLayout = new QVBoxLayout(wires);
+  wiresLayout->addWidget(talks_, 1);
+  wiresLayout->addLayout(legend);
+  for (QLayout *page : std::initializer_list<QLayout *>{serialLayout, wiresLayout}) page->setContentsMargins(4, 4, 4, 4);
+  tabs_->addTab(serial, tr("Serial monitor"));
+  tabs_->addTab(wires, tr("Messages on the wires"));
   auto *layout = new QVBoxLayout(this);
   layout->setContentsMargins(6, 6, 6, 6);
   layout->addLayout(top);
   layout->addWidget(message_);
-  layout->addWidget(output_, 1);
-  layout->addLayout(bottom);
+  layout->addWidget(tabs_, 1);
 
   connect(boards_, &QComboBox::activated, this, [this] { showBoard(boards_->currentData().toUInt()); });
   connect(choose_, &QPushButton::clicked, this, [this] { emit chooseRequested(board_); });
@@ -73,10 +138,17 @@ BoardPanel::BoardPanel(Editor &editor, Simulation &simulation, ProgramFiles &fil
     if (const Simulation::Program *program = simulation_.program(board_)) shown_ = program->sent;
     output_->clear();
   });
+  connect(clearTalks, &QPushButton::clicked, this, [this] {
+    if (const Simulation::Program *program = simulation_.program(board_)) shownTalks_ = program->talked;
+    shownEnd_ = std::numeric_limits<std::int64_t>::max(); // what the last one still gets is not shown
+    talks_->clear();
+  });
+  connect(tabs_, &QTabWidget::currentChanged, this, &BoardPanel::updateTalks);
   connect(&editor_, &Editor::documentChanged, this, &BoardPanel::updateBoards);
   connect(&simulation_, &Simulation::valuesChanged, this, [this] {
     updateState();
     updateOutput();
+    updateTalks();
   });
   updateBoards();
 }
@@ -87,10 +159,13 @@ void BoardPanel::showBoard(io::ItemId board) {
     shown_ = 0;
     output_->clear();
     decoder_.resetState();
+    shownTalks_ = 0;
+    talks_->clear();
   }
   boards_->setCurrentIndex(boards_->findData(board_));
   updateState();
   updateOutput();
+  updateTalks();
 }
 
 void BoardPanel::updateBoards() {
@@ -161,15 +236,30 @@ void BoardPanel::updateOutput() {
   const std::uint64_t missing = std::min<std::uint64_t>(program->sent - shown_, all.size());
   shown_ = program->sent;
   const QByteArrayView bytes(all.data() + (all.size() - missing), static_cast<qsizetype>(missing));
-  const QString text = QString(decoder_.decode(bytes)).remove('\r');
-  // Follows the output unless the user looks at something further up.
-  QScrollBar *bar = output_->verticalScrollBar();
-  const bool follow = bar->value() >= bar->maximum() - 1;
-  const int at = bar->value();
-  QTextCursor cursor(output_->document());
-  cursor.movePosition(QTextCursor::End);
-  cursor.insertText(text);
-  bar->setValue(follow ? bar->maximum() : at);
+  append(*output_, QString(decoder_.decode(bytes)).remove('\r'));
+}
+
+void BoardPanel::updateTalks() {
+  const Simulation::Program *program = simulation_.program(board_);
+  if (!program || tabs_->currentWidget() != talks_->parentWidget()) return; // nobody sees it
+  if (program->talked < shownTalks_) { // it started again
+    talks_->clear();
+    shownTalks_ = 0;
+  }
+  if (program->talks.empty()) return;
+  const mcu::Talk &last = program->talks.back();
+  if (program->talked == shownTalks_ && last.end <= shownEnd_) return;
+  // The last line that is there can have grown.
+  const bool cleared = talks_->document()->isEmpty(), grown = !cleared && shownTalks_ > 0;
+  std::uint64_t missing = program->talked - shownTalks_ + (grown ? 1 : 0);
+  const bool gap = missing > program->talks.size();
+  missing = std::min<std::uint64_t>(missing, program->talks.size());
+  QStringList lines;
+  for (auto talk = program->talks.end() - static_cast<std::ptrdiff_t>(missing); talk != program->talks.end(); ++talk) lines << described(*talk);
+  if (gap && !cleared) lines.prepend("...");
+  append(*talks_, (gap && grown ? "\n" : "") + lines.join('\n'), grown && !gap);
+  shownTalks_ = program->talked;
+  shownEnd_ = last.end;
 }
 
 void BoardPanel::send() {

@@ -1557,7 +1557,7 @@ void Machine::answer(const Reply &reply) {
   if (reply.kind == Kind::Done) talk.in = reply.in;
   const auto finish = [&](Nanoseconds duration) {
     talk.end = s.time + duration;
-    if (done.isSpi || !done.out.empty() || done.in > 0) s.add(std::move(talk)); // else it only looks who is there
+    s.add(std::move(talk));
     s.sleep(duration);
   };
   if (done.isSpi) {

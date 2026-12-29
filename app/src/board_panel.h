@@ -13,10 +13,12 @@ class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
+class QTabWidget;
 
 namespace app {
 
-// The program of a board: its file, its mistakes and what it sends with Serial.
+// The program of a board: its file, its mistakes, what it sends with Serial, and
+// what goes over the wires between it and other chips.
 class BoardPanel : public QWidget {
   Q_OBJECT
 
@@ -34,6 +36,7 @@ private:
   void updateBoards();
   void updateState();
   void updateOutput();
+  void updateTalks();
   void send();
 
   Editor &editor_;
@@ -44,10 +47,13 @@ private:
   QLabel *file_;
   QLabel *message_;
   QPushButton *choose_, *open_;
-  QPlainTextEdit *output_;
+  QTabWidget *tabs_;
+  QPlainTextEdit *output_, *talks_;
   QLineEdit *input_;
   QPushButton *send_;
   std::uint64_t shown_ = 0; // bytes of the output
+  std::uint64_t shownTalks_ = 0;
+  std::int64_t shownEnd_ = 0; // of the last one, which can still grow
   QStringDecoder decoder_{QStringDecoder::Utf8};
 };
 

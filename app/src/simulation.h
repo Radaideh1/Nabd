@@ -15,6 +15,7 @@
 #include <QTimer>
 
 #include <array>
+#include <deque>
 #include <optional>
 #include <set>
 
@@ -86,6 +87,8 @@ public:
     std::vector<mcu::Message> errors;   // of the translation
     std::string output;                 // sent with Serial, the last part of it
     std::uint64_t sent = 0;             // bytes of all output
+    std::deque<mcu::Talk> talks;        // the last ones over I2C, SPI and serial ports
+    std::uint64_t talked = 0;           // all of them
     double light = 0, lightSum = 0;     // of the LED on the board: 1 is always on
     std::optional<QRgb> color;          // of an RGB LED that is on, as bright as can be
     std::array<double, 3> colorSum{};

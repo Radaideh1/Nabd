@@ -881,10 +881,11 @@ ItemId addBoard(Drawing &d, Point at, const char *code) {
 }
 // An LED with its resistor from pin 2 to the ground of the board.
 void addLight(Drawing &d, ItemId board) {
-  const ItemId r = d.addAnalog("resistor", {16, 8}, 0, {220}, "R"), led = d.addAnalog("lightdiode", {24, 8}, 0, {}, "LED");
+  const Point at = d.doc.components.at(board).position;
+  const ItemId r = d.addAnalog("resistor", {at.x + 16, at.y + 8}, 0, {220}, "R"), led = d.addAnalog("lightdiode", {at.x + 24, at.y + 8}, 0, {}, "LED");
   d.wire(board, kPin2, r, 0);
   d.wire(r, 1, led, 0);
-  const ItemId ground = d.addAnalog("ground", {30, 18});
+  const ItemId ground = d.addAnalog("ground", {at.x + 30, at.y + 18});
   d.wire(led, 1, ground, 0);
   d.wire(board, kGroundPin, ground, 0);
 }
@@ -987,12 +988,13 @@ void path(Drawing &d, ItemId from, std::uint32_t fromPin, ItemId to, std::uint32
 // hang on the same four wires.
 ItemId addOnBus(Drawing &d, ItemId board, const char *type, int y, std::vector<double> values = {}) {
   // The pins of every module are in the same column.
-  const int x = 25 - findSymbol(type)->pins({})[0].position.x;
-  const ItemId id = d.addAnalog(type, {x, y}, 0, std::move(values));
-  path(d, board, kSupplyPin, id, 0, {{20, 14}, {20, y - 3}});
-  path(d, board, kGroundPin, id, 1, {{23, 12}, {23, y - 1}});
-  path(d, board, kPin22, id, 2, {{14, -12}, {14, y + 1}});
-  path(d, board, kPin21, id, 3, y + 3 == -6 ? edit::Path{} : edit::Path{{17, -6}, {17, y + 3}});
+  const std::vector<PinShape> pins = findSymbol(type)->pins({});
+  const ItemId id = d.addAnalog(type, {25 - pins[0].position.x, y}, 0, std::move(values));
+  const auto row = [&](std::size_t pin) { return y + pins[pin].position.y; };
+  path(d, board, kSupplyPin, id, 0, {{20, 14}, {20, row(0)}});
+  path(d, board, kGroundPin, id, 1, {{23, 12}, {23, row(1)}});
+  path(d, board, kPin22, id, 2, {{14, -12}, {14, row(2)}});
+  path(d, board, kPin21, id, 3, row(3) == -6 ? edit::Path{} : edit::Path{{17, -6}, {17, row(3)}});
   return id;
 }
 
@@ -1057,6 +1059,300 @@ void loop() {
   addOnBus(d, board, "bh1750", 5);
   return d.doc;
 }
+
+// --- Serial ports, SPI and more pins ---
+
+constexpr std::uint32_t kPin23 = 15, kPin16 = 24, kPin26 = 8, kPin27 = 9, kLeftGround = 13;
+
+Document airQuality() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// How good is the air? Each sensor has a serial port of its own.
+#include <MHZ19.h>
+#include <PMS.h>
+
+MHZ19 gas;
+PMS dust(Serial2);
+PMS::DATA data;
+
+void setup() {
+  Serial.begin(115200);
+  Serial1.begin(9600, SERIAL_8N1, 18, 19);  // RX is GPIO 18, TX is GPIO 19
+  Serial2.begin(9600, SERIAL_8N1, 16, 17);
+  gas.begin(Serial1);
+}
+
+void loop() {
+  if (dust.read(data)) {  // the PMS5003 sends its values once in a second
+    int co2 = gas.getCO2();
+    int pm25 = data.PM_AE_UG_2_5;
+    Serial.printf("CO2    %4d ppm    %s\n", co2, co2 > 1000 ? "open a window!" : "good");
+    Serial.printf("PM2.5  %4d ug/m3  %s\n\n", pm25, pm25 > 25 ? "too much dust!" : "good");
+  }
+}
+)");
+  const ItemId gas = d.addAnalog("mhz19", {30, -10}), dust = d.addAnalog("pms5003", {30, 13});
+  path(d, board, kFiveVoltPin, gas, 0, {{-11, 14}, {-11, -18}, {20, -18}, {20, -14}});
+  path(d, board, kGroundPin, gas, 1, {{23, 12}, {23, -12}});
+  path(d, board, kPin19, gas, 2, {{14, -4}, {14, -10}});
+  path(d, board, kPin18, gas, 3, {{17, -2}, {17, -8}});
+  path(d, board, kFiveVoltPin, dust, 0, {{-11, 14}, {-11, -18}, {20, -18}, {20, 8}});
+  path(d, board, kGroundPin, dust, 1, {{23, 12}, {23, 10}});
+  path(d, board, kPin17, dust, 3, {{17, 2}, {17, 14}});
+  path(d, board, kPin16, dust, 4, {{14, 4}, {14, 16}});
+  return d.doc;
+}
+
+Document twoBoards() {
+  Drawing d;
+  const ItemId sender = addBoard(d, {0, 0}, R"(// Sends the position of the knob to the other board, and prints its answer.
+const int knob = 34;
+
+void setup() {
+  Serial.begin(115200);
+  Serial1.begin(9600, SERIAL_8N1, 16, 17);  // RX is GPIO 16, TX is GPIO 17
+}
+
+void loop() {
+  int percent = map(analogRead(knob), 0, 4095, 0, 100);
+  Serial1.println(percent);
+
+  String answer = Serial1.readStringUntil('\n');
+  answer.trim();
+  Serial.println("The other board says: " + answer);
+  delay(200);
+}
+)");
+  const ItemId receiver = addBoard(d, {46, 0}, R"(// Waits for a number, sets the brightness of the LED with it, and answers.
+const int led = 2;
+
+void setup() {
+  Serial.begin(115200);
+  Serial1.begin(9600, SERIAL_8N1, 26, 27);  // RX is GPIO 26, TX is GPIO 27
+  pinMode(led, OUTPUT);
+}
+
+void loop() {
+  if (Serial1.available()) {
+    int percent = Serial1.readStringUntil('\n').toInt();
+    analogWrite(led, percent * 255 / 100);
+    Serial1.printf("%d %% it is\n", percent);
+    Serial.println(percent);
+  }
+}
+)");
+  edit::setLabel(d.doc, sender, "Sender");
+  edit::setLabel(d.doc, receiver, "Receiver");
+  path(d, sender, kPin17, receiver, kPin26, {});
+  path(d, sender, kPin16, receiver, kPin27, {});
+  path(d, sender, kGroundPin, receiver, kLeftGround, {});
+  addLight(d, receiver);
+  const ItemId knob = d.addAnalog("potentiometer", {-24, -8}, 3, {10'000}, "Knob");
+  d.wire(sender, kPin34, knob, 2);
+  d.wire(sender, kSupplyPin, knob, 1);
+  d.toGround(knob, 0, {-24, 0});
+  return d.doc;
+}
+
+Document oven() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// An oven that is to have 200 degrees. The LED of the board stands for its heater.
+#include <max6675.h>
+
+const int heater = 2;
+const int sck = 18, cs = 5, so = 19;
+MAX6675 probe(sck, cs, so);
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(heater, OUTPUT);
+  delay(500);  // the MAX6675 measures for the first time
+}
+
+void loop() {
+  float celsius = probe.readCelsius();
+  if (celsius < 195) digitalWrite(heater, HIGH);
+  if (celsius > 205) digitalWrite(heater, LOW);
+  Serial.printf("%.2f C, heater %s\n", celsius, digitalRead(heater) ? "on" : "off");
+  delay(500);  // it needs 0.22 seconds for each value
+}
+)");
+  const ItemId probe = d.addAnalog("max6675", {30, -12});
+  path(d, board, kGroundPin, probe, 0, {{23, 12}, {23, -16}});
+  path(d, board, kSupplyPin, probe, 1, {{20, 14}, {20, -14}});
+  path(d, board, kPin18, probe, 2, {{14, -2}, {14, -12}});
+  path(d, board, kPin5, probe, 3, {{17, 0}, {17, -10}});
+  path(d, board, kPin19, probe, 4, {{12, -4}, {12, -8}});
+  return d.doc;
+}
+
+Document threeKnobs() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Eight more voltages for only four pins: an MCP3008 on SPI.
+#include <Adafruit_MCP3008.h>
+
+Adafruit_MCP3008 adc;
+
+void setup() {
+  Serial.begin(115200);
+  adc.begin(5);  // CS is GPIO 5; SCK 18, MISO 19 and MOSI 23 are fixed
+}
+
+void loop() {
+  for (int channel = 0; channel < 3; channel++) {
+    int value = adc.readADC(channel);  // 0 to 1023
+    Serial.printf("CH%d %4d ", channel, value);
+    for (int i = 0; i < value / 40; i++) Serial.print('#');
+    Serial.println();
+  }
+  Serial.println();
+  delay(500);
+}
+)");
+  const ItemId chip = d.addAnalog("mcp3008", {30, 5}, 2); // turned, so that its inputs look to the knobs
+  path(d, board, kPin18, chip, 11, {{14, -2}, {14, 6}});
+  path(d, board, kPin19, chip, 12, {{16, -4}, {16, 4}});
+  path(d, board, kPin23, chip, 13, {{18, -14}, {18, 2}});
+  path(d, board, kPin5, chip, 14, {});
+  path(d, board, kGroundPin, chip, 10, {{20, 12}, {20, 8}});
+  path(d, board, kGroundPin, chip, 15, {{20, 12}, {20, -2}});
+  path(d, board, kSupplyPin, chip, 8, {{23, 14}, {23, 12}});
+  path(d, board, kSupplyPin, chip, 9, {{23, 14}, {23, 10}});
+  const char *const names[] = {"A", "B", "C"};
+  for (int i = 0; i < 3; ++i) { // the lowest pin is CH0
+    const int y = 20 - 13 * i;
+    const ItemId knob = d.addAnalog("potentiometer", {52, y}, 1, {10'000}, names[i]);
+    path(d, chip, static_cast<std::uint32_t>(i), knob, 2, {{39 + 3 * i, 12 - 2 * i}, {39 + 3 * i, y}});
+    path(d, board, kSupplyPin, knob, 0, {{23, 14}, {23, 28}, {64, 28}, {64, y - 5}, {52, y - 5}});
+    d.toGround(knob, 1, {52, y + 5});
+  }
+  return d.doc;
+}
+
+Document morePins() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Eight more pins for only two wires: a PCF8574 on I2C.
+#include <Wire.h>
+#include <PCF8574.h>
+
+PCF8574 pins(0x20);
+int at = 0;
+
+void setup() {
+  Serial.begin(115200);
+  Wire.begin();
+  if (!pins.begin()) Serial.println("No PCF8574 at 0x20. Check its wires!");
+}
+
+void loop() {
+  bool pressed = pins.read(7) == LOW;  // a pin that reads stays HIGH
+  at = (at + (pressed ? 3 : 1)) % 4;   // the button turns the direction around
+  uint8_t all = 0xFF;
+  bitClear(all, at);                   // LOW: the current flows into the pin
+  pins.write8(all);
+  delay(250);
+}
+)");
+  const ItemId chip = addOnBus(d, board, "pcf8574", -8);
+  for (int i = 0; i < 4; ++i) {
+    const int y = -26 + 7 * i, turn = 46 - 3 * i;
+    const ItemId led = d.addAnalog("lightdiode", {54, y}, 2), r = d.addAnalog("resistor", {62, y}, 0, {330});
+    path(d, chip, static_cast<std::uint32_t>(5 + i), led, 1, y == -15 + 2 * i ? edit::Path{} : edit::Path{{turn, -15 + 2 * i}, {turn, y}});
+    path(d, led, 0, r, 0, {});
+    path(d, board, kSupplyPin, r, 1, {{20, 14}, {20, 18}, {70, 18}, {70, y}});
+  }
+  const ItemId button = d.addAnalog("pushcontact", {54, 5}, 0, {}, "Turn around");
+  path(d, chip, 12, button, 0, {{40, -1}, {40, 5}});
+  path(d, board, kGroundPin, button, 1, {{23, 12}, {60, 12}, {60, 5}});
+  return d.doc;
+}
+
+Document equalSensors() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Two sensors with the same address. The TCA9548A connects one of them at a time.
+#include <Wire.h>
+#include <TCA9548.h>
+#include <Adafruit_AHTX0.h>
+
+TCA9548 ways(0x70);
+Adafruit_AHTX0 inside, outside;
+
+float temperatureOf(Adafruit_AHTX0 &sensor, int way) {
+  ways.selectChannel(way);
+  sensors_event_t humidity, temperature;
+  sensor.getEvent(&humidity, &temperature);
+  return temperature.temperature;
+}
+
+void setup() {
+  Serial.begin(115200);
+  Wire.begin();
+  ways.begin();
+  ways.selectChannel(3);
+  inside.begin();
+  ways.selectChannel(7);
+  outside.begin();
+}
+
+void loop() {
+  Serial.printf("Inside %.1f C, outside %.1f C\n", temperatureOf(inside, 3), temperatureOf(outside, 7));
+  delay(1000);
+}
+)");
+  const ItemId ways = addOnBus(d, board, "tca9548a", -4);
+  const ItemId inside = d.addAnalog("aht20", {54, -20}, 0, {}, "Inside"), outside = d.addAnalog("aht20", {54, 12}, 0, {}, "Outside");
+  path(d, ways, 11, inside, 3, {{41, -13}, {41, -17}});
+  path(d, ways, 12, inside, 2, {{44, -11}, {44, -19}});
+  path(d, ways, 19, outside, 3, {{41, 3}, {41, 15}});
+  path(d, ways, 20, outside, 2, {{38, 5}, {38, 13}});
+  path(d, board, kSupplyPin, inside, 0, {{20, 14}, {20, -23}});
+  path(d, board, kGroundPin, inside, 1, {{23, 12}, {23, -21}});
+  path(d, board, kSupplyPin, outside, 0, {{20, 14}, {20, 21}, {46, 21}, {46, 9}});
+  path(d, board, kGroundPin, outside, 1, {{23, 12}, {23, 18}, {44, 18}, {44, 11}});
+  return d.doc;
+}
+
+Document codeLock() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// A lock with a secret code: 3, 1, 4. The LED of the board stands for the open door.
+#include <Wire.h>
+#include <Adafruit_MPR121.h>
+
+const int code[] = {3, 1, 4};
+const int length = 3;
+const int door = 2;
+
+Adafruit_MPR121 keys;
+int right = 0;  // how many keys were right so far
+uint16_t before = 0;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(door, OUTPUT);
+  if (!keys.begin(0x5A)) Serial.println("No MPR121 at 0x5A. Check its wires!");
+}
+
+void loop() {
+  uint16_t now = keys.touched();  // one bit for each key
+  for (int key = 0; key < 12; key++) {
+    if (!bitRead(now, key) || bitRead(before, key)) continue;
+    digitalWrite(door, LOW);
+    right = key == code[right] ? right + 1 : key == code[0] ? 1 : 0;
+    Serial.printf("Key %d\n", key);
+    if (right == length) {
+      Serial.println("Open!");
+      digitalWrite(door, HIGH);
+      right = 0;
+    }
+  }
+  before = now;
+  delay(20);
+}
+)");
+  addOnBus(d, board, "mpr121", -8);
+  return d.doc;
+}
+
+// --- Displays with a program ---
 
 // An LCD needs the 5 V, which are at the other side of the board.
 ItemId addLcd(Drawing &d, ItemId board, const char *type, int y) {
@@ -1631,6 +1927,7 @@ const std::vector<Example> &examples() {
   static const char *const sensors = QT_TRANSLATE_NOOP("Examples", "Sensors and outputs");
   static const char *const boards = QT_TRANSLATE_NOOP("Examples", "Boards with a program");
   static const char *const modules = QT_TRANSLATE_NOOP("Examples", "Sensors with a program");
+  static const char *const wires = QT_TRANSLATE_NOOP("Examples", "Serial ports, SPI and more pins");
   static const char *const displays = QT_TRANSLATE_NOOP("Examples", "Displays with a program");
   static const char *const motors = QT_TRANSLATE_NOOP("Examples", "Motors with a program");
   static const char *const series74 = QT_TRANSLATE_NOOP("Examples", "74 series");
@@ -1744,6 +2041,20 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Click along Roll and Pitch. The program finds both angles from the direction of gravity."), spiritLevel},
       {modules, QT_TRANSLATE_NOOP("Examples", "Energy meter"),
        QT_TRANSLATE_NOOP("Examples", "Click the switch. The INA219 measures voltage and current of the lamp, and the program adds up the energy."), energyMeter},
+      {wires, QT_TRANSLATE_NOOP("Examples", "Air quality"),
+       QT_TRANSLATE_NOOP("Examples", "Two sensors with a serial port each. Click their sliders. \"Messages on the wires\" below shows every byte."), airQuality},
+      {wires, QT_TRANSLATE_NOOP("Examples", "Two boards talk"),
+       QT_TRANSLATE_NOOP("Examples", "Click along the knob of the first board: the LED of the second one follows. The TX of one goes to the RX of the other."), twoBoards},
+      {wires, QT_TRANSLATE_NOOP("Examples", "Oven with a thermocouple"),
+       QT_TRANSLATE_NOOP("Examples", "Click along the slider of the MAX6675. Below 195 °C the heater goes on, above 205 °C it goes off."), oven},
+      {wires, QT_TRANSLATE_NOOP("Examples", "Three knobs on SPI"),
+       QT_TRANSLATE_NOOP("Examples", "Click along the knobs. The MCP3008 measures them, and the program shows them as bars."), threeKnobs},
+      {wires, QT_TRANSLATE_NOOP("Examples", "Running light with a PCF8574"),
+       QT_TRANSLATE_NOOP("Examples", "Two wires are enough for four LEDs and a button. Hold the button: the light runs the other way."), morePins},
+      {wires, QT_TRANSLATE_NOOP("Examples", "Two equal sensors"),
+       QT_TRANSLATE_NOOP("Examples", "Both have the address 0x38, so they cannot share a bus. The TCA9548A connects them one after the other."), equalSensors},
+      {wires, QT_TRANSLATE_NOOP("Examples", "Code lock"),
+       QT_TRANSLATE_NOOP("Examples", "Touch the keys 3, 1, 4: click one, and the next. The LED of the board goes on."), codeLock},
       {displays, QT_TRANSLATE_NOOP("Examples", "Weather on an OLED"),
        QT_TRANSLATE_NOOP("Examples", "Click the sliders of the BME280 and watch the display. Both share the wires SDA and SCL."), weatherOnOled},
       {displays, QT_TRANSLATE_NOOP("Examples", "Curve on an OLED"),

@@ -29,15 +29,15 @@ constexpr Quantity kMoreMotion[] = {{"Pitch", "°", -90, 90, false, 50, true}, {
 constexpr Quantity kContrast{"Contrast", "%", 0, 100, false, 50, true};
 
 constexpr Quantity kBrightness{"Light", "lx", 1, 1e5, true, 50};
-constexpr Quantity kCarbon{"CO₂", "ppm", 400, 5000, true, 30, true};
-constexpr Quantity kMayBeCarbon{"eCO₂", "ppm", 400, 5000, true, 30, true};
-constexpr Quantity kDust{"PM2.5", "µg/m³", 0, 500, false, 5, true};
+constexpr Quantity kCarbon{"CO₂", "ppm", 400, 5000, true, 30};
+constexpr Quantity kMayBeCarbon{"eCO₂", "ppm", 400, 5000, true, 30};
+constexpr Quantity kDust{"PM2.5", "µg/m³", 0, 500, false, 5};
 constexpr Quantity kFurnace{"Temperature", "°C", 0, 1000, false, 20};
 constexpr Quantity kRed{"Red", "%", 0, 100, false, 70, true};
-constexpr Quantity kHand{"Hand at", "cm", 1, 20, false, 100, true};
+constexpr Quantity kHand{"Hand at", "cm", 1, 20, false, 100};
 constexpr Quantity kKey{"Key", "", 0, 12, false, 0};
-constexpr Quantity kMoreAir[] = {kHumidity, kPressure, {"Gas", "kΩ", 5, 500, true, 70, true}};
-constexpr Quantity kMoreVapour[] = {{"TVOC", "ppb", 0, 1000, false, 12, true}};
+constexpr Quantity kMoreAir[] = {kHumidity, kPressure, {"Gas", "kΩ", 5, 500, true, 70}};
+constexpr Quantity kMoreVapour[] = {{"TVOC", "ppb", 0, 1000, false, 12}};
 constexpr Quantity kMoreWarmth[] = {kWarmth};
 constexpr Quantity kMoreClimate[] = {kWarmth, kHumidity};
 constexpr Quantity kMoreColours[] = {{"Green", "%", 0, 100, false, 50, true}, {"Blue", "%", 0, 100, false, 30, true}};

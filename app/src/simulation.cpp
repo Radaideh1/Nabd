@@ -26,6 +26,7 @@ constexpr int kStepsPerCheck = 20;              // of the analog engine, between
 constexpr double kStepSeconds = 0.02;          // on the wall, for a single step of an analog circuit
 constexpr double kSpansPerSecond = 250;         // of the recorded curves, per second on the wall
 constexpr double kMaxPeriodsPerSecond = 100;    // of the fastest wave with automatic speed
+constexpr std::size_t kMaxTalks = 1000;
 constexpr std::size_t kMaxOutput = 60'000;      // bytes of Serial output that are kept
 constexpr unsigned kLastKey = 15, kSliderEnd = 100, kSliderStep = 10;
 
@@ -176,11 +177,17 @@ void Simulation::takeOutput() {
     program.sent += text.size();
     program.output += text;
     if (program.output.size() > 2 * kMaxOutput) program.output.erase(0, program.output.size() - kMaxOutput);
+    for (mcu::Talk &talk : machine->takeTalks()) {
+      if (!program.talks.empty() && mcu::join(program.talks.back(), talk)) continue;
+      program.talks.push_back(std::move(talk));
+      ++program.talked;
+      if (program.talks.size() > kMaxTalks) program.talks.pop_front();
+    }
   }
 }
 
 void Simulation::clearOutput() {
-  for (auto &[id, program] : programs_) program.output.clear(), program.sent = 0;
+  for (auto &[id, program] : programs_) program.output.clear(), program.sent = 0, program.talks.clear(), program.talked = 0;
 }
 
 void Simulation::updateAnalog() {

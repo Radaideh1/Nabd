@@ -54,7 +54,7 @@ struct Lab : Window {
     file.write(text);
     return path;
   }
-  QString monitor() { return window.board().findChild<QPlainTextEdit *>()->toPlainText(); }
+  QString monitor() { return window.board().findChild<QPlainTextEdit *>("serial")->toPlainText(); }
   bool says(const QString &text) {
     const auto labels = window.board().findChildren<QLabel *>();
     return std::any_of(labels.begin(), labels.end(), [&](const QLabel *l) { return l->isVisible() && l->text().contains(text); });
