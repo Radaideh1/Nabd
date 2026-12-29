@@ -132,7 +132,7 @@ TEST_CASE("A part of the network is edited in one window", "[network-ui]") {
   const auto ok = [](QDialog &d) {
     for (auto *b : d.findChildren<QPushButton *>())
       if (b->text().remove('&') == "OK") return b->isEnabled();
-    FAIL("no OK");
+    FAIL_CHECK("no OK");
     return false;
   };
   {

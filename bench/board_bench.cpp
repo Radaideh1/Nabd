@@ -69,6 +69,16 @@ template <std::uint32_t Outputs> void sixteen(io::Circuit &c) {
   for (std::uint32_t i = 0; i < Outputs; ++i) add(c, "lightdiode", {7 + i, 0}, {2, 0.03});
 }
 
+void network(io::Circuit &c) {
+  add(c, "router", {});
+  c.analogParts.back().setting = 0.7;
+  add(c, "mqtt_broker", {});
+  c.analogParts.back().setting = 1;
+  add(c, "web_server", {});
+  c.analogParts.back().setting = 1;
+}
+#define JOIN "WiFi.begin(\"lab\", \"secret123\"); while (WiFi.status() != WL_CONNECTED) delay(10); "
+
 constexpr Case kCases[] = {
     {"blink", "void setup() { pinMode(4, OUTPUT); } void loop() { digitalWrite(4, HIGH); delay(500); digitalWrite(4, LOW); delay(500); }", false},
     {"asks a button all the time", "void setup() { pinMode(4, OUTPUT); pinMode(5, INPUT_PULLUP); } void loop() { digitalWrite(4, digitalRead(5)); }", false},
@@ -97,6 +107,9 @@ constexpr Case kCases[] = {
     {"SD card, a line all the time", "#include <SD.h>\nvoid setup() { SD.begin(5); } void loop() { File f = SD.open(\"/log.txt\", FILE_APPEND); f.println(\"12:00,21.5,40\"); f.close(); }", false, nullptr, card},
     {"MAX7219, text that moves", "#include <MD_Parola.h>\n#include <SPI.h>\nMD_Parola p(MD_MAX72XX::FC16_HW, 5, 4); void setup() { p.begin(); p.displayText(\"Hello\", PA_LEFT, 20, 0, PA_SCROLL_LEFT, PA_SCROLL_LEFT); } "
      "void loop() { if (p.displayAnimate()) p.displayReset(); }", false, nullptr, matrix},
+    {"MQTT messages all the time", "#include <WiFi.h>\n#include <PubSubClient.h>\nWiFiClient n; PubSubClient m(n); int i; void got(char *, byte *, unsigned int) { } void setup() { " JOIN "m.setServer(\"broker\", 1883); m.setCallback(got); m.connect(\"a\"); m.subscribe(\"a\"); } "
+     "void loop() { m.loop(); m.publish(\"a\", String(i++).c_str()); }", false, nullptr, network},
+    {"JSON from a web server all the time", "#include <HTTPClient.h>\n#include <ArduinoJson.h>\nfloat t; void setup() { " JOIN "} void loop() { HTTPClient h; h.begin(\"http://server/data\"); if (h.GET() == 200) { JsonDocument d; deserializeJson(d, h.getString()); t = d[\"temperature\"]; } h.end(); }", false, nullptr, network},
     {"two tasks with a queue", "QueueHandle_t q; void a(void *p) { int i = 0; for (;;) { i++; xQueueSend(q, &i, portMAX_DELAY); vTaskDelay(1); } } void b(void *p) { int i; for (;;) { xQueueReceive(q, &i, portMAX_DELAY); digitalWrite(4, i & 64); } } void setup() { pinMode(4, OUTPUT); q = xQueueCreate(4, 4); xTaskCreate(a, \"a\", 2048, NULL, 1, NULL); xTaskCreate(b, \"b\", 2048, NULL, 1, NULL); } void loop() { delay(1000); }", false},
     {"four tasks that never wait", "volatile int n = 0; void a(void *p) { for (;;) n = n * 3 + 1; } void setup() { for (int i = 0; i < 4; i++) xTaskCreate(a, \"a\", 2048, NULL, 1, NULL); } void loop() { delay(1000); }", false},
     {"PCA9685, 3 outputs, 50 Hz", "#include <Adafruit_PWMServoDriver.h>\nAdafruit_PWMServoDriver p; void setup() { p.begin(); p.setPWMFreq(50); for (int i = 0; i < 3; i++) p.setPWM(i, 0, 200 + 100 * i); } void loop() { delay(1000); }", false, nullptr, sixteen<3>},
@@ -151,6 +164,8 @@ int main(int argc, char **argv) {
     boards.takeLevels(analog);
     bridge.restart(digital, analog);
     constexpr double kSeconds = 1;
+    if (test.more == network) // first it has to join the Wi-Fi
+      for (int i = 0; i < 90; ++i) bridge.run(digital, analog, 1.0 / 30, {1000, {}, {}, &boards});
     const auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < 30; ++i) bridge.run(digital, analog, kSeconds / 30, {1000, {}, {}, &boards});
     const double needed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();

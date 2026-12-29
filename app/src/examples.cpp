@@ -3184,7 +3184,7 @@ void setup() {
   digits.setBrightness(5);
   WiFi.begin("lab", "secret123");
   while (WiFi.status() != WL_CONNECTED) delay(200);
-  configTime(3 * 3600, 0, "pool.ntp.org");  // three hours before UTC, no summer time
+  configTime(3 * 3600, 0, "pool.ntp.org");  // three hours ahead of UTC, no summer time
 }
 
 void loop() {
@@ -3484,7 +3484,7 @@ const std::vector<Example> &examples() {
       {network, QT_TRANSLATE_NOOP("Examples", "Umbrella lamp"),
        QT_TRANSLATE_NOOP("Examples", "The board reads the weather from a web server. Double-click the server and change the rain to 10."), umbrellaLamp},
       {network, QT_TRANSLATE_NOOP("Examples", "Clock from the network"),
-       QT_TRANSLATE_NOOP("Examples", "For the router every simulation begins on 1 January 2027 at 12:00, so all results stay the same. Double-click it to switch Internet off, then click Reset."), clockFromTheNetwork},
+       QT_TRANSLATE_NOOP("Examples", "Every simulation begins on 1 January 2027 at 12:00 UTC, so results stay the same. The program adds three hours. Double-click it to switch Internet off, then click Reset."), clockFromTheNetwork},
       {network, QT_TRANSLATE_NOOP("Examples", "Remote button with ESP-NOW"),
        QT_TRANSLATE_NOOP("Examples", "Click the button of the left board: the lamp of the right one goes on. Both talk without a router."), remoteButton},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
