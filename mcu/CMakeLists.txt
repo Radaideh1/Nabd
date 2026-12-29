@@ -32,7 +32,7 @@ inline constexpr ArduinoSource kArduinoSources[] = {
 }
 " @ONLY)
 
-add_library(mcu STATIC src/arduino.cpp src/board.cpp src/compiler.cpp src/format.cpp src/lexer.cpp src/library.cpp src/machine.cpp src/parser.cpp src/talk.cpp src/uart.cpp)
+add_library(mcu STATIC src/arduino.cpp src/board.cpp src/compiler.cpp src/compiler_calls.cpp src/compiler_expressions.cpp src/compiler_names.cpp src/compiler_statements.cpp src/compiler_values.cpp src/format.cpp src/lexer.cpp src/library.cpp src/machine.cpp src/parser.cpp src/talk.cpp src/uart.cpp)
 target_include_directories(mcu PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_features(mcu PUBLIC cxx_std_20)
 enable_warnings(mcu)
