@@ -91,6 +91,11 @@ private:
     Token t;
     t.line = line_;
     const char c = s_[at_];
+    if (s_.substr(at_).starts_with("R\"")) {
+      t.kind = Kind::Text;
+      t.text = raw();
+      return t;
+    }
     if (isLetter(c)) {
       const std::size_t start = at_;
       while (at_ < s_.size() && isWord(s_[at_])) ++at_;
@@ -193,6 +198,21 @@ private:
     }
   }
 
+  // R"name(any text over many lines)name"
+  std::string raw() {
+    const std::size_t open = s_.find('(', at_);
+    if (open == std::string_view::npos || open - at_ > 18 || s_.substr(at_, open - at_).find_first_of(" \n\\)") != std::string_view::npos) fail(line_, "After R\" there has to be a bracket, as in R\"(text)\"");
+    const std::string close = ")" + std::string(s_.substr(at_ + 2, open - at_ - 2)) + "\"";
+    const std::size_t end = s_.find(close, open);
+    if (end == std::string_view::npos) fail(line_, "This text has no end. It needs a " + close);
+    std::string text;
+    for (const char l : s_.substr(open + 1, end - open - 1))
+      if (l != '\r') text += l;
+    line_ += static_cast<int>(std::count(text.begin(), text.end(), '\n'));
+    at_ = end + close.size();
+    return text;
+  }
+
   // At the \ before, at the last character after.
   char escaped() {
     if (++at_ >= s_.size()) fail(line_, "This text has no end.");
@@ -240,7 +260,7 @@ public:
         {"Serial1", "HardwareSerial.h"}, {"Serial2", "HardwareSerial.h"}, {"HardwareSerial", "HardwareSerial.h"}, {"Stream", "HardwareSerial.h"}, {"shiftOut", "__shift.h"}, {"shiftIn", "__shift.h"}};
     for (const auto &[word, header] : kWithout)
       if (mentions(word)) library(header);
-    for (const std::string_view word : {"strchr", "strrchr", "strstr", "strtok", "strtok_r", "strncat", "strcasecmp", "strncasecmp", "memcmp", "strtol", "strtoul", "strtod", "strtof", "itoa", "utoa", "ltoa", "dtostrf"})
+    for (const std::string_view word : {"strchr", "strrchr", "strstr", "strtok", "strtok_r", "strncat", "strcasecmp", "strncasecmp", "memcmp", "strtol", "strtoul", "strtod", "strtof", "itoa", "utoa", "ltoa", "dtostrf", "strlcpy"})
       if (mentions(word)) library("__text.h");
     for (const std::string_view word : {"xTask", "vTask", "ulTask", "uxTask", "pcTask", "eTask", "taskYIELD", "taskENTER", "Queue", "Semaphore", "xTimer", "TimerHandle_t", "TaskHandle_t", "BaseType_t", "TickType_t", "portMUX", "portENTER", "portMAX_DELAY", "portTICK", "portYIELD", "xPortGetCoreID", "pdMS_TO_TICKS", "configMAX_PRIORITIES"})
       if (all_.find(word) != std::string_view::npos) library("__tasks.h");
@@ -248,6 +268,8 @@ public:
       if (all_.find(word) != std::string_view::npos) library("__timers.h");
     for (const std::string_view word : {"pgm_read", "_P("})
       if (all_.find(word) != std::string_view::npos) library("__flash.h");
+    for (const std::string_view word : {"configTime", "configTzTime", "getLocalTime", "struct tm", "time_t", "strftime", "localtime", "gmtime", "mktime"})
+      if (all_.find(word) != std::string_view::npos) library("time.h");
     if (mentions("Print") && mentions("Serial")) library("HardwareSerial.h"); // so that Serial is an object that can be a Print &
     for (const std::string_view word : {"std::sort", "std::swap", "std::reverse", "std::fill", "std::find", "std::count", "std::min_element", "std::max_element"})
       if (all_.find(word) != std::string_view::npos) library("std/algorithm.h");

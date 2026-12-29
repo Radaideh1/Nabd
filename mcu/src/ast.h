@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -174,6 +175,7 @@ struct Tree {
   std::vector<Item> items = {};
   // Their addresses stay when templates add more of them.
   std::deque<Structure> structures = {};
+  std::set<std::string, std::less<>> announced = {}; // class Name; and nothing more yet
   std::deque<Enumeration> enumerations = {};
   std::deque<Variable> variables = {};
   std::deque<Function> functions = {};

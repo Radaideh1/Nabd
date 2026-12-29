@@ -48,7 +48,7 @@ TEST_CASE("mistakes in a program are explained with their line", "[mcu]") {
   CHECK(errorOf("void setup() {\nif (true) {\n}\nvoid loop() {\n}") == "4: The function loop is inside of another one. A } is missing before it.");
   CHECK(errorOf("void setup() { }\n}\nvoid loop() { }") == "2: There is one } too many, or a { is missing before.");
   CHECK(errorOf("digitalWrite(2, HIGH);\nvoid setup() { }\nvoid loop() { }").starts_with("1: digitalWrite cannot stand here."));
-  CHECK(errorOf("#include <WiFi.h>\nvoid setup() { }\nvoid loop() { }").starts_with("1: "));
+  CHECK(errorOf("#include <BluetoothSerial.h>\nvoid setup() { }\nvoid loop() { }").starts_with("1: "));
   CHECK(inSetup("Wire.begin();") == "2: Wire needs its library. Write at the top: #include <Wire.h>");
   CHECK(inSetup("Serial.prinln(5);") == "2: Serial has no function prinln in the simulator.");
   CHECK(inSetup("Serial.print(\"open);").starts_with("2: "));

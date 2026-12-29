@@ -445,7 +445,7 @@ private:
   const Signature *best(const std::vector<const Signature *> &possible, const Arguments &given, int line, bool isConst);
   std::vector<const Type *> typesOf(const Arguments &given); // null for those that fit to many
   // A function of a template for these values, or null without one with this name.
-  const Signature *templated(const std::string &name, const std::vector<TypeName> &types, const Arguments &given, int line);
+  const Signature *templated(const std::string &name, const std::vector<TypeName> &types, const Arguments &given, int line, bool hasOthers = false); // null only if there are other functions to try
   std::string deduce(const Source::Pattern &p, const TypeName &pattern, const Type *type, std::vector<TypeName> &found, int line);
   void collectNew();
 
@@ -484,7 +484,7 @@ private:
   // A new variable without a value. Its memory is 0 already.
   void init(const Value &v, int line);
 
-  void checkMade(const Type *type, int line) const;
+  void checkMade(const Type *type, int line, bool isNow = true) const; // isNow: not only as a type of a function
 
   // Its class says how.
   const Signature *copierOf(const Record &r, bool intoOld) const;

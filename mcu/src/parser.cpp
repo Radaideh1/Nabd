@@ -589,7 +589,7 @@ private:
     if (t.isName("namespace") || t.isName("union")) fail(t.line, t.text + " is not supported in the simulator yet.");
     if (t.is("}")) fail(t.line, "There is one } too many, or a { is missing before.");
     if ((t.isName("class") || t.isName("struct")) && now(1).kind == TKind::Name && now(2).is(";")) { // only announced
-      types_.insert(now(1).text), classes_.insert(now(1).text);
+      types_.insert(now(1).text), classes_.insert(now(1).text), tree.announced.insert(now(1).text);
       return void(at_ += 3);
     }
     if (t.isName("class")) return structure();
@@ -633,7 +633,7 @@ private:
     const std::string owner = afterOwner(at_) > 0 ? takeOwner() : "";
     std::string name = now().isName("operator") ? operatorName(first) : newName("a variable or function");
     // int x(5); is a variable, int f(int a) and int f() are functions.
-    if (now().is("(") && (name.starts_with("operator") || now(1).is(")") || (startsType(1) && !now(2).is("(")))) return keep(functionOf(line, std::move(first), name, owner));
+    if (now().is("(") && (name.starts_with("operator") || now(1).is(")") || (startsType(1) && (!now(2).is("(") || now(3).is("*"))))) return keep(functionOf(line, std::move(first), name, owner));
     if (!owner.empty()) name = owner + "::" + name;
     variables(tree.variables, base, {line, std::move(first), std::move(name)}, isStatic, isExtern);
     expect(";", "this variable");

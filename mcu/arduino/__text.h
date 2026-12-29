@@ -117,3 +117,13 @@ char *dtostrf(double value, int width, unsigned int digits, char *to) {
   *at = 0;
   return to;
 }
+
+// Never writes more than the room, and always ends the text.
+inline size_t strlcpy(char *to, const char *from, size_t room) {
+  size_t length = strlen(from);
+  if (room == 0) return length;
+  size_t count = length < room ? length : room - 1;
+  memcpy(to, from, count);
+  to[count] = 0;
+  return length;
+}

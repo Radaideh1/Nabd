@@ -16,6 +16,7 @@ std::optional<std::string_view> arduinoSource(std::string_view header) {
 std::string_view headerOf(std::string_view name) {
   if (name == "Wire") return "Wire.h";
   if (name == "SPI") return "SPI.h";
+  if (name == "WiFi") return "WiFi.h";
   for (const auto &source : kArduinoSources) {
     constexpr std::string_view kClass = "\nclass ";
     for (std::size_t at = source.text.find(kClass); at != std::string_view::npos; at = source.text.find(kClass, at + 1)) {

@@ -266,12 +266,12 @@ void Compiler::announce(const Function &f) {
   s.isReference = f.result.isReference, s.isConstResult = f.result.isConst && f.result.pointers == 0;
   s.isConst = f.isConst;
   if (s.result->kind == Type::Kind::Array) fail(f.line, "A function cannot return an array.");
-  if (!s.isReference) checkMade(s.result, f.line);
+  if (!s.isReference) checkMade(s.result, f.line, false);
   for (const Variable &p : f.parameters) {
     const Type *type = resolve(p.type, p.line);
     s.types.push_back(type->kind == Type::Kind::Array && !p.type.isReference ? pointerTo(type->of) : type);
     if (type->kind == Type::Kind::Void) fail(p.line, "A parameter cannot be void.");
-    if (!p.type.isReference && f.line > 0) checkMade(type, p.line);
+    if (!p.type.isReference && f.line > 0) checkMade(type, p.line, false);
   }
   if (f.owner.empty() && findFunction(f.name)) fail(f.line, "The name " + f.name + " belongs to a function of Arduino. Choose another one.");
   if (owner && (owner->members.contains(f.name) || globals_.contains(name))) fail(f.line, "The class " + f.owner + " has a field and a function with the name " + f.name + ".");

@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What the network of the simulator can be asked. The same numbers are in mcu/radio.h.
+
+#define __NET_JOIN 1
+#define __NET_LEAVE 2
+#define __NET_STATUS 3
+#define __NET_ADDRESS 4
+#define __NET_GATEWAY 5
+#define __NET_STRENGTH 6
+#define __NET_OPEN 7
+#define __NET_SHUT 8
+#define __NET_GUESTS 9
+#define __NET_OWN_ADDRESS 10
+#define __NET_SCAN 11
+#define __NET_SCAN_STRENGTH 12
+#define __NET_SCAN_SECRET 13
+#define __NET_SCAN_NAME 14
+#define __NET_LOCAL_NAME 15
+#define __NET_FIND 16
+#define __NET_CONNECT 17
+#define __NET_LISTEN 18
+#define __NET_UNLISTEN 19
+#define __NET_ACCEPT 20
+#define __NET_STATE 21
+#define __NET_SPACE 22
+#define __NET_AVAILABLE 23
+#define __NET_CLOSE 24
+#define __NET_PEER 25
+#define __NET_HEAR 26
+#define __NET_ASK_TIME 27
+#define __NET_TIME 28
+#define __NET_MAC 29
+#define __NET_DELIVERED 30
+#define __NET_WAITING 31

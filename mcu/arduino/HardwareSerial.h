@@ -42,6 +42,7 @@ public:
     return done;
   }
   void flush() { __uartFlush(number_); }
+  using Print::write;
   size_t write(uint8_t value) {
     __uartWrite(number_, value);
     return 1;

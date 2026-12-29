@@ -54,7 +54,8 @@ Value Compiler::call(const Expression &e) {
     if (const std::string pattern = methodPattern(c_.owner, name); !pattern.empty()) {
       const auto *all = methods(c_.owner, name);
       const Signature *found = all && what.arguments.empty() ? exact(*all, given) : nullptr;
-      const Signature &f = found ? *found : *templated(pattern, what.arguments, given, e.line);
+      if (!found) found = templated(pattern, what.arguments, given, e.line, all && what.arguments.empty());
+      const Signature &f = found ? *found : chosen(name, *all, given, e.line);
       if (f.hasThis()) {
         if (!c_.hasThis) fail(e.line, name + "() belongs to an object, which a static function does not have.");
         loadSlot(c_.thisAt);
@@ -72,7 +73,10 @@ Value Compiler::call(const Expression &e) {
       return own(f, name, given, e.line);
     }
     // There are templates with this name, too. A function that fits exactly comes first.
-    if (const Signature *f = exact(it->second, given)) return own(*f, name, given, e.line);
+    const Signature *f = exact(it->second, given);
+    if (!f) f = templated(name, {}, given, e.line, true);
+    if (!f) f = &chosen(name, it->second, given, e.line);
+    if (!f->hasThis()) return own(*f, name, given, e.line);
   }
   if (const std::string owner = ownerOf(name); !owner.empty())
     if (const Record *r = recordOf(owner))
@@ -267,7 +271,7 @@ std::string Compiler::deduce(const Source::Pattern &p, const TypeName &pattern, 
   return "";
 }
 
-const Signature *Compiler::templated(const std::string &name, const std::vector<TypeName> &types, const Arguments &given, int line) {
+const Signature *Compiler::templated(const std::string &name, const std::vector<TypeName> &types, const Arguments &given, int line, bool hasOthers) {
   const auto *patterns = source_.patterns(name);
   if (!patterns) return nullptr;
   const Guess guess(*this, line);
@@ -305,6 +309,7 @@ const Signature *Compiler::templated(const std::string &name, const std::vector<
     collectNew();
     return &functions_.at(full).back();
   }
+  if (hasOthers) return nullptr;
   fail(line, error.empty() ? shortName(name) + "() has too many values between its < >." : error);
 }
 
@@ -593,7 +598,7 @@ Value Compiler::ofClass(const Expression &e, const std::string &name, const Valu
   const Arguments given = argumentsOf(e);
   const std::vector<TypeName> &types = e.parts[0]->arguments;
   const Signature *found = !pattern.empty() && all && types.empty() ? exact(*all, given) : nullptr;
-  if (!found && !pattern.empty()) found = templated(pattern, types, given, e.line);
+  if (!found && !pattern.empty()) found = templated(pattern, types, given, e.line, all && types.empty());
   const Signature &f = found ? *found : chosen(name, *all, given, e.line, v.isConst);
   const bool there = v.where == Value::Where::Place || v.where == Value::Where::Stack;
   if (f.hasThis() && !there) pushAddress(v, e.line);
@@ -612,6 +617,7 @@ Value Compiler::method(const Expression &e, const Expression &what) {
         library(Lib::PrintText, 1, false);
         return stacked(nothing());
       }
+      if (name == "write" && e.parts.size() == 3) return libraryCall(e, *findSerial("writeMany"), "Serial.write", 0);
       if (const LibraryFunction *f = findSerial(name)) return libraryCall(e, *f, "Serial." + name, 0);
       fail(e.line, "Serial has no function " + name + " in the simulator.");
     }
@@ -669,7 +675,19 @@ Value Compiler::method(const Expression &e, const Expression &what) {
 
 Value Compiler::print(const Expression &e, bool line) {
   checkCount(e, line ? "Serial.println" : "Serial.print", line ? 0 : 1, 2);
-  if (e.parts.size() > 1) {
+  const Type *given = e.parts.size() > 1 && !isSerial(*e.parts[1]) ? typeOnly([&] { return expression(*e.parts[1]).type; }) : nullptr;
+  if (given && given->isRecord() && methods(given->record, "toString")) { // an IPAddress
+    checkCount(e, line ? "Serial.println" : "Serial.print", 1, 1);
+    Expression call{EKind::Call, e.line, {}};
+    call.parts.push_back(std::make_unique<Expression>(Expression{EKind::Name, e.line, "toString"}));
+    load(ofClass(call, "toString", expression(*e.parts[1]), false), e.line);
+    library(Lib::PrintText, 1, false);
+  } else if (const auto time = functions_.find("__timeText"); given && time != functions_.end() && given->kind == Type::Kind::Pointer && given->of->isRecord() && given->of->record->name == "tm") {
+    Arguments values{e.parts[1].get()};
+    if (e.parts.size() > 2) values.push_back(e.parts[2].get());
+    load(own(chosen("__timeText", time->second, values, e.line, false), "__timeText", values, e.line, false), e.line);
+    library(Lib::PrintText, 1, false);
+  } else if (e.parts.size() > 1) {
     const Type *t = plainValue(*e.parts[1]);
     const Expression *second = e.parts.size() > 2 ? e.parts[2].get() : nullptr;
     if (t->kind == Type::Kind::Text || isLetters(t)) {

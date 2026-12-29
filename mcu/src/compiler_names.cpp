@@ -124,6 +124,11 @@ const Type *Compiler::resolve(const TypeName &name, int line) {
   else if (name.name == "void") type = nothing();
   else if (const auto r = records_.find(name.name); r != records_.end()) type = recordType(&r->second);
   else if (enums_.contains(name.name)) type = whole();
+  else if (tree_.announced.contains(name.name)) { // a pointer to it is possible already
+    Record &later = records_[name.name];
+    later.name = name.name;
+    type = recordType(&later);
+  }
   else fail(line, name.name == "auto" ? "auto is only possible for a variable with a value." : "The type " + name.name + " is unknown here.");
   for (int i = 0; i < name.pointers; ++i) type = pointerTo(type);
   if (name.array > 0) type = make({Type::Kind::Array, Form::None, type, name.array});
@@ -240,7 +245,7 @@ void Compiler::checkAccess(bool isPrivate, bool isProtected, const Record *owner
 
 void Compiler::unknown(const std::string &name, int line) const {
   if (const std::string_view header = headerOf(name); !header.empty()) fail(line, name + " needs its library. Write at the top: #include <" + std::string(header) + ">");
-  for (const char *later : {"WiFi", "WiFiClient", "WebServer", "EEPROM", "Preferences", "HTTPClient", "PubSubClient", "touchRead", "hallRead", "xTaskCreate", "esp_deep_sleep_start"})
+  for (const char *later : {"hallRead", "esp_deep_sleep_start"})
     if (name == later) fail(line, name + " is not available in the simulator yet.");
   if (name == "Serial2") fail(line, "The " + std::string(board_.name) + " has no Serial2. Use Serial1 with any two pins: Serial1.begin(9600, SERIAL_8N1, rx, tx);");
   std::string best;

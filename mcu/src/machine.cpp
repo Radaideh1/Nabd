@@ -259,8 +259,11 @@ struct Machine::State {
 
   // --- Start ---
 
+  Radio *radio = nullptr;
+
   void begin() {
     boot = time;
+    if (radio) radio->number(time, Radio::What::Reset, 0, 0);
     memory.clear();
     memory.reserve(program->memory.size() + kStackBytes + kHeapBytes); // so that it never moves
     memory.assign(program->memory.begin(), program->memory.end());
@@ -1762,6 +1765,12 @@ void Machine::State::library(const Instruction &i) {
     send(std::string(1, static_cast<char>(whole(0))));
     push(1);
     return;
+  case Lib::SerialWriteMany: {
+    const std::size_t count = static_cast<std::size_t>(whole(1));
+    if (count > 0) send(std::string(reinterpret_cast<const char *>(bytesAt(address(0), count)), count));
+    push(static_cast<std::int64_t>(count));
+    return;
+  }
   case Lib::SerialFlush:
     if (serialFree > time) return sleep(serialFree - time);
     break;
@@ -1948,6 +1957,42 @@ void Machine::State::library(const Instruction &i) {
   }
   case Lib::FlashFree: push(static_cast<std::int64_t>(Flash::kEntries - flash.used())); break;
   case Lib::Remark: note(textAt(address(0))); break;
+
+  case Lib::Net: push(radio ? radio->number(time, static_cast<Radio::What>(whole(0)), whole(1), whole(2)) : whole(0) == static_cast<int>(Radio::What::UnixTime) || whole(0) == static_cast<int>(Radio::What::Delivered) ? -1 : 0); break;
+  case Lib::NetText: push(radio ? radio->number(time, static_cast<Radio::What>(whole(0)), textAt(address(1)), textAt(address(2))) : 0); break;
+  case Lib::NetString: push(newText(radio ? radio->text(time, static_cast<Radio::What>(whole(0)), whole(1)) : std::string())); break;
+  case Lib::NetSend: { // socket, from, count: how many were taken
+    const std::size_t count = static_cast<std::size_t>(whole(2));
+    const std::string bytes = count > 0 ? std::string(reinterpret_cast<const char *>(bytesAt(address(1), count)), count) : std::string();
+    push(radio ? static_cast<std::int64_t>(radio->send(time, static_cast<int>(whole(0)), bytes)) : 0);
+    break;
+  }
+  case Lib::NetRead: { // socket, to, count, whether it stays
+    const std::size_t count = static_cast<std::size_t>(whole(2));
+    std::uint8_t *to = count > 0 ? toWrite(address(1), count) : nullptr;
+    const std::string bytes = radio && count > 0 ? radio->read(time, static_cast<int>(whole(0)), count, whole(3) != 0) : std::string();
+    if (!bytes.empty()) std::memcpy(to, bytes.data(), bytes.size());
+    push(static_cast<std::int64_t>(bytes.size()));
+    break;
+  }
+  case Lib::NetFrame: { // address of six bytes, from, count
+    const std::uint8_t *six = bytesAt(address(0), 6);
+    std::uint64_t to = 0;
+    for (int k = 0; k < 6; ++k) to = to << 8 | six[k];
+    const std::size_t count = static_cast<std::size_t>(whole(2));
+    push(radio && count > 0 && count <= 250 && radio->shout(time, to, std::string(reinterpret_cast<const char *>(bytesAt(address(1), count)), count)));
+    break;
+  }
+  case Lib::NetTake: { // sender, receiver, place for 250 bytes: how many, or -1
+    std::uint8_t *from = toWrite(address(0), 6), *to = toWrite(address(1), 6), *data = toWrite(address(2), 250);
+    const std::optional<Radio::Frame> frame = radio ? radio->frame(time) : std::nullopt;
+    if (frame) {
+      for (int k = 0; k < 6; ++k) from[k] = static_cast<std::uint8_t>(frame->from >> (40 - 8 * k)), to[k] = static_cast<std::uint8_t>(frame->to >> (40 - 8 * k));
+      std::memcpy(data, frame->bytes.data(), std::min<std::size_t>(frame->bytes.size(), 250));
+    }
+    push(frame ? static_cast<std::int64_t>(frame->bytes.size()) : -1);
+    break;
+  }
 
   case Lib::UartBegin: push(openPort(whole(0), whole(1), whole(2), whole(3), whole(4))); break;
   case Lib::UartEnd:
@@ -2350,6 +2395,11 @@ std::vector<Machine::Port> Machine::ports() const {
 unsigned Machine::opened() const { return state_->opened; }
 std::vector<Talk> Machine::takeTalks() { return std::exchange(state_->talks, {}); }
 Flash &Machine::flash() { return state_->flash; }
+void Machine::setRadio(Radio *radio) { state_->radio = radio; }
+bool Machine::usesRadio() const {
+  const std::vector<Instruction> &code = state_->program->code;
+  return std::any_of(code.begin(), code.end(), [](const Instruction &i) { return i.op == Op::Library && i.value >= static_cast<int>(Lib::Net) && i.value <= static_cast<int>(Lib::NetTake); });
+}
 void Machine::remark(std::string text) { state_->note(std::move(text)); }
 
 const std::optional<Message> &Machine::error() const { return state_->error; }

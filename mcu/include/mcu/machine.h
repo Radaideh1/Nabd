@@ -3,6 +3,7 @@
 
 #include "mcu/flash.h"
 #include "mcu/program.h"
+#include "mcu/radio.h"
 #include "mcu/talk.h"
 
 #include <cstdint>
@@ -125,6 +126,10 @@ public:
   // again; another machine gets it from whoever runs them.
   Flash &flash();
   const Flash &flash() const { return const_cast<Machine *>(this)->flash(); }
+
+  // Its Wi-Fi; null: nothing answers. It has to live as long as this machine uses it.
+  void setRadio(Radio *radio);
+  bool usesRadio() const; // whether the program could
 
   void remark(std::string text); // one more of notes(), from outside
   const std::optional<Message> &error() const;

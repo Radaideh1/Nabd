@@ -19,7 +19,7 @@ enum class Lib : std::uint16_t {
   TextLength, TextCompare, TextCompareN, TextCopy, TextCopyN, TextAppend, TextToInt, TextToFloat, MemorySet, MemoryCopy,
   TaskCreate, TaskChange, TaskInfo, TaskName, TaskDelay, Critical, Notify, NotifyTake, NotifyWait, QueueCreate, QueueDelete, QueuePut, QueueTake, QueueInfo, // __tasks.h
   Alarm, AlarmStop, AlarmDelete, Nanoseconds, AttachInterruptArg, TouchRead,
-  SerialBegin, SerialEnd, SerialAvailable, SerialRead, SerialPeek, SerialWrite, SerialFlush, SerialReady, SerialReadString, SerialReadUntil, SerialParseInt, SerialParseFloat, SerialTimeout,
+  SerialBegin, SerialEnd, SerialAvailable, SerialRead, SerialPeek, SerialWrite, SerialWriteMany, SerialFlush, SerialReady, SerialReadString, SerialReadUntil, SerialParseInt, SerialParseFloat, SerialTimeout,
   PrintWhole, PrintReal, PrintText, PrintCharacter, PrintLine, PrintFormat, FormatTo, FormatToN, FormatText,
   // Of String. They start with the String, or with its address if they change it.
   Join, SameText, OrderText, FromWhole, FromReal, FromCharacter, FromText,
@@ -31,6 +31,7 @@ enum class Lib : std::uint16_t {
   UartBegin, UartEnd, UartWrite, UartCount, UartRead, UartWait, UartFlush, UartSize, // HardwareSerial.h
   FlashOpen, FlashPut, FlashGet, FlashType, FlashRemove, FlashFree, // Preferences.h and EEPROM.h
   Remark,
+  Net, NetText, NetString, NetSend, NetRead, NetFrame, NetTake, // __net.h
   New, Delete, Allocate, AllocateClear, Reallocate, Storage, Closure, CheckIndex, Fail, // memory while the program runs
   Restart, FreeHeap, // the last one
 };

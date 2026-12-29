@@ -130,3 +130,23 @@ TEST_CASE("lines with # work", "[mcu]") {
   CHECK(printedValue("V", "#include <Arduino.h>\n#ifdef ESP32\n#define V 32\n#else\n#define V 8\n#endif") == "32");
   CHECK(printedValue("V", "#define A 3\n#if A > 2 && defined(A)\nint V = 1;\n#elif A\nint V = 2;\n#else\nnonsense here\n#endif /* end */ // x") == "1");
 }
+
+TEST_CASE("texts over several lines, as pages of a board have", "[mcu][language]") {
+  CHECK(outputOf("Serial.print(page); Serial.print(sizeof(page));", "const char page[] PROGMEM = R\"rawliteral(<p class=\"a\">\n  \\n)\" </p>)rawliteral\";") == "<p class=\"a\">\n  \\n)\" </p>26");
+  CHECK(outputOf("String s = R\"(a\"b)\"; Serial.print(s + R\"()\");") == "a\"b");
+}
+
+TEST_CASE("a function can take a function first", "[mcu][language]") {
+  CHECK(outputOf("Serial.print(twice(add, 4));", "int twice(int (*f)(const int *, int), int x) { return f(&x, x); }\nint add(const int *a, int b) { return *a + b; }") == "8");
+}
+
+TEST_CASE("a class can be announced before it is written", "[mcu][language]") {
+  CHECK(outputOf("A a; B b; Serial.print(a.of(&b)); Serial.print(a.make().n);", "class B;\nclass A { public: int of(B *b); B make(); };\nclass B { public: int n = 4; };\nint A::of(B *b) { return b->n; }\nB A::make() { B b; b.n = 9; return b; }") == "49");
+}
+
+TEST_CASE("functions and templates share a name, and a loop makes what it needs", "[mcu][language]") {
+  const std::string shared = "struct V { int n; };\nstruct W : public V { };\nint f(const V &v, int *to, int size) { return size; }\nint f(const V &v, const String &s) { return -1; }\ntemplate <size_t N> int f(const V &v, int (&to)[N]) { return f(v, to, N); }";
+  CHECK(outputOf("W v; int b[25]; Serial.print(f(v, b)); Serial.print(f(v, \"text\"));", shared) == "25-1");
+  CHECK(outputOf("for (Twice t : all) Serial.print(t.n);", "class Twice { public: int n; Twice(int x) : n(2 * x) { } };\nint all[] = {1, 2, 3};") == "246");
+  CHECK(outputOf("char b[4]; Serial.print(strlcpy(b, \"abcdef\", sizeof(b))); Serial.print(b);") == "6abc");
+}

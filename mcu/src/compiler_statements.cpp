@@ -21,9 +21,10 @@ void Compiler::ignore(const Expression &e) {
   if (v.where == Value::Where::Place || v.where == Value::Where::Letter || (v.where == Value::Where::Stack && v.type->kind != Type::Kind::Void)) emit(Op::Drop, -1);
 }
 
-void Compiler::checkMade(const Type *type, int line) const {
+void Compiler::checkMade(const Type *type, int line, bool isNow) const {
   while (type->kind == Type::Kind::Array) type = type->of;
   if (!type->isRecord()) return;
+  if (isNow && !type->record->isComplete && !type->record->source && tree_.announced.contains(type->record->name)) fail(line, "The class " + type->record->name + " is only announced here. It must be written before one can be made.");
   type->record->isMade = true;
   for (const Record::Virtual &v : type->record->virtuals)
     if (v.isAbstract) fail(line, "A " + type->record->name + " cannot be made: its function " + v.name + " is = 0. Make a class from it that has this function.");
@@ -581,10 +582,16 @@ void Compiler::forEach(const Statement &s) {
     } else {
       symbol.address = reserve(symbol.type);
       if (symbol.type->isRecord()) {
-        if (symbol.type != of) fail(v.line, "The variable needs the type of the elements.");
-        emit(Op::Local, 1, Form::None, static_cast<std::int32_t>(symbol.address));
-        emit(Op::LoadLocal, 1, Form::Address, static_cast<std::int32_t>(at));
-        copy(of, false);
+        if (symbol.type == of) {
+          emit(Op::Local, 1, Form::None, static_cast<std::int32_t>(symbol.address));
+          emit(Op::LoadLocal, 1, Form::Address, static_cast<std::int32_t>(at));
+          copy(of, false);
+        } else { // made from the element
+          const Value to{symbol.type, Value::Where::Local, symbol.address};
+          clear(to);
+          emit(Op::LoadLocal, 1, Form::Address, static_cast<std::int32_t>(at));
+          fillFrom(to, hold({of, Value::Where::Place}, v.line), v.line);
+        }
       } else {
         emit(Op::LoadLocal, 1, Form::Address, static_cast<std::int32_t>(at));
         convert(load({of, Value::Where::Place}, v.line), symbol.type, v.line, "The variable");
