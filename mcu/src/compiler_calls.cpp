@@ -525,11 +525,13 @@ Value Compiler::libraryCall(const Expression &e, const LibraryFunction &f, const
   switch (f.result) {
   case 'i': return stacked(whole());
   case 'u': return stacked(simple(Form::U32));
+  case 'l': return stacked(simple(Form::I64));
   case 'b': return stacked(simple(Form::Bool));
   case 'c': return stacked(simple(Form::Char));
   case 'd': return stacked(simple(Form::F64));
   case 'S': return stacked(text());
-  case 'p': return stacked(letters());
+  case 'p':
+  case 's': return stacked(letters());
   case 'P': return stacked(pointerTo(nothing()));
   default: return stacked(nothing());
   }

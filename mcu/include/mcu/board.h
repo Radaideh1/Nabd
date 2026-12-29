@@ -38,10 +38,14 @@ struct Board {
   int colorPin = -1, colorNumber = -1;
   int buses = 1; // for I2C
   int ports = 2; // for serial data, with the one of the USB
+  int cores = 1; // processors that work at the same time
+  std::span<const int> touch = {}; // pins for touchRead()
+  bool touchRises = false; // a touch makes its number larger, not smaller
 
   std::int64_t constant(std::string_view name) const; // -1 if there is none
 
   const Gpio *find(std::int64_t number) const; // null if there is no such pin
+  static std::string list(const std::vector<int> &numbers);
   std::string list(bool Gpio::*what) const;    // their numbers, such as "0, 2 and 12 to 15"
 };
 

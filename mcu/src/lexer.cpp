@@ -33,7 +33,7 @@ bool isWord(char c) { return isLetter(c) || isDigit(c); }
 constexpr std::string_view kSigns[] = {"<<=", ">>=", "...", "::", "->", "++", "--", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "##",
                                        "+", "-", "*", "/", "%", "=", "<", ">", "!", "~", "&", "|", "^", "?", ":", ";", ",", ".", "(", ")", "[", "]", "{", "}", "#"};
 
-constexpr std::string_view kHeaders[] = {"Arduino.h", "math.h", "cmath", "stdio.h", "cstdio", "stdlib.h", "cstdlib", "string.h", "cstring", "stdint.h", "cstdint", "stdbool.h", "limits.h", "climits", "WString.h", "functional", "FunctionalInterrupt.h", "freertos/FreeRTOS.h", "freertos/task.h", "freertos/queue.h", "freertos/semphr.h", "freertos/timers.h"};
+constexpr std::string_view kHeaders[] = {"Arduino.h", "math.h", "cmath", "stdio.h", "cstdio", "stdlib.h", "cstdlib", "string.h", "cstring", "stdint.h", "cstdint", "stdbool.h", "limits.h", "climits", "WString.h", "functional", "FunctionalInterrupt.h", "freertos/FreeRTOS.h", "freertos/task.h", "freertos/queue.h", "freertos/semphr.h", "freertos/timers.h", "esp_timer.h", "esp_task_wdt.h", "pgmspace.h", "avr/pgmspace.h", "driver/timer.h"};
 
 struct Macro {
   bool isFunction = false;
@@ -238,6 +238,12 @@ public:
       if (mentions(word)) library(header);
     for (const std::string_view word : {"strchr", "strrchr", "strstr", "strtok", "strtok_r", "strncat", "strcasecmp", "strncasecmp", "memcmp", "strtol", "strtoul", "strtod", "strtof", "itoa", "utoa", "ltoa", "dtostrf"})
       if (mentions(word)) library("__text.h");
+    for (const std::string_view word : {"xTask", "vTask", "ulTask", "uxTask", "pcTask", "eTask", "taskYIELD", "taskENTER", "Queue", "Semaphore", "xTimer", "TimerHandle_t", "TaskHandle_t", "BaseType_t", "TickType_t", "portMUX", "portENTER", "portMAX_DELAY", "portTICK", "portYIELD", "xPortGetCoreID", "pdMS_TO_TICKS", "configMAX_PRIORITIES"})
+      if (all_.find(word) != std::string_view::npos) library("__tasks.h");
+    for (const std::string_view word : {"hw_timer_t", "esp_timer", "esp_err_t"})
+      if (all_.find(word) != std::string_view::npos) library("__timers.h");
+    for (const std::string_view word : {"pgm_read", "_P("})
+      if (all_.find(word) != std::string_view::npos) library("__flash.h");
     if (mentions("Print") && mentions("Serial")) library("HardwareSerial.h"); // so that Serial is an object that can be a Print &
     for (const std::string_view word : {"std::sort", "std::swap", "std::reverse", "std::fill", "std::find", "std::count", "std::min_element", "std::max_element"})
       if (all_.find(word) != std::string_view::npos) library("std/algorithm.h");

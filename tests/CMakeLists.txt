@@ -34,7 +34,7 @@ add_executable(unit_tests
   instruments_test.cpp
   logic_test.cpp
   mcu_board_test.cpp mcu_class_test.cpp
-  mcu_errors_test.cpp mcu_files_test.cpp
+  mcu_errors_test.cpp mcu_files_test.cpp mcu_tasks_test.cpp
   mcu_language_test.cpp
   mcu_values_test.cpp
   motors_test.cpp

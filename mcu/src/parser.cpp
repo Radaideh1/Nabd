@@ -847,6 +847,7 @@ private:
     while (accept("[")) {
       all.push_back(now().is("]") ? nullptr : expression());
       expect("]", "the size of an array");
+      skipIgnored(); // PROGMEM
     }
   }
 

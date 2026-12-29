@@ -26,7 +26,11 @@ constexpr Nanoseconds kLoop = 1000; // between two calls of loop()
 constexpr Nanoseconds kNever = std::numeric_limits<Nanoseconds>::max();
 constexpr Nanoseconds kMicrosecond = 1000, kMillisecond = 1'000'000, kSecond = 1'000'000'000;
 
-constexpr std::size_t kCells = 4096;      // of the stack of values
+constexpr std::size_t kCells = 4096, kTaskCells = 1024; // of the stack of values
+constexpr std::uint32_t kLeastStack = 512; // bytes of a task
+constexpr Nanoseconds kShare = 2000; // so long one core goes on until the other one does
+constexpr Nanoseconds kWatchdog = 5 * INT64_C(1'000'000'000);
+constexpr std::size_t kTasks = 64, kAlarms = 64;
 constexpr std::uint32_t kFrameExtra = 16; // bytes that each call needs
 constexpr std::size_t kSerialBuffer = 128, kSerialInput = 4096;
 constexpr std::uint32_t kHeapBytes = 280'000; // for new, malloc() and texts
@@ -90,17 +94,29 @@ struct Machine::State {
 
   // What the program waits for.
   struct Wait {
-    enum class Kind : std::uint8_t { None, Time, Pulse, Port, ReadString, ReadUntil, ReadWhole, ReadReal } kind = Kind::None;
+    enum class Kind : std::uint8_t { None, Time, Pulse, Port, ReadString, ReadUntil, ReadWhole, ReadReal, Take, Put, Notice } kind = Kind::None;
     Nanoseconds until = 0;
     int pin = 0, phase = 0; // the number of a port, or of a pulse: before it, until it starts, until it ends
     bool level = false;
     Nanoseconds start = 0;
     char end = 0;
+    // Of tasks: how to take or put (`phase`), at which queue, and where the value is.
+    std::uint32_t queue = 0, place = 0;
+    bool isBusy = false; // the processor does nothing else during it
+    bool keepsCore() const { return isBusy || (kind >= Kind::Pulse && kind <= Kind::ReadReal && kind != Kind::Port); }
+  };
+  // A function that is called beside the program.
+  struct Call {
+    std::uint32_t function = 0; // see code.h
+    std::int64_t value = 0;
+    bool hasValue = false;
+    bool operator==(const Call &) const = default;
   };
   struct Frame {
     std::uint32_t back; // instruction
     std::uint32_t base; // address
     bool interrupt;
+    bool isTask = false; // the function that a task began with
   };
   struct Pin {
     const Gpio *gpio = nullptr;
@@ -112,7 +128,7 @@ struct Machine::State {
     int channel = -1;   // of ledc
     Nanoseconds toneEnds = kNever; // or the next edge for a servo
     Nanoseconds servoPeriod = 0, servoWidth = 0, servoStart = 0; // no servo if 0
-    std::uint32_t handler = 0; // of its interrupt: a function, see code.h
+    Call handler = {}; // of its interrupt
     int edge = 0;
   };
   struct Timer {
@@ -129,7 +145,7 @@ struct Machine::State {
   std::vector<Cell> cells = std::vector<Cell>(kCells);
   std::size_t top = 0;
   std::vector<Frame> frames = {};
-  std::uint32_t ip = 0, base = 0, frameEnd = 0;
+  std::uint32_t ip = 0, base = 0, frameEnd = 0, stackEnd = 0;
   std::uint32_t current = 0; // the instruction that is executed
 
   // What new and malloc() gave, by the address. It lies behind the stack.
@@ -159,9 +175,52 @@ struct Machine::State {
 
   Wait wait, interrupted;
   bool inInterrupt = false, interruptsOn = true;
-  std::vector<std::uint32_t> pending = {}; // functions of interrupts
+  std::vector<Call> pending = {}; // functions of interrupts
+
+  // --- Tasks of FreeRTOS. The first one runs setup() and loop(). ---
+  struct Task {
+    std::uint32_t handle = 0; // the address of its stack
+    std::string name = {};
+    std::int64_t priority = 1, level = 1; // level: with that of a task that waits for it
+    int core = -1, on = 0;                // -1: any; on: where it is now
+    bool isSuspended = false, isRunning = false, isWarned = false;
+    std::uint64_t turn = 0, went = 0; // the smallest one comes next
+    Nanoseconds waited = 0;           // when it did so last
+    std::uint32_t notice = 0;
+    bool isNoticed = false;
+    // Of the one that runs now, these are in the machine itself.
+    std::vector<Cell> cells = {};
+    std::size_t top = 0;
+    std::vector<Frame> frames = {};
+    std::uint32_t ip = 0, base = 0, frameEnd = 0, stackEnd = 0, current = 0;
+    Wait wait = {};
+  };
+  std::vector<std::unique_ptr<Task>> tasks = {};
+  Task *task = nullptr; // the one that runs
+  std::uint64_t turns = 0;
+  Nanoseconds lastTick = 0;
+  int shared = 1; // cores that work now
+  bool reschedule = false; // another task could go on now
+  int critical = 0;
+
+  // Also semaphores, whose items have no bytes. The items are in the memory of the program.
+  struct Queue {
+    enum class Kind : std::uint8_t { Values, Semaphore, Mutex, Recursive } kind = Kind::Values;
+    std::uint32_t capacity = 0, itemSize = 0, first = 0, count = 0;
+    Task *holder = nullptr; // of a mutex
+    int depth = 0;
+  };
+  std::map<std::uint32_t, Queue> queues = {}; // by the address
+
+  struct Alarm {
+    Call call = {};
+    Nanoseconds next = kNever, period = 0; // 0: only once
+    bool isUsed = false;
+  };
+  std::vector<Alarm> alarms = {};
+  Nanoseconds alarmNext = kNever;
   int asking = -1;
-  bool inMillivolts = false;
+  enum class Question : std::uint8_t { Level, Millivolts, Touch } question = Question::Level;
   std::array<std::pair<int, int>, 2> buses; // SDA and SCL, or -1 before Wire.begin()
   std::optional<Transfer> transfer = {};
   std::uint32_t transferTo = 0; // where its answer goes
@@ -206,6 +265,13 @@ struct Machine::State {
     blocks.clear(), givenBack.clear();
     gaps = {{heapStart, kHeapBytes}};
     heapBytes = managedBytes = 0, managedLimit = 32 * 1024;
+    tasks.clear(), queues.clear(), alarms.clear();
+    alarmNext = kNever, critical = 0, shared = 1, turns = 0, lastTick = 0;
+    tasks.push_back(std::make_unique<Task>());
+    task = tasks[0].get();
+    task->handle = stackStart, task->name = "loopTask", task->core = task->on = board.cores - 1, task->waited = time;
+    if (cells.size() != kCells) cells.assign(kCells, {});
+    stackEnd = stackStart + kStackBytes;
     top = 0;
     frames.clear();
     ip = program->procedures[0].start;
@@ -420,11 +486,22 @@ struct Machine::State {
       for (std::size_t i = from; i + 4 <= to; i += 4) look(get<std::uint32_t>(memory.data() + i));
     };
     scan(0, program->firstText - kFirstAddress);
-    scan(stackStart - kFirstAddress, frameEnd - kFirstAddress);
-    for (std::size_t i = 0; i < top; ++i)
-      if (cells[i].whole > 0 && cells[i].whole <= UINT32_MAX) look(static_cast<std::uint32_t>(cells[i].whole));
-    for (const Pin &p : pins) look(p.handler);
-    for (const std::uint32_t handler : pending) look(handler);
+    // The stacks of the other tasks are blocks, which all count.
+    scan(stackStart - kFirstAddress, (task == tasks[0].get() ? frameEnd : tasks[0]->frameEnd) - kFirstAddress);
+    const auto lookAt = [&](const std::vector<Cell> &values, std::size_t count) {
+      for (std::size_t i = 0; i < count; ++i)
+        if (values[i].whole > 0 && values[i].whole <= UINT32_MAX) look(static_cast<std::uint32_t>(values[i].whole));
+    };
+    lookAt(cells, top);
+    for (const auto &t : tasks)
+      if (t.get() != task) lookAt(t->cells, t->top);
+    const auto lookFor = [&](const Call &call) {
+      look(call.function);
+      if (call.hasValue && call.value > 0 && call.value <= UINT32_MAX) look(static_cast<std::uint32_t>(call.value));
+    };
+    for (const Pin &p : pins) lookFor(p.handler);
+    for (const Call &call : pending) lookFor(call);
+    for (const Alarm &alarm : alarms) lookFor(alarm.call);
     for (auto &[start, block] : blocks)
       if (!block.isManaged && !std::exchange(block.isUsed, true)) found.emplace_back(start, block.size);
     while (!found.empty()) {
@@ -456,8 +533,10 @@ struct Machine::State {
     const Procedure &p = program->procedures[number];
     const std::size_t count = p.parameters.size();
     const std::uint32_t start = frameEnd + kFrameExtra;
-    if (top + p.depth + 4 > cells.size() || start + p.frame > stackStart + kStackBytes)
+    if (top + p.depth + 4 > cells.size() || start + p.frame > stackEnd) {
+      if (task != tasks[0].get()) throw Fault{"The stack of the task " + task->name + " is full. Give it more bytes in xTaskCreate(), or smaller arrays."};
       throw Fault{"The memory for calls is full. Does a function call itself without an end, or does it have a very large array?"};
+    }
     top -= count;
     for (std::size_t i = 0; i < count; ++i) {
       const Procedure::Parameter &parameter = p.parameters[i];
@@ -501,6 +580,7 @@ struct Machine::State {
   }
   void leave() { // of a function
     const Frame frame = frames.back();
+    if (frame.isTask) throw Fault{"The function of the task " + task->name + " came to its end. It needs a loop without an end, or vTaskDelete(NULL) as its last line."};
     frames.pop_back();
     frameEnd = base - kFrameExtra;
     base = frame.base;
@@ -680,7 +760,7 @@ struct Machine::State {
     if (!serialOn) return note("Serial.begin(115200) is missing in setup(), so nothing is sent.");
     output += text;
     serialFree = std::max(serialFree, time) + static_cast<Nanoseconds>(byteTime * static_cast<double>(text.size()));
-    if (const Nanoseconds full = static_cast<Nanoseconds>(byteTime * static_cast<double>(kSerialBuffer)); serialFree > time + full) sleep(serialFree - full - time);
+    if (const Nanoseconds full = static_cast<Nanoseconds>(byteTime * static_cast<double>(kSerialBuffer)); serialFree > time + full) sleep(serialFree - full - time, false);
   }
 
   // Finishes a Serial.read...() if everything is there, or if the time is over.
@@ -789,10 +869,213 @@ struct Machine::State {
 
   // --- Time ---
 
-  void sleep(Nanoseconds duration) {
+  void sleep(Nanoseconds duration, bool isBusy = true) {
     wait = {};
     wait.kind = Wait::Kind::Time;
     wait.until = time + duration;
+    wait.isBusy = isBusy;
+  }
+  Nanoseconds nextEvent() const { return std::min({toneEnds, portNext, alarmNext}); }
+
+  // --- Tasks ---
+
+  void exchange(Task &t) {
+    std::swap(t.cells, cells), std::swap(t.top, top), std::swap(t.frames, frames);
+    std::swap(t.ip, ip), std::swap(t.base, base), std::swap(t.frameEnd, frameEnd), std::swap(t.stackEnd, stackEnd), std::swap(t.current, current);
+    std::swap(t.wait, wait);
+  }
+  void switchTo(Task &t) {
+    if (&t == task) return;
+    exchange(*task);
+    exchange(t);
+    task = &t;
+  }
+  const Wait &waitOf(const Task &t) const { return &t == task ? wait : t.wait; }
+
+  Task &findTask(std::uint32_t handle) {
+    if (handle == 0) return *task;
+    const auto it = std::find_if(tasks.begin(), tasks.end(), [&](const auto &t) { return t->handle == handle; });
+    if (it == tasks.end()) throw Fault{"There is no such task. Was it created, and is it still there?"};
+    return **it;
+  }
+  Queue &findQueue(std::uint32_t handle) {
+    const auto it = queues.find(handle);
+    if (it == queues.end()) throw Fault{"This queue or semaphore was not created. Call xQueueCreate() or xSemaphoreCreateMutex() before it is used."};
+    return it->second;
+  }
+
+  bool createTask(std::uint32_t function, std::string name, std::int64_t bytes, std::int64_t value, std::int64_t priority, std::uint32_t handleAt, std::int64_t core) {
+    if (tasks.size() >= kTasks) throw Fault{"These are too many tasks. Is one created again and again?"};
+    if (core >= 0 && core < 2 && core >= board.cores) note("This board has only one core, number 0. The task " + name + " runs there.");
+    const std::uint32_t stack = allocate(std::max<std::uint64_t>(bits(bytes), kLeastStack), false);
+    if (stack == 0) return note("There is no memory for the task " + name + "."), false;
+    if (handleAt != 0) store(handleAt, Form::Address, Cell{stack});
+    tasks.push_back(std::make_unique<Task>());
+    Task &made = *tasks.back(), &old = *task;
+    made.handle = stack, made.name = std::move(name), made.priority = made.level = std::clamp<std::int64_t>(priority, 0, 24);
+    made.core = core >= 0 && core < 2 ? static_cast<int>(std::min<std::int64_t>(core, board.cores - 1)) : board.cores == 1 ? 0 : -1;
+    made.waited = time, made.turn = ++turns;
+    made.cells.resize(kTaskCells);
+    made.base = made.frameEnd = stack, made.stackEnd = stack + blocks.at(stack).size, made.current = current;
+    switchTo(made);
+    push(function), push(value);
+    enterValue(0, 1, false);
+    frames.back().isTask = true;
+    switchTo(old);
+    reschedule = true;
+    return true;
+  }
+  void endTask(Task &t) {
+    reschedule = true;
+    for (auto &[address, queue] : queues)
+      if (queue.holder == &t) queue.holder = nullptr;
+    if (&t == tasks[0].get()) return void(t.isSuspended = true);
+    if (&t == task) switchTo(*tasks[0]);
+    if (const auto block = blocks.find(t.handle); block != blocks.end()) release(block);
+    tasks.erase(std::find_if(tasks.begin(), tasks.end(), [&](const auto &one) { return one.get() == &t; }));
+  }
+
+  // Waits so many ticks at most, or not at all.
+  void block(Wait next, std::int64_t ticks) {
+    next.until = ticks == UINT32_MAX ? kNever : tickAfter(ticks);
+    const bool isNow = ticks == 0 || isOver(next, *task);
+    if (!isNow && inInterrupt) note("The function of an interrupt cannot wait. Use the functions that end with FromISR there.");
+    wait = next;
+    if (isNow || inInterrupt) finishWait();
+  }
+  Nanoseconds tickAfter(std::int64_t ticks) const { return boot + ((time - boot) / kMillisecond + ticks) * kMillisecond; }
+
+  bool isOver(const Wait &w, const Task &t) {
+    using Kind = Wait::Kind;
+    if (w.kind == Kind::None) return false;
+    if (time >= w.until) return true;
+    if (w.kind == Kind::Port) return !inputOf(w.pin).empty();
+    if (w.kind == Kind::Notice) return w.phase == 0 ? t.isNoticed : t.notice != 0;
+    if (w.kind != Kind::Take && w.kind != Kind::Put) return false;
+    const auto it = queues.find(w.queue);
+    return it == queues.end() || (w.kind == Kind::Take ? it->second.count > 0 : it->second.count < it->second.capacity);
+  }
+  // Of the task that runs: gives the result.
+  void finishWait() {
+    using Kind = Wait::Kind;
+    const Wait w = wait;
+    if (w.kind == Kind::Pulse) return endPulse(0);
+    if (w.kind >= Kind::ReadString && w.kind <= Kind::ReadReal) return void(finishRead(true));
+    wait = {};
+    if (w.kind == Kind::Port) push(!inputOf(w.pin).empty());
+    if (w.kind == Kind::Take) push(take(w));
+    if (w.kind == Kind::Put) push(put(w));
+    if (w.kind == Kind::Notice && w.phase == 0) { // xTaskNotifyWait()
+      if (w.place != 0) store(w.place, Form::U32, Cell{task->notice});
+      const bool was = std::exchange(task->isNoticed, false);
+      if (was) task->notice &= ~w.queue;
+      push(was);
+    } else if (w.kind == Kind::Notice) { // ulTaskNotifyTake()
+      push(task->notice);
+      task->isNoticed = false;
+      if (task->notice != 0) task->notice = w.phase == 2 ? 0 : task->notice - 1;
+    }
+  }
+  bool take(const Wait &w) {
+    Queue &q = findQueue(w.queue);
+    if (q.count == 0) return false;
+    const std::uint32_t item = w.queue + q.first * q.itemSize;
+    if (q.itemSize > 0) std::memmove(toWrite(w.place, q.itemSize), at(item, q.itemSize), q.itemSize);
+    if (w.phase == 1) return true; // it stays there
+    q.first = (q.first + 1) % q.capacity;
+    --q.count;
+    if (q.kind >= Queue::Kind::Mutex) q.holder = task, q.depth = 1;
+    reschedule = true;
+    return true;
+  }
+  bool put(const Wait &w) {
+    Queue &q = findQueue(w.queue);
+    if (q.kind >= Queue::Kind::Mutex && q.count == 0) {
+      if (q.holder != task) return note("Only the task that took a mutex can give it back. Use xSemaphoreCreateBinary() to wake another task."), false;
+      if (--q.depth > 0) return true;
+      q.holder = nullptr;
+    }
+    if (w.phase == 2) q.count = std::min(q.count, q.capacity - 1);
+    if (q.count == q.capacity) return false;
+    if (w.phase == 1) q.first = (q.first + q.capacity - 1) % q.capacity;
+    const std::uint32_t item = w.queue + (w.phase == 1 ? q.first : (q.first + q.count) % q.capacity) * q.itemSize;
+    if (q.itemSize > 0) std::memmove(toWrite(item, q.itemSize), at(w.place, q.itemSize), q.itemSize);
+    ++q.count;
+    reschedule = true;
+    return true;
+  }
+
+  // Finds the task that goes on now, and makes `until` the time at which to look
+  // again. False if all of them wait until then.
+  bool choose(Nanoseconds &until) {
+    using Kind = Wait::Kind;
+    if (const Nanoseconds tick = (time - boot) / kMillisecond; tick != lastTick) {
+      lastTick = tick;
+      for (const auto &t : tasks)
+        if (t->isRunning) t->turn = ++turns;
+    }
+    const auto before = [](const Task &a, const Task &b) { return a.level != b.level ? a.level > b.level : a.turn < b.turn; };
+    for (;;) {
+      Task *next = nullptr;
+      for (const auto &t : tasks)
+        if (!t->isSuspended && isOver(waitOf(*t), *t) && (!next || before(*t, *next))) next = t.get();
+      if (!next) break;
+      switchTo(*next);
+      if (!wait.keepsCore()) next->waited = time, next->turn = ++turns;
+      finishWait();
+    }
+    for (const auto &t : tasks) t->level = t->priority, t->isRunning = false;
+    for (const auto &t : tasks)
+      if (const Wait &w = waitOf(*t); w.kind == Kind::Take && !t->isSuspended)
+        if (const auto q = queues.find(w.queue); q != queues.end() && q->second.holder) q->second.holder->level = std::max(q->second.holder->level, t->level);
+
+    std::array<bool, 2> isTaken{};
+    const auto isReady = [&](const Task &t) { return !t.isSuspended && (waitOf(t).kind == Kind::None || waitOf(t).keepsCore()); };
+    Task *pick = nullptr;
+    shared = 0;
+    for (int core = 0; core < board.cores; ++core) {
+      Task *best = nullptr;
+      for (const auto &t : tasks)
+        if (!t->isRunning && isReady(*t) && (t->core < 0 || !isTaken[static_cast<std::size_t>(t->core)]) && (!best || before(*t, *best))) best = t.get();
+      if (!best) break;
+      best->isRunning = true;
+      if (best->core >= 0) isTaken[static_cast<std::size_t>(best->on = best->core)] = true;
+      if (waitOf(*best).kind != Kind::None) continue;
+      ++shared;
+      if (!pick || best->went < pick->went) pick = best;
+    }
+    for (const auto &t : tasks) {
+      if (t->isRunning && t->core < 0) t->on = isTaken[0] ? 1 : 0, isTaken[static_cast<std::size_t>(t->on)] = true;
+      if (!t->isRunning && isReady(*t)) until = std::min(until, tickAfter(1));
+      if (!t->isSuspended && waitOf(*t).kind != Kind::None) until = std::min(until, waitOf(*t).until);
+    }
+    if (!pick) return false;
+    if (shared == 2) until = std::min(until, time + kShare);
+    pick->went = ++turns;
+    switchTo(*pick);
+    if (pick->on == 0 && pick != tasks[0].get() && !pick->isWarned && time - pick->waited > kWatchdog) {
+      pick->isWarned = true;
+      note("The task " + pick->name + " never waits, so a real board reports an error after 5 seconds (task watchdog). Put vTaskDelay(1) into its loop.");
+    }
+    return true;
+  }
+
+  // --- Alarms: what timers are made of ---
+
+  void findAlarmNext() {
+    alarmNext = kNever;
+    for (const Alarm &alarm : alarms) alarmNext = std::min(alarmNext, alarm.next);
+  }
+  void proceedAlarms() {
+    for (Alarm &alarm : alarms) {
+      if (alarm.next > time) continue;
+      callLater(alarm.call);
+      alarm.next = alarm.period > 0 ? std::max(alarm.next + alarm.period, time + 1) : kNever;
+    }
+    findAlarmNext();
+  }
+  void callLater(const Call &call) {
+    if (std::find(pending.begin(), pending.end(), call) == pending.end()) pending.push_back(call);
   }
 
   void pulseChanged(bool high) {
@@ -843,27 +1126,32 @@ struct Machine::State {
           proceedPorts();
           continue;
         }
+        if (time >= alarmNext) {
+          proceedAlarms();
+          continue;
+        }
         if (interruptWaits() && (wait.kind != Wait::Kind::None || mayInterrupt(program->code[ip].op))) {
-          const std::uint32_t handler = pending.front();
+          const Call handler = pending.front();
           pending.erase(pending.begin());
           interrupted = std::exchange(wait, {});
           inInterrupt = true;
-          push(handler);
-          enterValue(top - 1, 0, true);
+          push(handler.function);
+          if (handler.hasValue) push(handler.value);
+          enterValue(top - (handler.hasValue ? 2 : 1), handler.hasValue ? 1 : 0, true);
           continue;
         }
-        if (wait.kind == Wait::Kind::Port && !inputOf(wait.pin).empty()) {
-          wait = {};
-          push(1);
-          continue;
-        }
-        const Nanoseconds edge = std::min(toneEnds, portNext);
-        if (wait.kind != Wait::Kind::None) {
-          if (time >= wait.until) {
-            if (wait.kind == Wait::Kind::Time) wait = {};
-            else if (wait.kind == Wait::Kind::Pulse) endPulse(0);
-            else if (wait.kind == Wait::Kind::Port) wait = {}, push(0);
-            else finishRead(true);
+        Nanoseconds edge = nextEvent();
+        reschedule = false;
+        shared = 1;
+        if ((tasks.size() > 1 || task->isSuspended) && !inInterrupt && (interruptsOn || wait.kind != Wait::Kind::None)) {
+          if (!choose(edge)) {
+            if (edge >= until) return time = std::max(time, until), Stop::Time;
+            time = edge;
+            continue;
+          }
+        } else if (wait.kind != Wait::Kind::None) {
+          if (isOver(wait, *task)) {
+            finishWait();
             continue;
           }
           const Nanoseconds next = std::min(wait.until, edge);
@@ -897,6 +1185,7 @@ void Machine::State::execute(Nanoseconds until, std::uint64_t &budget) {
   std::uint32_t at_ = ip;
   std::uint64_t left = budget;
   Nanoseconds now = time;
+  const Nanoseconds step = kInstruction / shared; // two cores do twice as much in the same time
   // Everything else sees these through the members.
   const auto save = [&] { top = static_cast<std::size_t>(s - cells.data()), ip = at_, time = now, budget = left; };
   const auto address = [&](const Cell &c) { return static_cast<std::uint32_t>(c.whole); };
@@ -908,7 +1197,7 @@ void Machine::State::execute(Nanoseconds until, std::uint64_t &budget) {
   try {
     while (now < until && left > 0) {
       const Instruction &i = code[at_++];
-      now += kInstruction;
+      now += step;
       --left;
       switch (i.op) {
       case Op::Whole: (s++)->whole = i.value; break;
@@ -1023,7 +1312,7 @@ void Machine::State::execute(Nanoseconds until, std::uint64_t &budget) {
         save();
         current = at_ - 1;
         library(i);
-        if (changed || asking >= 0 || transfer || wait.kind != Wait::Kind::None || !pending.empty()) return;
+        if (changed || asking >= 0 || transfer || wait.kind != Wait::Kind::None || !pending.empty() || reschedule) return;
         s = cells.data() + top, at_ = ip, now = time;
         break;
       }
@@ -1050,7 +1339,7 @@ void Machine::State::library(const Instruction &i) {
   const int given = static_cast<int>(i.form);
   const Nanoseconds cost = timeOf(id);
   // A short one goes on at once, but not past the next change of a pin.
-  const bool isShort = cost < kMicrosecond && time + cost < std::min(toneEnds, portNext);
+  const bool isShort = cost < kMicrosecond && time + cost < nextEvent();
   if (isShort) time += cost;
   top -= i.count;
   Cell *a = cells.data() + top;
@@ -1075,7 +1364,7 @@ void Machine::State::library(const Instruction &i) {
     endPulses(*p);
     if (p->state.mode != PinState::Mode::Input) change(*p, {PinState::Mode::Input});
     asking = static_cast<int>(number);
-    inMillivolts = id == Lib::AnalogReadMilliVolts;
+    question = id == Lib::AnalogReadMilliVolts ? Question::Millivolts : Question::Level;
     return;
   }
   case Lib::AnalogWrite: analogWrite(whole(0), whole(1)); break;
@@ -1173,7 +1462,7 @@ void Machine::State::library(const Instruction &i) {
 
   case Lib::Delay:
     if (inInterrupt) note("delay() must not be used in the function of an interrupt.");
-    return sleep(whole(0) * kMillisecond);
+    return sleep(whole(0) * kMillisecond, false);
   case Lib::DelayMicroseconds: return sleep(whole(0) * kMicrosecond);
   case Lib::Yield: break;
   case Lib::Millis: push(static_cast<std::uint32_t>((time - boot) / kMillisecond)); break;
@@ -1190,16 +1479,148 @@ void Machine::State::library(const Instruction &i) {
     wait = {Kind::Pulse, time + timeout * kMicrosecond, static_cast<int>(number), high == level ? 0 : 1, level};
     return;
   }
+  case Lib::TouchRead: {
+    const std::int64_t number = whole(0);
+    Pin *p = find(number);
+    if (p && std::find(board.touch.begin(), board.touch.end(), number) == board.touch.end()) {
+      note(board.touch.empty() ? "This board cannot feel a touch. touchRead() needs an ESP32, ESP32-S2 or ESP32-S3." : name(number) + " cannot feel a touch. touchRead() works at GPIO " + Board::list({board.touch.begin(), board.touch.end()}) + ".");
+      p = nullptr;
+    }
+    if (!p) {
+      push(0);
+      break;
+    }
+    endPulses(*p);
+    if (p->state.mode != PinState::Mode::Input) change(*p, {PinState::Mode::Input});
+    asking = static_cast<int>(number);
+    question = Question::Touch;
+    return;
+  }
+
+  case Lib::TaskCreate: push(createTask(address(0), textAt(address(1)), whole(2), whole(3), whole(4), address(5), whole(6))); break;
+  case Lib::TaskChange: {
+    Task &t = findTask(address(0));
+    reschedule = true;
+    if (whole(1) == 0) t.priority = std::clamp<std::int64_t>(whole(2), 0, 24);
+    else if (whole(1) == 2) t.isSuspended = false;
+    else if (inInterrupt && &t == task) note("The function of an interrupt cannot stop the task that it interrupts.");
+    else if (whole(1) == 1) t.isSuspended = true;
+    else return endTask(t);
+    return;
+  }
+  case Lib::TaskInfo: {
+    const Task &t = findTask(address(0));
+    push(whole(1) == 0 ? t.priority : whole(1) == 1 ? t.on : whole(1) == 2 ? static_cast<std::int64_t>(tasks.size()) : t.handle);
+    break;
+  }
+  case Lib::TaskName: push(newText(findTask(address(0)).name)); break;
+  case Lib::TaskDelay:
+    if (inInterrupt) note("vTaskDelay() must not be used in the function of an interrupt.");
+    sleep(whole(0) == 0 ? 0 : tickAfter(whole(0)) - time, false);
+    return;
+  case Lib::Critical:
+    critical = std::max(0, critical + (whole(0) != 0 ? 1 : -1));
+    interruptsOn = critical == 0;
+    break;
+  case Lib::Notify: {
+    if (address(0) == 0) throw Fault{"There is no such task. Was it created, and is it still there?"};
+    Task &t = findTask(address(0));
+    const auto value = address(1);
+    const std::int64_t action = whole(2);
+    if (action == 4 && t.isNoticed) {
+      push(0);
+      break;
+    }
+    if (action == 1) t.notice |= value;
+    if (action == 2) ++t.notice;
+    if (action >= 3) t.notice = value;
+    t.isNoticed = reschedule = true;
+    push(1);
+    break;
+  }
+  case Lib::NotifyTake: block({.kind = Kind::Notice, .phase = whole(0) != 0 ? 2 : 1}, whole(1)); break;
+  case Lib::NotifyWait:
+    if (!task->isNoticed) task->notice &= ~address(0);
+    block({.kind = Kind::Notice, .queue = address(1), .place = address(2)}, whole(3));
+    break;
+  case Lib::QueueCreate: {
+    const std::uint64_t bytes = bits(whole(0)) * bits(whole(1));
+    if (whole(0) == 0) throw Fault{"A queue needs a length of at least 1."};
+    const std::uint32_t made = bytes > kHeapBytes ? 0 : allocate(bytes, false);
+    if (made != 0) queues[made] = {static_cast<Queue::Kind>(whole(2) & 3), address(0), address(1), 0, std::min(address(3), address(0))};
+    push(made);
+    break;
+  }
+  case Lib::QueueDelete:
+    findQueue(address(0));
+    queues.erase(address(0));
+    giveBack(address(0));
+    reschedule = true;
+    break;
+  case Lib::QueuePut:
+    findQueue(address(0));
+    if (const Wait w{.kind = Kind::Put, .phase = static_cast<int>(whole(2)), .queue = address(0), .place = address(1)}; w.phase == 2) push(put(w));
+    else block(w, whole(3));
+    break;
+  case Lib::QueueTake: {
+    Queue &q = findQueue(address(0));
+    if (q.kind >= Queue::Kind::Mutex && q.holder == task && q.count == 0) {
+      if (q.kind == Queue::Kind::Recursive) {
+        ++q.depth;
+        push(1);
+        break;
+      }
+      note("The task " + task->name + " has this mutex already and waits for itself. Is xSemaphoreGive() missing?");
+    }
+    block({.kind = Kind::Take, .phase = static_cast<int>(whole(2)), .queue = address(0), .place = address(1)}, whole(3));
+    break;
+  }
+  case Lib::QueueInfo: {
+    Queue &q = findQueue(address(0));
+    push(whole(1) == 0 ? q.count : q.capacity - q.count);
+    if (whole(1) == 2) q.count = 0, reschedule = true;
+    break;
+  }
+
+  case Lib::Alarm: { // number or -1, function, value, nanoseconds, again and again, period if it is another one
+    std::int64_t number = whole(0);
+    if (number < 0 || number >= static_cast<std::int64_t>(alarms.size())) {
+      const auto unused = std::find_if(alarms.begin(), alarms.end(), [](const Alarm &alarm) { return !alarm.isUsed; });
+      number = unused - alarms.begin();
+      if (alarms.size() >= kAlarms && unused == alarms.end()) throw Fault{"These are too many timers. Is one made again and again?"};
+      if (unused == alarms.end()) alarms.emplace_back();
+    }
+    const Nanoseconds first = std::max<std::int64_t>(whole(3), kMicrosecond), period = whole(5) > 0 ? std::max<std::int64_t>(whole(5), kMicrosecond) : whole(4) != 0 ? first : 0;
+    alarms[static_cast<std::size_t>(number)] = {{address(1), whole(2), true}, time + first, period, true};
+    findAlarmNext();
+    push(number);
+    break;
+  }
+  case Lib::AlarmStop:
+  case Lib::AlarmDelete:
+    if (whole(0) >= 0 && whole(0) < static_cast<std::int64_t>(alarms.size())) {
+      Alarm &alarm = alarms[static_cast<std::size_t>(whole(0))];
+      std::erase(pending, alarm.call);
+      alarm.next = kNever;
+      if (id == Lib::AlarmDelete) alarm = {};
+      findAlarmNext();
+    }
+    break;
+  case Lib::Nanoseconds: push(time - boot); break;
+
   case Lib::AttachInterrupt:
+  case Lib::AttachInterruptArg:
     if (Pin *p = find(whole(0))) {
-      if (whole(2) == 4 || whole(2) == 5) note("ONLOW and ONHIGH act like FALLING and RISING in the simulator.");
-      p->handler = static_cast<std::uint32_t>(whole(1));
-      p->edge = whole(2) == 4 ? 2 : whole(2) == 5 ? 1 : static_cast<int>(whole(2) & 3);
+      const bool hasValue = id == Lib::AttachInterruptArg;
+      const std::int64_t mode = whole(hasValue ? 3 : 2);
+      if (mode == 4 || mode == 5) note("ONLOW and ONHIGH act like FALLING and RISING in the simulator.");
+      p->handler = {address(1), hasValue ? whole(2) : 0, hasValue};
+      p->edge = mode == 4 ? 2 : mode == 5 ? 1 : static_cast<int>(mode & 3);
       if (p->state.mode == PinState::Mode::Off) change(*p, {PinState::Mode::Input});
     }
     break;
   case Lib::DetachInterrupt:
-    if (Pin *p = find(whole(0))) p->handler = 0, p->edge = 0;
+    if (Pin *p = find(whole(0))) p->handler = {}, p->edge = 0;
     break;
   case Lib::NoInterrupts: interruptsOn = false; break;
   case Lib::Interrupts: interruptsOn = true; break;
@@ -1430,7 +1851,7 @@ void Machine::State::library(const Instruction &i) {
     return;
   case Lib::UartFlush: {
     const Port *port = findPort(whole(0));
-    if (const Nanoseconds end = whole(0) == 0 ? serialFree : port ? port->uart.emptyAt() : 0; end > time) return sleep(end - time);
+    if (const Nanoseconds end = whole(0) == 0 ? serialFree : port ? port->uart.emptyAt() : 0; end > time) return sleep(end - time, false);
     break;
   }
   case Lib::UartSize:
@@ -1670,8 +2091,15 @@ Nanoseconds Machine::time() const { return state_->time; }
 Nanoseconds Machine::sleepsUntil() const {
   const State &s = *state_;
   if (s.error) return kNever;
-  if (s.wait.kind == State::Wait::Kind::None || s.interruptWaits() || s.asking >= 0 || s.transfer) return s.time;
-  return std::max(s.time, std::min({s.wait.until, s.toneEnds, s.portNext}));
+  if (s.interruptWaits() || s.asking >= 0 || s.transfer) return s.time;
+  Nanoseconds next = s.nextEvent();
+  for (const auto &t : s.tasks) {
+    const State::Wait &w = s.waitOf(*t);
+    if (t->isSuspended && !(s.inInterrupt && t.get() == s.task)) continue;
+    if (w.kind == State::Wait::Kind::None || state_->isOver(w, *t)) return s.time;
+    next = std::min(next, w.until);
+  }
+  return std::max(s.time, next);
 }
 
 const Board &Machine::board() const { return state_->board; }
@@ -1694,7 +2122,14 @@ void Machine::setLevel(int number, bool high, std::optional<Nanoseconds> since) 
       s.tellPort(static_cast<int>(i));
       s.findPortNext();
     }
-  if (p.handler != 0 && (p.edge & (high ? 1 : 2)) != 0 && std::find(s.pending.begin(), s.pending.end(), p.handler) == s.pending.end()) s.pending.push_back(p.handler);
+  if (p.handler.function != 0 && (p.edge & (high ? 1 : 2)) != 0) s.callLater(p.handler);
+  State::Task &old = *s.task;
+  for (const auto &t : s.tasks) {
+    if (t.get() == &old || t->wait.kind != State::Wait::Kind::Pulse || t->wait.pin != number) continue;
+    s.switchTo(*t);
+    s.pulseChanged(high);
+    s.switchTo(old);
+  }
   if (s.wait.kind == State::Wait::Kind::Pulse && s.wait.pin == number) s.pulseChanged(high);
   else if (s.inInterrupt && s.interrupted.kind == State::Wait::Kind::Pulse && s.interrupted.pin == number) {
     // The answer comes when the interrupt is over, so only its phase can go on.
@@ -1711,12 +2146,16 @@ void Machine::setFloating(int number, bool floating) {
 void Machine::answer(std::optional<double> measured) {
   State &s = *state_;
   if (s.asking < 0) return;
-  if (!measured) s.note("Nothing decides the voltage at " + State::name(s.asking) + ". analogRead() gives 0 here, and any number in a real circuit.");
+  if (!measured && s.question != State::Question::Touch) s.note("Nothing decides the voltage at " + State::name(s.asking) + ". analogRead() gives 0 here, and any number in a real circuit.");
   const double volts = measured.value_or(0);
   s.asking = -1;
   const double most = (1 << kAdcBits) - 1;
   const auto raw = static_cast<std::int64_t>(std::clamp(std::round(volts / s.board.volts * most), 0.0, most));
-  if (s.inMillivolts) s.push(static_cast<std::int64_t>(std::clamp(std::round(volts * 1000), 0.0, s.board.volts * 1000)));
+  if (s.question == State::Question::Touch) { // a finger, or here something that is connected
+    s.push(s.board.touchRises ? (measured ? 120'000 : 20'000) : (measured ? 8 : 70));
+    return s.sleep(timeOf(Lib::TouchRead));
+  }
+  if (s.question == State::Question::Millivolts) s.push(static_cast<std::int64_t>(std::clamp(std::round(volts * 1000), 0.0, s.board.volts * 1000)));
   else s.push(s.readBits <= kAdcBits ? raw >> (kAdcBits - s.readBits) : raw << (s.readBits - kAdcBits));
   s.sleep(timeOf(Lib::AnalogRead));
 }
@@ -1734,7 +2173,7 @@ void Machine::answer(const Reply &reply) {
   const auto finish = [&](Nanoseconds duration) {
     talk.end = s.time + duration;
     s.add(std::move(talk));
-    s.sleep(duration);
+    s.sleep(duration, false);
   };
   if (done.isSpi) {
     const std::size_t count = std::min(done.in, reply.in.size());
@@ -1761,7 +2200,12 @@ void Machine::receive(const std::string &text) {
   s.input += text;
   if (s.input.size() > kSerialInput) s.input.resize(kSerialInput);
   using Kind = State::Wait::Kind;
-  if (s.wait.kind != Kind::None && s.wait.kind != Kind::Time && s.wait.kind != Kind::Pulse && s.wait.kind != Kind::Port) s.wait.until = s.time + s.serialTimeout, s.finishRead(false);
+  State::Task &old = *s.task;
+  for (const auto &t : s.tasks) {
+    s.switchTo(*t);
+    if (s.wait.kind >= Kind::ReadString && s.wait.kind <= Kind::ReadReal) s.wait.until = s.time + s.serialTimeout, s.finishRead(false);
+  }
+  s.switchTo(old);
 }
 
 std::vector<Machine::Port> Machine::ports() const {
