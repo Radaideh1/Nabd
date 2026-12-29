@@ -30,7 +30,7 @@ add_executable(unit_tests
   devices_test.cpp
   uart_test.cpp
   displays_test.cpp
-  gates_test.cpp
+  gates_test.cpp gauge_test.cpp
   instruments_test.cpp
   logic_test.cpp
   mcu_board_test.cpp mcu_class_test.cpp
@@ -44,7 +44,7 @@ add_executable(unit_tests
   timing_test.cpp
   version_test.cpp)
 target_link_libraries(unit_tests PRIVATE analog core io mcu Catch2::Catch2WithMain)
-target_compile_definitions(unit_tests PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(unit_tests PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}" SKETCHES="${CMAKE_CURRENT_SOURCE_DIR}/sketches")
 enable_warnings(unit_tests)
 catch_discover_tests(unit_tests)
 
