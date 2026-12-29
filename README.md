@@ -53,7 +53,9 @@ To start with a finished circuit, open one under File > Examples.
   need different addresses: double-click one. Try File > Examples > Sensors with a program, "Movement, weight and weather with a program", and "Serial ports, SPI and more pins".
 - The second tab of the Board panel, "Messages on the wires", lists what goes over I²C, SPI and serial ports.
 - A rotary encoder turns by one step with each click at its arrows. A click at the knob presses its button, the next one lets it go.
-- An OLED and two LCDs show what a program writes on them. Try File > Examples > Displays with a program.
+- OLEDs, LCDs, colour displays, digits, LED matrices and LED strips show what a program writes on them. Try File > Examples > Displays with a program.
+- What a program keeps on an SD card, in a memory chip or in the board is still there after a reset. The tab "Stored data" shows it.
+  Try File > Examples > Clocks and storage with a program.
 - Servos and stepper motors show where they stand, and motors that turn without end show their speed; the slider of a stepper motor is its load. Drivers such as L298N or A4988 join them to a
   board. Point at one that does nothing to see why. Try File > Examples > Motors with a program.
 - Press F2 to name the selected component. The right mouse button opens a menu.

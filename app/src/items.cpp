@@ -45,7 +45,12 @@ QString caption(const io::Component &c) {
   if (const analog::PartType *part = analog::findPartType(c.type))
     for (std::size_t i = 0; i < part->parameters.size() && i < c.values.size(); ++i)
       if (part->parameters[i].important || c.values[i] != part->parameters[i].standard) values << QString::fromStdString(analog::formatValue(c.values[i], part->parameters[i].unit));
-  const QString name = QString::fromStdString(c.label), value = values.join(", ");
+  const QString name = QString::fromStdString(c.label);
+  QString value = values.join(", ");
+  if ((c.type == "ds1307" || c.type == "ds3231") && !values.isEmpty() && c.values.size() == 5) { // the date at which it begins
+    const auto part = [&c](std::size_t i) { return static_cast<int>(c.values[i]); };
+    value = QString::asprintf("%04d-%02d-%02d %02d:%02d", part(0), part(1), part(2), part(3), part(4));
+  }
   return name.isEmpty() || value.isEmpty() ? name + value : name + "  " + value;
 }
 

@@ -912,9 +912,20 @@ void loop() {
   return d.doc;
 }
 
-Document readButton() {
+// An LED and a button.
+Document buttonAndLight(const char *code) {
   Drawing d;
-  const ItemId board = addBoard(d, {0, 0}, R"(// Each press of the button turns the LED on or off.
+  const ItemId board = addBoard(d, {0, 0}, code);
+  addLight(d, board);
+  const ItemId button = d.addAnalog("pushcontact", {16, 14}, 0, {}, "Button");
+  d.wire(board, kPin15, button, 0);
+  for (const auto &[id, c] : std::map(d.doc.components))
+    if (c.type == "ground") d.wire(button, 1, id, 0);
+  return d.doc;
+}
+
+Document readButton() {
+  return buttonAndLight(R"(// Each press of the button turns the LED on or off.
 const int led = 2;
 const int button = 15;
 
@@ -938,12 +949,6 @@ void loop() {
   delay(20);  // a real button bounces for a few milliseconds
 }
 )");
-  addLight(d, board);
-  const ItemId button = d.addAnalog("pushcontact", {16, 14}, 0, {}, "Button");
-  d.wire(board, kPin15, button, 0);
-  for (const auto &[id, c] : std::map(d.doc.components))
-    if (c.type == "ground") d.wire(button, 1, id, 0);
-  return d.doc;
 }
 
 // An LED and a potentiometer.
@@ -2285,6 +2290,701 @@ void loop() {
   return d.doc;
 }
 
+// --- Clocks, storage and the later displays ---
+
+// Right of the board each signal has a column of its own, and all modules have
+// their pins right of these. Rows of pins with odd numbers never meet those of the board.
+constexpr int kGndLane = 10, kPlusLane = 12, kSclLane = 14, kSdaLane = 16, kMosiLane = 18, kMisoLane = 20, kSckLane = 22, kCsLane = 24, kDcLane = 26, kRstLane = 28, kMoreLane = 30, kFiveLane = 32, kModules = 33;
+
+ItemId addModule(Drawing &d, const char *type, int y, std::vector<double> values = {}) { return d.addAnalog(type, {kModules - findSymbol(type)->pins({})[0].position.x, y}, 0, std::move(values)); }
+void lane(Drawing &d, ItemId board, std::uint32_t pin, ItemId part, std::uint32_t partPin, int x) {
+  const int from = edit::routeEnd(d.doc, WireEnd::ofPin(board, pin)).point.y, to = edit::routeEnd(d.doc, WireEnd::ofPin(part, partPin)).point.y;
+  path(d, board, pin, part, partPin, {{x, from}, {x, to}});
+}
+// The 5 V are at the other side of the board and go around below it.
+void fiveVolts(Drawing &d, ItemId board, ItemId part, std::uint32_t partPin) {
+  path(d, board, kFiveVoltPin, part, partPin, {{-11, 14}, {-11, 18}, {kFiveLane, 18}, {kFiveLane, edit::routeEnd(d.doc, WireEnd::ofPin(part, partPin)).point.y}});
+}
+void plusAndGround(Drawing &d, ItemId board, ItemId part, bool isFive, std::uint32_t plus = 0, std::uint32_t ground = 1) {
+  if (isFive) fiveVolts(d, board, part, plus);
+  else lane(d, board, kSupplyPin, part, plus, kPlusLane);
+  lane(d, board, kGroundPin, part, ground, kGndLane);
+}
+ItemId addWithI2c(Drawing &d, ItemId board, const char *type, int y, bool isFive = false) {
+  const ItemId id = addModule(d, type, y);
+  plusAndGround(d, board, id, isFive);
+  lane(d, board, kPin22, id, 2, kSclLane);
+  lane(d, board, kPin21, id, 3, kSdaLane);
+  return id;
+}
+// VCC, GND, CS, RST, DC, SDA, SCK and LED
+ItemId addTft(Drawing &d, ItemId board, const char *type, int y) {
+  const ItemId id = addModule(d, type, y);
+  plusAndGround(d, board, id, false);
+  lane(d, board, kPin5, id, 2, kCsLane);
+  lane(d, board, kPin17, id, 3, kRstLane);
+  lane(d, board, kPin16, id, 4, kDcLane);
+  lane(d, board, kPin23, id, 5, kMosiLane);
+  lane(d, board, kPin18, id, 6, kSckLane);
+  lane(d, board, kSupplyPin, id, 7, kPlusLane);
+  return id;
+}
+// VCC, GND, DIN, CS and CLK
+ItemId addShifted(Drawing &d, ItemId board, const char *type, int y) {
+  const ItemId id = addModule(d, type, y);
+  plusAndGround(d, board, id, true);
+  lane(d, board, kPin23, id, 2, kMosiLane);
+  lane(d, board, kPin5, id, 3, kCsLane);
+  lane(d, board, kPin18, id, 4, kSckLane);
+  return id;
+}
+// From GPIO 4 to ground.
+ItemId addButton(Drawing &d, ItemId board, int y, const char *label) {
+  const ItemId id = d.addAnalog("pushcontact", {kModules + 3, y}, 0, {}, label);
+  lane(d, board, kPin4, id, 0, kMoreLane);
+  d.toGround(id, 1, {kModules + 10, y + 3});
+  return id;
+}
+
+Document weatherOnCard() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Shows the weather and writes it to an SD card, together with the time.
+#include <Wire.h>
+#include <SPI.h>
+#include <SD.h>
+#include <RTClib.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SH110X.h>
+#include <Adafruit_BME280.h>
+
+const int cardSelect = 5;
+const char *fileName = "/weather.csv";
+const unsigned long pause = 5000;  // between two lines, in milliseconds
+
+RTC_DS3231 rtc;
+Adafruit_BME280 air;
+Adafruit_SH1106G display(128, 64, &Wire, -1);
+
+bool cardReady = false;
+int lines = 0;  // of measurements on the card
+unsigned long last = 0;
+
+// The lines that are there from the last time, without the first one.
+int countLines() {
+  File file = SD.open(fileName);
+  int count = 0;
+  while (file.available()) {
+    if (file.read() == '\n') count++;
+  }
+  file.close();
+  return count - 1;
+}
+
+void setup() {
+  Serial.begin(115200);
+  display.begin(0x3C, true);
+  display.setTextColor(SH110X_WHITE);
+  if (!rtc.begin()) Serial.println("No clock found");
+  if (!air.begin(0x76)) Serial.println("No BME280 found");
+
+  cardReady = SD.begin(cardSelect);
+  if (!cardReady) {
+    Serial.println("No SD card found");
+  } else if (SD.exists(fileName)) {
+    lines = countLines();
+    Serial.printf("%d lines are on the card already\n", lines);
+  } else {
+    File file = SD.open(fileName, FILE_WRITE);  // begins a new file
+    file.println("time;celsius;humidity;hPa");
+    file.close();
+    Serial.println("A new file begins");
+  }
+  writeLine();
+}
+
+void writeLine() {
+  if (!cardReady) return;
+  String line = rtc.now().timestamp() + ";" + String(air.readTemperature(), 1) + ";" + String(air.readHumidity(), 0) + ";" + String(air.readPressure() / 100, 0);
+  File file = SD.open(fileName, FILE_APPEND);  // writes behind what is there
+  if (file.println(line) > 0) lines++;
+  file.close();
+  Serial.println(line);
+}
+
+void show() {
+  DateTime now = rtc.now();
+  display.clearDisplay();
+  display.setTextSize(1);
+  display.setCursor(0, 0);
+  display.printf("%04d-%02d-%02d  %02d:%02d:%02d", now.year(), now.month(), now.day(), now.hour(), now.minute(), now.second());
+  display.setTextSize(2);
+  display.setCursor(0, 18);
+  display.printf("%.1f %cC", air.readTemperature(), 247);
+  display.setTextSize(1);
+  display.setCursor(0, 40);
+  display.printf("%.0f %%  %.0f hPa", air.readHumidity(), air.readPressure() / 100);
+  display.setCursor(0, 56);
+  if (cardReady) display.printf("%d lines on the card", lines);
+  else display.print("No SD card");
+  display.display();
+}
+
+void loop() {
+  if (millis() - last >= pause) {
+    last += pause;
+    writeLine();
+  }
+  show();
+  delay(200);
+}
+)");
+  addWithI2c(d, board, "sh1106", -18);
+  addWithI2c(d, board, "bme280", -4);
+  addWithI2c(d, board, "ds3231", 9);
+  const ItemId card = addModule(d, "sdcard", 24);
+  plusAndGround(d, board, card, false);
+  lane(d, board, kPin18, card, 2, kSckLane);
+  lane(d, board, kPin19, card, 3, kMisoLane);
+  lane(d, board, kPin23, card, 4, kMosiLane);
+  lane(d, board, kPin5, card, 5, kCsLane);
+  return d.doc;
+}
+
+Document clockWithDigits() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// A clock. The DS1307 counts the time, the four digits show it.
+#include <Wire.h>
+#include <RTClib.h>
+#include <TM1637Display.h>
+
+const int button = 4;
+RTC_DS1307 rtc;
+TM1637Display digits(18, 19);  // CLK, DIO. It gets 3.3 V, because it holds both wires at its supply.
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(button, INPUT_PULLUP);
+  digits.setBrightness(5);
+  if (!rtc.begin()) Serial.println("No DS1307 found. It needs 5 V.");
+  // To set the clock:  rtc.adjust(DateTime(2027, 5, 31, 8, 30, 0));
+}
+
+void loop() {
+  DateTime now = rtc.now();
+  int number = now.hour() * 100 + now.minute();
+  if (digitalRead(button) == LOW) number = now.minute() * 100 + now.second();
+  // The colon is on in every second half of a second.
+  uint8_t colon = millis() / 500 % 2 ? 0b01000000 : 0;
+  digits.showNumberDecEx(number, colon, true);
+  delay(100);
+}
+)");
+  addWithI2c(d, board, "ds1307", -9, true);
+  const ItemId digits = addModule(d, "tm1637", 6);
+  plusAndGround(d, board, digits, false, 2, 3);
+  lane(d, board, kPin18, digits, 0, kSckLane);
+  lane(d, board, kPin19, digits, 1, kMisoLane);
+  addButton(d, board, 21, "Seconds");
+  return d.doc;
+}
+
+Document counterThatRemembers() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Counts visitors. The number is kept in the AT24C32, also without power.
+#include <Wire.h>
+#include <LedControl.h>
+
+const int memory = 0x57;  // address of the AT24C32
+const int button = 4;
+LedControl digits(23, 18, 5);  // DIN, CLK, CS
+
+long visitors = 0;
+int before = HIGH;
+
+// A long has four bytes, and each byte has its own place in the memory.
+void save(long value) {
+  Wire.beginTransmission(memory);
+  Wire.write(0);  // the place has two bytes
+  Wire.write(0);
+  for (int i = 0; i < 4; i++) Wire.write(value >> (8 * i) & 0xFF);
+  Wire.endTransmission();
+  delay(10);  // the chip needs up to 10 ms to write
+}
+
+long load() {
+  Wire.beginTransmission(memory);
+  Wire.write(0);
+  Wire.write(0);
+  Wire.endTransmission();
+  Wire.requestFrom(memory, 4);
+  long value = 0;
+  for (int i = 0; i < 4; i++) value |= (long)Wire.read() << (8 * i);
+  return value;
+}
+
+void show(long value) {
+  for (int place = 0; place < 8; place++) {
+    if (value > 0 || place == 0) digits.setDigit(0, place, value % 10, false);
+    else digits.setChar(0, place, ' ', false);
+    value /= 10;
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  Wire.begin();
+  pinMode(button, INPUT_PULLUP);
+  digits.shutdown(0, false);  // it sleeps after power on
+  digits.setIntensity(0, 8);
+  visitors = load();
+  if (visitors < 0) visitors = 0;  // a new chip is full of 0xFF
+  Serial.printf("We begin with %ld\n", visitors);
+  show(visitors);
+}
+
+void loop() {
+  int now = digitalRead(button);
+  if (before == HIGH && now == LOW) {
+    visitors++;
+    save(visitors);
+    show(visitors);
+  }
+  before = now;
+  delay(20);
+}
+)");
+  addWithI2c(d, board, "at24c32", -8);
+  addShifted(d, board, "max7219digits", 5);
+  addButton(d, board, 21, "Visitor");
+  return d.doc;
+}
+
+Document recorder() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Records the voltage of the knob in a flash memory and draws it.
+// The display and the memory share the wires of SPI. Each has its own CS.
+#include <SPI.h>
+#include <SPIMemory.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_ILI9341.h>
+
+const int knob = 34, button = 15;
+const int displaySelect = 5, flashSelect = 4;
+const int count = 240;  // one value for each column
+
+Adafruit_ILI9341 tft(displaySelect, 16, 17);  // CS, DC, RST
+SPIFlash flash(flashSelect);
+uint8_t values[count];
+
+int rowOf(int value) { return 310 - value * 270 / 255; }
+
+void drawTitle(const char *text) {
+  tft.fillScreen(ILI9341_BLACK);
+  tft.setCursor(5, 5);
+  tft.print(text);
+  tft.drawFastHLine(0, 311, 240, ILI9341_DARKGREY);
+}
+
+void drawPart(int i) {
+  if (i > 0) tft.drawLine(i - 1, rowOf(values[i - 1]), i, rowOf(values[i]), ILI9341_GREEN);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(button, INPUT_PULLUP);
+  // Both must be HIGH before the first message, or both chips listen to it.
+  pinMode(displaySelect, OUTPUT);
+  digitalWrite(displaySelect, HIGH);
+  pinMode(flashSelect, OUTPUT);
+  digitalWrite(flashSelect, HIGH);
+  tft.begin();
+  tft.setTextSize(2);
+  tft.setTextColor(ILI9341_WHITE);
+  if (!flash.begin()) Serial.println("No flash memory found");
+
+  flash.readByteArray(0, values, count);
+  if (values[0] == 255) {  // that is how empty flash looks
+    drawTitle("Nothing recorded yet");
+  } else {
+    drawTitle("Recorded before");
+    for (int i = 0; i < count; i++) drawPart(i);
+  }
+}
+
+void loop() {
+  if (digitalRead(button) == LOW) {
+    drawTitle("Recording...");
+    for (int i = 0; i < count; i++) {
+      values[i] = min(analogRead(knob) / 16, 254);
+      drawPart(i);
+      delay(10);
+    }
+    flash.eraseSector(0);  // flash must be empty before it is written
+    flash.writeByteArray(0, values, count);
+    tft.fillRect(0, 0, 240, 25, ILI9341_BLACK);
+    tft.setCursor(5, 5);
+    tft.print("Saved");
+    Serial.println("Saved");
+  }
+  delay(20);
+}
+)");
+  addTft(d, board, "ili9341", -10);
+  const ItemId flash = addModule(d, "w25q80", 14);
+  plusAndGround(d, board, flash, false);
+  lane(d, board, kPin4, flash, 2, kMoreLane);
+  lane(d, board, kPin19, flash, 3, kMisoLane);
+  lane(d, board, kPin23, flash, 4, kMosiLane);
+  lane(d, board, kPin18, flash, 5, kSckLane);
+  addKnob(d, board);
+  const ItemId button = d.addAnalog("pushcontact", {kModules + 3, 25}, 0, {}, "Record");
+  lane(d, board, kPin15, button, 0, kModules - 2);
+  d.toGround(button, 1, {kModules + 10, 28});
+  return d.doc;
+}
+
+Document calculator() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// A calculator. A is +, B is -, C is x, D is :, # is = and * clears.
+#include <Keypad.h>
+#include <LiquidCrystal.h>
+
+char keys[4][4] = {{'1', '2', '3', '+'}, {'4', '5', '6', '-'}, {'7', '8', '9', 'x'}, {'*', '0', '=', ':'}};
+byte rowPins[4] = {13, 12, 14, 27};
+byte columnPins[4] = {26, 25, 33, 32};
+Keypad pad = Keypad(makeKeymap(keys), rowPins, columnPins, 4, 4);
+
+LiquidCrystal lcd(23, 22, 21, 19, 18, 5);  // RS, E, D4, D5, D6, D7
+
+String text = "";    // the number that is typed now
+double first = 0;
+char sign = ' ';     // what to do with both numbers
+
+void setup() {
+  lcd.begin(16, 2);
+  lcd.print("Calculator");
+}
+
+double result(double a, double b) {
+  switch (sign) {
+    case '+': return a + b;
+    case '-': return a - b;
+    case 'x': return a * b;
+    case ':': return a / b;
+  }
+  return b;
+}
+
+void showLine(int row, String line) {
+  lcd.setCursor(0, row);
+  lcd.print(line);
+  for (int i = line.length(); i < 16; i++) lcd.print(' ');
+}
+
+void loop() {
+  char key = pad.getKey();
+  if (!key) return;
+
+  if (key == '*') {
+    text = "";
+    first = 0;
+    sign = ' ';
+    showLine(0, "");
+    showLine(1, "0");
+  } else if (isDigit(key)) {
+    if (text.length() < 9) text += key;
+    showLine(1, text);
+  } else {
+    if (key != '=' && text == "") {  // only another sign
+      sign = key;
+    } else {
+      double second = text.toDouble();
+      if (sign == ':' && second == 0) {
+        showLine(1, "Not by zero!");
+        text = "";
+        return;
+      }
+      first = result(first, second);
+      sign = key == '=' ? ' ' : key;
+      text = "";
+    }
+    String shown = first == (long)first ? String((long)first) : String(first, 4);
+    showLine(0, sign == ' ' ? String("= ") + shown : shown + " " + sign);
+    showLine(1, sign == ' ' ? shown : String(""));
+    if (sign == ' ') first = 0;
+  }
+}
+)");
+  // Each wire has one corner, and none of them cross.
+  const ItemId pad = d.addAnalog("keypad", {-34, -16});
+  for (std::uint32_t i = 0; i < 8; ++i) path(d, pad, i, board, 12 - i, {{-41 + 2 * static_cast<int>(i), 10 - 2 * static_cast<int>(i)}});
+  const ItemId lcd = d.addAnalog("lcd1602p", {26, -34});
+  const std::pair<std::uint32_t, std::uint32_t> wires[] = {{kPin23, 3}, {kPin22, 5}, {kPin21, 10}, {kPin19, 11}, {kPin18, 12}, {kPin5, 13}};
+  for (const auto &[from, to] : wires) {
+    const int x = edit::routeEnd(d.doc, WireEnd::ofPin(lcd, to)).point.x, y = edit::routeEnd(d.doc, WireEnd::ofPin(board, from)).point.y;
+    path(d, board, from, lcd, to, {{x, y}});
+  }
+  for (const auto &[pin, x] : {std::pair{0u, 11}, {4u, 19}, {15u, 41}}) path(d, lcd, pin, d.addAnalog("ground", {x, -24}), 0, {});
+  path(d, board, kFiveVoltPin, lcd, 1, {{-11, 14}, {-11, -17}, {13, -17}});
+  path(d, board, kFiveVoltPin, lcd, 14, {{-11, 14}, {-11, -17}, {39, -17}});
+  const ItemId contrast = d.addAnalog("potentiometer", {4, -22}, 3, {10'000}, "Contrast");
+  path(d, contrast, 2, lcd, 2, {{15, -22}});
+  path(d, board, kFiveVoltPin, contrast, 0, {{-11, 14}, {-11, -17}, {4, -17}});
+  path(d, contrast, 1, d.addAnalog("ground", {-1, -29}), 0, {{4, -31}, {-1, -31}});
+  edit::setData(d.doc, contrast, {90});
+  return d.doc;
+}
+
+Document weatherInColours() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// The temperature as a bar whose colour goes from blue to red.
+#include <Wire.h>
+#include <SPI.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7735.h>
+#include <Adafruit_BME280.h>
+
+Adafruit_ST7735 tft(5, 16, 17);  // CS, DC, RST
+Adafruit_BME280 air;
+int before = -1;
+
+void setup() {
+  Serial.begin(115200);
+  if (!air.begin(0x76)) Serial.println("No BME280 found");
+  tft.initR(INITR_BLACKTAB);
+  tft.fillScreen(ST77XX_BLACK);
+  tft.setTextSize(1);
+  tft.setTextColor(ST77XX_CYAN);
+  tft.setCursor(8, 6);
+  tft.print("Temperature");
+  tft.drawRoundRect(48, 48, 32, 104, 6, ST77XX_WHITE);
+}
+
+void loop() {
+  float celsius = air.readTemperature();
+  int height = constrain(map((int)(celsius * 10), -100, 500, 0, 98), 0, 98);  // -10 to 50 degrees
+  if (height != before) {
+    before = height;
+    int warm = height * 255 / 98;
+    uint16_t colour = tft.color565(warm, 40, 255 - warm);
+    tft.fillRect(51, 51, 26, 98 - height, ST77XX_BLACK);
+    tft.fillRect(51, 149 - height, 26, height, colour);
+
+    // The second colour paints over the old number.
+    tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
+    tft.setTextSize(2);
+    tft.setCursor(20, 22);
+    tft.printf("%5.1f %c", celsius, 'C');
+  }
+  delay(200);
+}
+)");
+  addTft(d, board, "st7735", -8);
+  addWithI2c(d, board, "bme280", 12);
+  return d.doc;
+}
+
+Document clockWithHands() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// A clock with hands. Only what moves is drawn again, so nothing flickers.
+#include <Wire.h>
+#include <SPI.h>
+#include <RTClib.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7789.h>
+
+Adafruit_ST7789 tft(5, 16, 17);  // CS, DC, RST
+RTC_DS3231 rtc;
+int before = -1;
+
+// The end of a hand. 60 parts are once around, and 0 is at the top.
+void hand(float part, int length, uint16_t colour) {
+  float angle = part * TWO_PI / 60;
+  tft.drawLine(120, 120, 120 + sin(angle) * length, 120 - cos(angle) * length, colour);
+}
+
+void setup() {
+  Serial.begin(115200);
+  if (!rtc.begin()) Serial.println("No clock found");
+  tft.init(240, 240);
+  tft.fillScreen(ST77XX_BLACK);
+  tft.drawCircle(120, 120, 118, ST77XX_WHITE);
+  for (int i = 0; i < 12; i++) {
+    float angle = i * TWO_PI / 12;
+    tft.fillCircle(120 + sin(angle) * 106, 120 - cos(angle) * 106, i % 3 ? 2 : 5, ST77XX_YELLOW);
+  }
+}
+
+void draw(int now, bool visible) {  // seconds since midnight
+  hand(now % 60, 95, visible ? ST77XX_RED : ST77XX_BLACK);
+  hand(now % 3600 / 60.0, 85, visible ? ST77XX_WHITE : ST77XX_BLACK);
+  hand(now % 43200 / 720.0, 55, visible ? ST77XX_CYAN : ST77XX_BLACK);
+}
+
+void loop() {
+  DateTime time = rtc.now();
+  int now = time.hour() * 3600 + time.minute() * 60 + time.second();
+  if (now != before) {
+    if (before >= 0) draw(before, false);
+    draw(now, true);
+    before = now;
+  }
+  delay(50);
+}
+)");
+  addTft(d, board, "st7789", -8);
+  d.doc.components.at(addWithI2c(d, board, "ds3231", 13)).values = {2027, 1, 1, 10, 9};
+  return d.doc;
+}
+
+Document movingText() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Text that moves over four matrices with 8 x 8 LEDs each.
+#include <SPI.h>
+#include <MD_Parola.h>
+#include <MD_MAX72xx.h>
+
+const int knob = 34;
+MD_Parola text(MD_MAX72XX::FC16_HW, 5, 4);  // kind of module, CS, how many
+
+void setup() {
+  text.begin();
+  text.setIntensity(5);  // 0 to 15
+  text.displayClear();
+  text.displayScroll("Hello from the ESP32!", PA_LEFT, PA_SCROLL_LEFT, 40);
+}
+
+void loop() {
+  text.setSpeed(map(analogRead(knob), 0, 4095, 100, 10));  // milliseconds for each step
+  if (text.displayAnimate()) text.displayReset();  // once more from the right
+}
+)");
+  addShifted(d, board, "max7219x4", -9);
+  addKnob(d, board);
+  return d.doc;
+}
+
+Document dice() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// An electronic die on a matrix of 8 x 8 LEDs.
+#include <LedControl.h>
+
+const int button = 4;
+LedControl matrix(23, 18, 5);  // DIN, CLK, CS
+
+// Each row of dots is a byte. The points of a die have 2 x 2 dots.
+const byte faces[6][8] = {
+  {0b00000000, 0b00000000, 0b00000000, 0b00011000, 0b00011000, 0b00000000, 0b00000000, 0b00000000},
+  {0b11000000, 0b11000000, 0b00000000, 0b00000000, 0b00000000, 0b00000000, 0b00000011, 0b00000011},
+  {0b11000000, 0b11000000, 0b00000000, 0b00011000, 0b00011000, 0b00000000, 0b00000011, 0b00000011},
+  {0b11000011, 0b11000011, 0b00000000, 0b00000000, 0b00000000, 0b00000000, 0b11000011, 0b11000011},
+  {0b11000011, 0b11000011, 0b00000000, 0b00011000, 0b00011000, 0b00000000, 0b11000011, 0b11000011},
+  {0b11000011, 0b11000011, 0b00000000, 0b11000011, 0b11000011, 0b00000000, 0b11000011, 0b11000011},
+};
+
+int number = 1;
+
+void show(int n) {
+  for (int row = 0; row < 8; row++) matrix.setRow(0, row, faces[n - 1][row]);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(button, INPUT_PULLUP);
+  matrix.shutdown(0, false);  // it sleeps after power on
+  matrix.setIntensity(0, 6);
+  show(number);
+}
+
+void loop() {
+  if (digitalRead(button) == LOW) {
+    while (digitalRead(button) == LOW) {  // rolls as long as it is held
+      number = random(1, 7);
+      show(number);
+      delay(60);
+    }
+    Serial.printf("You have a %d\n", number);
+  }
+  delay(20);
+}
+)");
+  addShifted(d, board, "max7219", -5);
+  addButton(d, board, 21, "Roll");
+  return d.doc;
+}
+
+Document rainbow() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// A rainbow runs over a strip and a ring. The knob sets how bright it is.
+#include <FastLED.h>
+
+const int knob = 34;
+const int count = 24;  // 8 of the strip, then 16 of the ring
+CRGB leds[count];
+uint8_t hue = 0;
+
+void setup() {
+  FastLED.addLeds<WS2812B, 4, GRB>(leds, count);
+}
+
+void loop() {
+  fill_rainbow(leds, count, hue, 256 / count);
+  FastLED.setBrightness(map(analogRead(knob), 0, 4095, 5, 120));
+  FastLED.show();  // only now the LEDs change
+  hue += 3;
+  delay(20);
+}
+)");
+  const ItemId strip = addModule(d, "ws2812strip", -9), ring = addModule(d, "ws2812ring", 13);
+  for (const ItemId part : {strip, ring}) plusAndGround(d, board, part, true);
+  lane(d, board, kPin4, strip, 2, kMoreLane - 2);
+  path(d, strip, 3, ring, 2, {{62, -9}, {62, 1}, {kMoreLane, 1}, {kMoreLane, 13}});
+  addKnob(d, board);
+  return d.doc;
+}
+
+Document settingsThatStay() {
+  return buttonAndLight(R"(// The board remembers how fast it blinks, also after a reset.
+#include <Preferences.h>
+
+const int led = 2;
+const int button = 15;
+const int pauses[] = {1000, 500, 200, 50};
+
+Preferences settings;
+int choice = 0;
+int before = HIGH;
+unsigned long last = 0;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(led, OUTPUT);
+  pinMode(button, INPUT_PULLUP);
+
+  settings.begin("blink");  // a name for all values of this program
+  int starts = settings.getInt("starts", 0) + 1;  // 0 if it is not there yet
+  settings.putInt("starts", starts);
+  choice = settings.getInt("choice", 0);
+  Serial.printf("Start number %d, pause %d ms\n", starts, pauses[choice]);
+}
+
+void loop() {
+  int now = digitalRead(button);
+  if (before == HIGH && now == LOW) {
+    choice = (choice + 1) % 4;
+    settings.putInt("choice", choice);  // only when it changes: flash wears out
+    Serial.printf("Pause %d ms\n", pauses[choice]);
+  }
+  before = now;
+  if (millis() - last >= pauses[choice]) {
+    last = millis();
+    digitalWrite(led, !digitalRead(led));
+  }
+  delay(20);
+}
+)");
+}
+
 const std::vector<Example> &examples() {
   static const char *const gates = QT_TRANSLATE_NOOP("Examples", "Gates");
   static const char *const memory = QT_TRANSLATE_NOOP("Examples", "Memory");
@@ -2297,6 +2997,7 @@ const std::vector<Example> &examples() {
   static const char *const movement = QT_TRANSLATE_NOOP("Examples", "Movement, weight and weather with a program");
   static const char *const wires = QT_TRANSLATE_NOOP("Examples", "Serial ports, SPI and more pins");
   static const char *const displays = QT_TRANSLATE_NOOP("Examples", "Displays with a program");
+  static const char *const storage = QT_TRANSLATE_NOOP("Examples", "Clocks and storage with a program");
   static const char *const motors = QT_TRANSLATE_NOOP("Examples", "Motors with a program");
   static const char *const series74 = QT_TRANSLATE_NOOP("Examples", "74 series");
   static const char *const series4000 = QT_TRANSLATE_NOOP("Examples", "4000 series");
@@ -2443,6 +3144,28 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "The first signs of both lines are drawn by the program. Turn the contrast down and up to see what happens."), thermometerOnLcd},
       {displays, QT_TRANSLATE_NOOP("Examples", "Overview on a large LCD"),
        QT_TRANSLATE_NOOP("Examples", "Four lines show all values at the same time. An LCD needs 5 V, the sensor gets 3.3 V."), overviewOnLcd},
+      {displays, QT_TRANSLATE_NOOP("Examples", "Weather in colours"),
+       QT_TRANSLATE_NOOP("Examples", "Click along the first slider of the BME280: the bar grows and goes from blue to red. The display is an ST7735 with SPI."), weatherInColours},
+      {displays, QT_TRANSLATE_NOOP("Examples", "Calculator"),
+       QT_TRANSLATE_NOOP("Examples", "Click the keys: A is +, B is -, C is times, D is divided by, # is = and * clears. This LCD has a wire for each signal, and its contrast is set by a potentiometer."), calculator},
+      {displays, QT_TRANSLATE_NOOP("Examples", "Moving text"),
+       QT_TRANSLATE_NOOP("Examples", "Four LED matrices with a MAX7219 each. Click along the knob to change the speed."), movingText},
+      {displays, QT_TRANSLATE_NOOP("Examples", "Electronic die"),
+       QT_TRANSLATE_NOOP("Examples", "Hold the button to roll, let it go to stop."), dice},
+      {displays, QT_TRANSLATE_NOOP("Examples", "Rainbow on 24 LEDs"),
+       QT_TRANSLATE_NOOP("Examples", "DOUT of the strip goes to DIN of the ring, so one pin is enough for all. Click along the knob to make them brighter."), rainbow},
+      {storage, QT_TRANSLATE_NOOP("Examples", "Weather station with an SD card"),
+       QT_TRANSLATE_NOOP("Examples", "A line for every five seconds. Click Reset: the lines are still on the card. \"Stored data\" below shows the file."), weatherOnCard},
+      {storage, QT_TRANSLATE_NOOP("Examples", "Settings that stay"),
+       QT_TRANSLATE_NOOP("Examples", "Press the button to blink faster, then click Reset: the board still knows the speed, and counts its starts."), settingsThatStay},
+      {storage, QT_TRANSLATE_NOOP("Examples", "Counter that remembers"),
+       QT_TRANSLATE_NOOP("Examples", "Press the button for each visitor, then click Reset: the AT24C32 kept the number."), counterThatRemembers},
+      {storage, QT_TRANSLATE_NOOP("Examples", "Recorder with a flash memory"),
+       QT_TRANSLATE_NOOP("Examples", "Hold the button for a moment and click along the knob while it records. After a reset the curve comes back from the W25Q80."), recorder},
+      {storage, QT_TRANSLATE_NOOP("Examples", "Clock with four digits"),
+       QT_TRANSLATE_NOOP("Examples", "Hold the button to see minutes and seconds. Double-click the DS1307 to choose the time at which it begins."), clockWithDigits},
+      {storage, QT_TRANSLATE_NOOP("Examples", "Clock with hands"),
+       QT_TRANSLATE_NOOP("Examples", "A DS3231 and a display with 240 x 240 dots. Only the hands are drawn again, so nothing flickers."), clockWithHands},
       {motors, QT_TRANSLATE_NOOP("Examples", "Servo follows a knob"),
        QT_TRANSLATE_NOOP("Examples", "Click along the knob: the servo goes to the same angle. It gets 5 V, because 3.3 V are too little for it."), servoAndKnob},
       {motors, QT_TRANSLATE_NOOP("Examples", "Servo shows a distance"),

@@ -161,6 +161,11 @@ SPI and more pins:
 - Two sensors with the same address work behind a TCA9548A: choose one of its ways, then talk to the sensor.
 - `eCO₂` of SGP30 and CCS811 is calculated from vapours. Only SCD41 and MH-Z19B measure CO₂.
 
+Two chips on the same wires of SPI: make both CS pins an output and HIGH before the first `begin()`. Otherwise the other chip listens too, and the
+Board panel says that two chips are selected. See the example "Recorder with a flash memory".
+
+The module TM1637 holds both of its wires at its supply. Give it 3.3 V, because 5 V there are too much for the pins of an ESP32.
+
 LED strips and rings (WS2812B):
 
 - They need 5 V and GND, and DIN at a pin of the board, directly or with the usual resistor of 330 Ω. DOUT goes to DIN of the next one; the program then counts all of them as one long strip.
