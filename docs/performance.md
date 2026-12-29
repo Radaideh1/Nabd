@@ -103,12 +103,16 @@ An ESP32 board with a program (`board_bench`). The time is what one second of th
 | Servo that moves all the time | 1 ms |
 | Reads an HX711 or a VL53L0X all the time | 4 ms |
 | FastLED: a rainbow on 24 LEDs again and again | 61 ms |
+| ILI9341: fills the screen and writes, again and again | 38 ms |
+| Adds a line to a file on an SD card all the time | 450 ms |
+| Text that moves on four matrices with MAX7219 | 125 ms |
 | Three servos at a PCA9685, 50 Hz | 3 ms |
 | Sixteen LEDs at a PCA9685, each with another brightness, 1000 Hz | 1230 ms |
 | Stepper motor behind an A4988, 1000 steps in a second | 120 ms |
 | DC motor behind an L298N, PWM of 1 kHz | 780 ms |
 
 Measured again after phase 1 (tasks, classes, templates): the programs above are as fast as before.
+Measured again after phase 2 (displays, clocks, memory): as fast as before. A line on the SD card takes the same time after ten seconds as at the beginning, so a longer file does not slow it down.
 
 So most programs that never wait leave about 80 % of the time free or more. What costs time is each real change of a level in the circuit:
 

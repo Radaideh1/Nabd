@@ -54,6 +54,13 @@ void lights(io::Circuit &c) { // 24 at GPIO 4
   add(c, "ws2812strip", {6, 0, 1, 7});
   add(c, "ws2812ring", {6, 0, 7, kNone});
 }
+// On the wires of SPI, with GPIO 5 as CS, and GPIO 4 as DC.
+void screen(io::Circuit &c) { add(c, "ili9341", {3, 0, 4, 3, 1, 14, 12, 3}); }
+void card(io::Circuit &c) { add(c, "sdcard", {3, 0, 12, 13, 14, 4}); }
+void matrix(io::Circuit &c) {
+  add(c, "battery", {6, 0}, {5, 0.1});
+  add(c, "max7219x4", {6, 0, 14, 4, 12});
+}
 void laser(io::Circuit &c) { add(c, "vl53l0x", {3, 0, 5, 4, kNone}); }
 template <std::uint32_t Outputs> void sixteen(io::Circuit &c) {
   std::vector<std::uint32_t> nets{3, 0, 5, 4, kNone};
@@ -85,6 +92,11 @@ constexpr Case kCases[] = {
     {"HX711 all the time", "#include <HX711.h>\nHX711 s; long v; void setup() { s.begin(21, 4); } void loop() { v = s.read(); }", false, nullptr, scale},
     {"VL53L0X all the time", "#include <VL53L0X.h>\nVL53L0X s; int v; void setup() { Wire.begin(); s.init(); s.startContinuous(); } void loop() { v = s.readRangeContinuousMillimeters(); }", false, nullptr, laser},
     {"FastLED, 24 LEDs all the time", "#include <FastLED.h>\nCRGB l[24]; uint8_t h; void setup() { FastLED.addLeds<WS2812B, 4, GRB>(l, 24); } void loop() { fill_rainbow(l, 24, h++, 7); FastLED.show(); }", false, nullptr, lights},
+    {"ILI9341, fills the screen and writes", "#include <Adafruit_ILI9341.h>\nAdafruit_ILI9341 t(5, 4, -1); int n; void setup() { t.begin(); } "
+     "void loop() { t.fillScreen(n % 2 ? ILI9341_RED : ILI9341_BLUE); t.setCursor(0, 0); t.print(n++); }", false, nullptr, screen},
+    {"SD card, a line all the time", "#include <SD.h>\nvoid setup() { SD.begin(5); } void loop() { File f = SD.open(\"/log.txt\", FILE_APPEND); f.println(\"12:00,21.5,40\"); f.close(); }", false, nullptr, card},
+    {"MAX7219, text that moves", "#include <MD_Parola.h>\n#include <SPI.h>\nMD_Parola p(MD_MAX72XX::FC16_HW, 5, 4); void setup() { p.begin(); p.displayText(\"Hello\", PA_LEFT, 20, 0, PA_SCROLL_LEFT, PA_SCROLL_LEFT); } "
+     "void loop() { if (p.displayAnimate()) p.displayReset(); }", false, nullptr, matrix},
     {"two tasks with a queue", "QueueHandle_t q; void a(void *p) { int i = 0; for (;;) { i++; xQueueSend(q, &i, portMAX_DELAY); vTaskDelay(1); } } void b(void *p) { int i; for (;;) { xQueueReceive(q, &i, portMAX_DELAY); digitalWrite(4, i & 64); } } void setup() { pinMode(4, OUTPUT); q = xQueueCreate(4, 4); xTaskCreate(a, \"a\", 2048, NULL, 1, NULL); xTaskCreate(b, \"b\", 2048, NULL, 1, NULL); } void loop() { delay(1000); }", false},
     {"four tasks that never wait", "volatile int n = 0; void a(void *p) { for (;;) n = n * 3 + 1; } void setup() { for (int i = 0; i < 4; i++) xTaskCreate(a, \"a\", 2048, NULL, 1, NULL); } void loop() { delay(1000); }", false},
     {"PCA9685, 3 outputs, 50 Hz", "#include <Adafruit_PWMServoDriver.h>\nAdafruit_PWMServoDriver p; void setup() { p.begin(); p.setPWMFreq(50); for (int i = 0; i < 3; i++) p.setPWM(i, 0, 200 + 100 * i); } void loop() { delay(1000); }", false, nullptr, sixteen<3>},
@@ -113,7 +125,7 @@ int main(int argc, char **argv) {
     nets[25] = 1; // GPIO 4
     nets[29] = 3, nets[19] = 4, nets[16] = 5, nets[22] = 4; // 3.3 V, SDA, SCL, GPIO 5
     const analog::PartType *sensor = test.sensor ? analog::findPartType(test.sensor) : nullptr;
-    if (test.more == converter) nets[19] = kOpen, nets[21] = 12, nets[20] = 13, nets[15] = 14; // GPIO 18, 19, 23
+    if (test.more == converter || test.more == screen || test.more == card || test.more == matrix) nets[19] = kOpen, nets[21] = 12, nets[20] = 13, nets[15] = 14; // GPIO 18, 19, 23
     else if (test.more == gas) nets[22] = kOpen, nets[24] = 16, nets[23] = 15;                  // GPIO 16, 17
     else if (sensor && sensor->pins == 3) nets[19] = nets[16] = kOpen;
     else nets[22] = kOpen;
