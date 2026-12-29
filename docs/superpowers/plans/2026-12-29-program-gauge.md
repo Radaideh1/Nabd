@@ -4,9 +4,9 @@ Written by hand on 2026-12-29 to find what the interpreter does not know. Most o
 the share says nothing about programs in general. It shows progress: after each phase of the [road map](../../roadmap.md) more of them have to be accepted.
 
 "Accepted" means that `mcu::compile()` translated it for the ESP32 and `mcu::Machine` ran it for one second without a mistake. It does not mean that every
-result was compared, and not that the part it talks to exists: 22 needs a strip, which comes in phase 2.
+result was compared, and not that the part it talks to exists.
 
-**Now: 21 of 44,** after phase 1. It began with 9. Phase 2 makes 31, phase 3 makes 38, phase 4 makes 43, phase 5 makes 44.
+**Now: 31 of 44.** It began with 9, phase 1 made 21 and phase 2 made 31. Phase 3 makes 38, phase 4 makes 43, phase 5 makes 44.
 
 They are in `tests/sketches/`, one file each, and `tests/gauge_test.cpp` counts them.
 
@@ -23,19 +23,19 @@ They are in `tests/sketches/`, one file each, and `tests/gauge_test.cpp` counts 
 | 09 | Task | accepted (phase 1) |
 | 10 | Deep sleep | phase 5 |
 | 11 | Hardware timer | accepted (phase 1) |
-| 12 | Preferences | phase 2 |
-| 13 | EEPROM | phase 2 |
+| 12 | Preferences | accepted |
+| 13 | EEPROM | accepted |
 | 14 | Joins a Wi-Fi | phase 3 |
 | 15 | Web server | phase 3 |
 | 16 | MQTT | phase 3 |
 | 17 | JSON | phase 3 |
-| 18 | Clock | phase 2 |
-| 19 | SD card | phase 2 |
-| 20 | LCD with parallel wires | phase 2 |
-| 21 | Key pad | phase 2 |
+| 18 | Clock | accepted |
+| 19 | SD card | accepted |
+| 20 | LCD with parallel wires | accepted |
+| 21 | Key pad | accepted |
 | 22 | LED strip (Adafruit) | accepted |
-| 23 | LED strip (FastLED) | phase 2 |
-| 24 | Colour TFT | phase 2 |
+| 23 | LED strip (FastLED) | accepted |
+| 24 | Colour TFT | accepted |
 | 25 | RFID | phase 4 |
 | 26 | LoRa | phase 4 |
 | 27 | GNSS | phase 4 |
@@ -51,8 +51,8 @@ They are in `tests/sketches/`, one file each, and `tests/gauge_test.cpp` counts 
 | 37 | ESP-NOW | phase 3 |
 | 38 | PID | accepted (phase 1) |
 | 39 | Infrared | phase 4 |
-| 40 | TM1637 | phase 2 |
-| 41 | MAX7219 | phase 2 |
+| 40 | TM1637 | accepted |
+| 41 | MAX7219 | accepted |
 | 42 | A second file | accepted (phase 1) |
 | 43 | `ESP` | accepted |
 | 44 | `sizeof`, single bits | accepted |
