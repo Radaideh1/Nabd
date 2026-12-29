@@ -81,8 +81,18 @@ public:
   virtual std::string_view trouble(const World &) const { return {}; }
 };
 
+inline constexpr std::uint32_t kNoPin = UINT32_MAX;
+struct SpiPins {
+  std::uint32_t clock = kNoPin, in = kNoPin, out = kNoPin, select = kNoPin; // `in`: what the chip hears
+  unsigned modes = 0b1001; // a bit for each that it understands
+};
+struct UartPins {
+  std::uint32_t rx = kNoPin, tx = kNoPin; // `rx`: what the sensor hears
+  double baud = 9600;
+};
+
 struct DeviceType {
-  static constexpr std::uint32_t kNone = UINT32_MAX;
+  static constexpr std::uint32_t kNone = kNoPin;
   std::string_view id = {}; // the same as that of its analog part
   double lowest, highest; // volts of its supply
   std::uint32_t supply, ground; // pins; kNone for what needs no supply. Voltages are counted from `ground`
@@ -91,14 +101,10 @@ struct DeviceType {
   std::unique_ptr<Device> (*make)(std::uint64_t serial) = nullptr; // the number tells two of a kind apart
   bool turns = false; // a servo or a motor
 
-  struct Spi {
-    std::uint32_t clock = kNone, in = kNone, out = kNone, select = kNone; // `in`: what the chip hears
-    unsigned modes = 0b1001; // a bit for each that it understands
-  } spi;
-  struct Uart {
-    std::uint32_t rx = kNone, tx = kNone; // `rx`: what the sensor hears
-    double baud = 9600;
-  } uart;
+  using Spi = SpiPins;
+  using Uart = UartPins;
+  Spi spi = {};
+  Uart uart = {};
   std::uint32_t ways = kNone; // of a switch for I2C: the first of its pins SD0, SC0, SD1, SC1 ...
   std::uint32_t wayCount = 0;
 };
