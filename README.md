@@ -48,12 +48,13 @@ To start with a finished circuit, open one under File > Examples.
   Studio Code or any other editor: each time you save, the board starts with the new version. The Board panel shows mistakes with
   their line, and what the program sends with `Serial.print()`. Try File > Examples > Boards with a program;
   [docs/programs.md](docs/programs.md) lists what programs can use.
-- Sensors and chips for programs (BME280, DHT22, MCP3008 and more, in three groups) are wired to a board and read with their usual libraries, which are built in.
+- Sensors and chips for programs (BME280, DHT22, MCP3008 and more, in five groups) are wired to a board and read with their usual libraries, which are built in.
   Each has a slider for everything it feels, and its light shows that it has power. Two of a kind on one I²C bus
-  need different addresses: double-click one. Try File > Examples > Sensors with a program, and "Serial ports, SPI and more pins".
+  need different addresses: double-click one. Try File > Examples > Sensors with a program, "Movement, weight and weather with a program", and "Serial ports, SPI and more pins".
 - The second tab of the Board panel, "Messages on the wires", lists what goes over I²C, SPI and serial ports.
+- A rotary encoder turns by one step with each click at its arrows. A click at the knob presses its button, the next one lets it go.
 - An OLED and two LCDs show what a program writes on them. Try File > Examples > Displays with a program.
-- Servos and stepper motors show where they stand; the slider of a stepper motor is its load. Drivers such as L298N or A4988 join them to a
+- Servos and stepper motors show where they stand, and motors that turn without end show their speed; the slider of a stepper motor is its load. Drivers such as L298N or A4988 join them to a
   board. Point at one that does nothing to see why. Try File > Examples > Motors with a program.
 - Press F2 to name the selected component. The right mouse button opens a menu.
 - Gates with 3, 4, 6 and 8 inputs are at the end of the list.

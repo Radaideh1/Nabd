@@ -99,6 +99,9 @@ An ESP32 board with a program (`board_bench`). The time is what one second of th
 | Reads an MCP3008 all the time (SPI) | 930 ms |
 | The same with four pins that the program switches itself | 3400 ms |
 | Servo that moves all the time | 1 ms |
+| Reads an HX711 or a VL53L0X all the time | 4 ms |
+| Three servos at a PCA9685, 50 Hz | 3 ms |
+| Sixteen LEDs at a PCA9685, each with another brightness, 1000 Hz | 1230 ms |
 | Stepper motor behind an A4988, 1000 steps in a second | 120 ms |
 | DC motor behind an L298N, PWM of 1 kHz | 780 ms |
 
@@ -109,6 +112,8 @@ So most programs that never wait leave about 80 % of the time free or more. What
   the wall; its results stay the same.
 - A motor with PWM behind an L298N: the current rises and falls a thousand times in a second through six
   diodes. It took 2700 ms before the changes of entry 70 in [decisions.md](decisions.md).
+- Sixteen different outputs of a PCA9685 with 1000 Hz are 17,000 changes in a second. This is the only new part that can be slower than a clock on
+  the wall. With `setPWMFreq(200)`, which is enough for lamps, it needs a fifth of that.
 - Before entry 75 a switched pin cost two to three times as much: 1290 ms for the serial port, 2400 ms and 9770 ms for the MCP3008, 460 ms for the DS18B20.
 
 With automatic speed the window needs a few hundred steps per second, so there is much

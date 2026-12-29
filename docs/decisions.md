@@ -758,3 +758,49 @@ General teaching models. What they leave out:
 - A pin that is an input and an output by turns changes the elements. The last eight shapes of a circuit are kept, so 1-Wire or SPI go between known ones.
 - Parts of the circuit that share only the ground with the pin are not solved again.
 - The results are the same as before. A test compares four hundred switched circuits with new solutions.
+
+## 76. Fourteen parts for step I7
+
+- The palette group "Light, motion and distance" became too long. There are now three: light, colour and gestures; distance, position and motion; weight, turning, flow,
+  wind and rain. The PCA9685 is beside the other chips that give more pins.
+- The laws are those of the data sheets or of the usual tutorials: 27.86 · V^(−1.15) cm for the GP2Y0A21, 7.5 Hz for each L/min for the YF-S201,
+  2.4 km/h and 0.2794 mm for the weather station. For the last two, other makers have other numbers.
+- Sources do not agree whether the output of a YF-S201 is an open collector. Here it switches between 0 V and its supply, so 5 V at a pin of the ESP32 give the warning
+  that protects a real board.
+- The VL53L0X of the original library is a large program that sets hundreds of registers. Ours has the few that both known libraries need for the same results.
+
+## 77. A load cell is a bridge of resistors
+
+- Its four resistors are real parts of the analog circuit, so swapped wires give a negative weight and an open wire gives nonsense, as on a desk.
+- Without a load the bridge is a little out of balance, so that `tare()` has a purpose.
+- The HX711 compares with the voltage that it gives to the load cell. So the weight does not depend on the supply.
+
+## 78. What turns without end
+
+- A device can tell its speed (`Device::speed`), beside its place (`Device::turn`). The window turns the picture with it, never faster than three turns in a second, because
+  the eye could not follow.
+- A rotary encoder has no end, but a slider has one. So its symbol has two arrows for single steps (`Choice::by`), its place goes from 99 to 0, and
+  it always turns on the shorter way.
+- Pulses that come from a movement keep their place in the beat when the speed changes. They do not depend on the slices.
+
+## 79. A brushless motor and its controller are one part
+
+- Between both are three wires with fast switching currents. No student measures there, and it would slow down the simulation a lot.
+- It has to see the pulse for standstill for two seconds before it starts, as the usual controllers do. A program that forgets this gets a message at the part.
+- The speed goes to its new value with a time constant of 0.15 s. The current is calculated anew every 20 ms.
+
+## 80. A chip that sleeps does not disturb the bus
+
+- Before, a chip that refused a message counted as one that answers, so two VL53L0X with one of them held at XSHUT gave the note "answers mix". Now only chips that listen count.
+- The outputs of a PCA9685 change when a message is complete, as it does by default. Its counter runs with whole nanoseconds, so its edges stay exact for any length of time.
+- `imu::Vector<3>` is the only template that the interpreter knows, because every program for the BNO055 has it.
+
+## 81. Wires get their new paths faster
+
+- The random edits of the tests choose from all parts, so fourteen new ones led to other circuits. One of them, with 43 parts and 400 wires in a small place, needed
+  up to two seconds for moving some parts, and a test ran out of time in the Debug build.
+- For each wire that moved, the places of all wires and pins were collected again, up to three times. They are now collected once for an edit, and each new
+  path is written down there.
+- A path that already costs more than the best one is not compared with the remaining wires, and one that was already tried is not tried again.
+- Only pieces of wires that are near each other are compared.
+- Forty random series of edits gave exactly the same documents before and after. The slowest five needed 27 s before and 3.6 s now.

@@ -62,6 +62,12 @@ the same program runs on a real board after installing those in the Arduino soft
 | `Adafruit_AHTX0.h` | temperature, humidity (AHT20) | I²C, 0x38 |
 | `BH1750.h` | light | I²C, 0x23 or 0x5C |
 | `Adafruit_MPU6050.h` | acceleration, rotation | I²C, 0x68 or 0x69 |
+| `Adafruit_ADXL345_U.h` | acceleration | I²C, 0x53 or 0x1D |
+| `Adafruit_BNO055.h`, `utility/imumaths.h` | position in space, in angles or as a quaternion | I²C, 0x28 or 0x29 |
+| `Adafruit_HMC5883_U.h` | compass (HMC5883L) | I²C, 0x1E |
+| `Adafruit_VL53L0X.h`, `VL53L0X.h` | distance with a laser, up to 1.2 m, or 2 m | I²C, 0x29 or one that the program chooses |
+| `HX711.h` | weight, with a load cell | any two |
+| `ESP32Encoder.h`, `Encoder.h` | steps of a rotary encoder, counted with interrupts | any two that can be inputs |
 | `Adafruit_ADS1X15.h` | four voltages with 16 bits (ADS1115) | I²C, 0x48 to 0x4B |
 | `Adafruit_INA219.h` | voltage and current of a load | I²C, 0x40, 0x41, 0x44, 0x45 |
 | `INA226.h` | voltage and current of a load, finer | I²C, 0x40 to 0x4F |
@@ -84,12 +90,13 @@ the same program runs on a real board after installing those in the Arduino soft
 | `SPI.h` | SPI | `SPI.begin()` takes the usual pins, `SPI.begin(sck, miso, mosi, ss)` any others |
 | `Adafruit_SSD1306.h`, `Adafruit_GFX.h` | OLED display with 128 × 64 dots | I²C, 0x3C or 0x3D |
 | `LiquidCrystal_I2C.h` | LCD with 16 × 2 or 20 × 4 letters | I²C, 0x27 or 0x3F |
-| `ESP32Servo.h` | servos SG90 and MG996R | any that can be an output |
+| `ESP32Servo.h` | servos SG90, MG996R and FS90R, brushless motor | any that can be an output |
+| `Adafruit_PWMServoDriver.h` | sixteen servos or lamps (PCA9685) | I²C, 0x40 to 0x4F |
 | `Stepper.h` | stepper motors at two or four pins, `step()` waits | any that can be outputs |
 | `AccelStepper.h` | stepper motors that start and stop softly, also with STEP and DIR | any that can be outputs |
 | `Adafruit_NeoPixel.h` | the RGB LED of a board | `RGB_BUILTIN` |
 
-The HC-SR04 needs no library: `pulseIn()` measures its echo. The ACS712 needs only `analogRead()`. Every sensor can also be used without a library, with `Wire` and the registers of its data sheet.
+The HC-SR04 needs no library: `pulseIn()` measures its echo. The ACS712 and the GP2Y0A21 need only `analogRead()`, and an interrupt counts the pulses of the flow sensor, the anemometer and the rain gauge. Every sensor can also be used without a library, with `Wire` and the registers of its data sheet.
 
 Displays:
 
@@ -125,6 +132,20 @@ SPI and more pins:
 - Two sensors with the same address work behind a TCA9548A: choose one of its ways, then talk to the sensor.
 - `eCO₂` of SGP30 and CCS811 is calculated from vapours. Only SCD41 and MH-Z19B measure CO₂.
 
+Distance, position, weight and weather:
+
+- VL53L0X: `RangeStatus` 4, or 8190 mm, means that nothing is near enough. `startContinuous(100)` measures every 100 ms. Two of them have the same address at first: hold XSHUT of one LOW,
+  give the other a new address with `setAddress()`, then let the first one go.
+- GP2Y0A21: distance in cm = 27.86 · volts^(−1.15), from 10 to 80 cm. Nearer than 6 cm it looks as if it was farther away again.
+- BNO055: `getVector(Adafruit_BNO055::VECTOR_EULER)` gives turn, roll and pitch in degrees. `imu::Vector<3>` works. It needs 0.4 s after its supply comes.
+- HMC5883L: **many modules that are sold under this name have a QMC5883L inside,** with another address and another library.
+- Load cell: E+, E−, A+ and A− go to the pins with the same names of the HX711. `tare()` while it is empty, then `set_scale()`. Here one
+  gram is 429.5 with the usual load cell for 5 kg; on a real one you find the number with a weight that you know. The HX711 measures ten times in a second.
+- Rotary encoder: 20 steps are a turn. SW needs `INPUT_PULLUP`. `attachHalfQuad()` counts 2 for each step, `attachFullQuad()` and `Encoder.h` 4. If it counts
+  the wrong way, swap the two pins.
+- Flow sensor YF-S201: 7.5 pulses in a second for each litre in a minute. It needs 5 V and its pulses have 5 V, so it also needs the two resistors of the HC-SR04.
+- Anemometer: one closing in a second is 2.4 km/h. Rain gauge: each closing is 0.2794 mm. Both are contacts: one wire to the pin with `INPUT_PULLUP`, the other to GND.
+
 **Messages on the wires:** the second tab of the Board panel lists what goes over I²C, SPI and serial ports: the time, the address, the bytes sent (→)
 and received (←), and ✗ if nobody answered. The bits of 1-Wire and of the DHT are not listed there; the curves show them.
 
@@ -133,6 +154,11 @@ Motors:
 - A pin of the board gives 40 mA at most, so a motor always needs a driver. The motor gets its own supply, and all grounds are joined.
 - `Servo.h` is for other boards. On an ESP32 the library is called `ESP32Servo.h`; the functions are the same.
 - A servo gets 5 V. `write(90)` is a pulse of 1472 µs, fifty times in a second. The servo needs time for the way: an SG90 about 0.36 s for half a turn.
+- FS90R: 1500 µs, or `write(90)`, is standstill; `write(0)` and `write(180)` are full speed in both directions.
+- Brushless motor: `attach(pin, 1000, 2000)`, then `writeMicroseconds(1000)` for two seconds, or it does not start. That is a protection of its controller. 2000 µs are
+  full speed. When the pulses stop, it stops too and wants to be started again.
+- PCA9685: `setPWMFreq(50)` for servos, then `writeMicroseconds(number, 1500)`. Its outputs have the voltage of VCC. The servos get their 5 V from a supply
+  of their own; the module here does not have the two extra pins V+ for it. OE is LOW if it is open.
 - 28BYJ-48 with a ULN2003: a whole turn has 2048 steps. Name the pins in the order IN1, **IN3, IN2,** IN4, or the motor only
   shakes. More than about 17 turns in a minute are too fast for it.
 - A4988 and DRV8825: join RESET and SLEEP, or the A4988 does nothing. MS1 to MS3 choose the microsteps, up to 16 (A4988) or 32 (DRV8825).
@@ -160,4 +186,8 @@ Motors:
 - Motors are teaching models. A servo turns with a constant speed and always has enough strength. A stepper motor follows the field of its coils and loses
   steps if it is too fast or its load too large; its coils have a resistance but no inductance, so
   the current of an A4988 or DRV8825 is right at once and its chopping is not shown.
+- The BNO055 finds its calibration by itself in three seconds. A real one has to be moved for that.
+- The field of the earth is 30 µT level and 40 µT down, wherever you are, and no iron is near the compass.
+- `ESP32Encoder.h` counts with interrupts. The real one uses counters of the chip, and needs no time of the program.
+- A brushless motor always has its propeller. Its current grows with the third power of the speed.
 - `analogRead()` has no noise and is linear up to 3.3 V.
