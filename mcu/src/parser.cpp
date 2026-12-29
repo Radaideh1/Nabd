@@ -60,7 +60,10 @@ public:
         const int at = now().line;
         if (now().isName("operator")) operatorName(result);
         else ++at_;
-        keep(function(at, std::move(result), full, ""));
+        Function made = functionOf(at, std::move(result), f.owner.empty() ? full : full.substr(f.owner.size() + 2), f.owner);
+        made.isInside = !f.owner.empty();
+        made.isStatic = f.isStatic, made.isPrivate = f.isPrivate, made.isProtected = f.isProtected;
+        keep(std::move(made));
       });
     });
     return full;
@@ -273,6 +276,8 @@ private:
   struct Template {
     Parameters names = {};
     std::vector<Token> tokens = {};
+    std::string owner = {}; // the class that has this function
+    bool isStatic = false, isPrivate = false, isProtected = false;
   };
   using FunctionTemplate = Template;
   struct ClassTemplate {
@@ -407,6 +412,17 @@ private:
     return all;
   }
 
+  // Of the functions Owner::name in all classes: the one with the most values between
+  // its < >. Which class it is, only the compiler knows.
+  const Parameters &namesFor(const std::string &name) const {
+    const Parameters *most = nullptr;
+    for (const auto &[full, all] : functionTemplates_)
+      if (full.size() > name.size() + 2 && full.ends_with("::" + name))
+        for (const Template &f : all)
+          if (!most || f.names.names.size() > most->names.size()) most = &f.names;
+    return *most;
+  }
+
   // Name<...>, a class made from a template.
   TypeName ofTemplate() {
     const Deeper deeper(*this);
@@ -477,7 +493,8 @@ private:
     fail(now().line, "A closing } is missing: the program ends inside of this template.");
   }
 
-  void templates() {
+  // `inside`: of a function in the { } of a class, with its owner.
+  void templates(const Template *inside = nullptr) {
     const int line = now().line;
     ++at_;
     Parameters names;
@@ -494,11 +511,13 @@ private:
       if (!accept(",")) break;
     }
     expect(">", "this template");
+    if (inside && now().isName("static")) ++at_;
     if (names.names.empty()) fail(line, "A template for one special type, with template <>, is not supported in the simulator yet.");
     if (now().isName("using") || now().isName("template")) fail(line, "This kind of template is not supported in the simulator yet.");
     const std::size_t begin = at_, end = endOfDefinition();
     std::vector<Token> tokens(t_.begin() + static_cast<std::ptrdiff_t>(begin), t_.begin() + static_cast<std::ptrdiff_t>(end));
     at_ = end;
+    if (inside && (tokens[0].isName("class") || tokens[0].isName("struct"))) fail(line, "A class template inside of a class is not supported in the simulator yet.");
     if (tokens[0].isName("class") || tokens[0].isName("struct")) {
       const std::string name = tokens[1].text;
       if (tokens[2].is(";")) return;
@@ -509,7 +528,7 @@ private:
     }
     // A function of a class template, written outside of it.
     std::string owner;
-    for (std::size_t i = begin; i < end && !t_[i].is("(") && !t_[i].is("="); ++i)
+    for (std::size_t i = begin; !inside && i < end && !t_[i].is("(") && !t_[i].is("="); ++i)
       if (t_[i].kind == TKind::Name && classTemplates_.contains(t_[i].text) && afterOwner(i) > 0) owner = t_[i].text;
     if (!owner.empty()) {
       ClassTemplate &c = classTemplates_.at(owner);
@@ -550,8 +569,12 @@ private:
     patternNumbers_.clear();
     for (const std::string &n : added) types_.erase(n);
     if (isAnnounced) return;
+    Template made = inside ? *inside : Template{};
+    if (inside) templatesInside_.insert(name), name = inside->owner + "::" + name;
+    made.names = names;
+    made.tokens = std::move(tokens);
     functionPatterns_[name].push_back(std::move(pattern));
-    functionTemplates_[name].push_back({names, std::move(tokens)});
+    functionTemplates_[name].push_back(std::move(made));
   }
 
   // --- Declarations ---
@@ -983,7 +1006,13 @@ private:
         others.push_back(std::move(hidden));
         continue;
       }
-      for (const char *word : {"template", "union", "class"})
+      if (now().isName("template")) {
+        std::size_t head = 0;
+        for (std::size_t i = at_ + 1; head == 0 && t_[i].kind != TKind::End; ++i) head = t_[i].is("<") ? afterAngle(i) : i;
+        templates(std::make_unique<Template>(Template{{}, {}, s.name, t_[head].isName("static"), access == Access::Private, access == Access::Protected}).get());
+        continue;
+      }
+      for (const char *word : {"union", "class"})
         if (now().isName(word)) fail(now().line, std::string(word) + " inside of a class is not supported in the simulator yet.");
       if (now().isName("struct") && now(1).kind == TKind::Name && now(2).is("{")) { // its full name is Owner::Name
         const std::string inner = now(1).text, full = s.name + "::" + inner;
@@ -1446,6 +1475,7 @@ private:
         e = make(EKind::Member, line, now().text, std::move(e));
         e->arrow = arrow;
         ++at_;
+        if (now().is("<") && templatesInside_.contains(e->text) && afterAngle(at_) > 0 && t_[afterAngle(at_)].is("(")) e->arguments = argumentsFor(namesFor(e->text), e->text, true);
       } else if (now().is("++") || now().is("--")) {
         e = make(EKind::After, line, now().text, std::move(e));
         ++at_;
@@ -1527,12 +1557,19 @@ private:
           e->arguments = argumentsFor(f->second[0].names, name, true);
           return e;
         }
+        if (now().is("<") && templatesInside_.contains(name) && afterAngle(at_) > 0 && t_[afterAngle(at_)].is("(")) {
+          ExpressionPtr e = make(EKind::Name, line, name);
+          e->arguments = argumentsFor(namesFor(name), name, true);
+          return e;
+        }
         for (int count = 0; now().is("::") && count < 3; ++count) {
           ++at_;
           if (now().kind != TKind::Name) fail(line, "A name is missing after ::");
           name += "::" + t_[at_++].text;
         }
-        return make(EKind::Name, line, name);
+        ExpressionPtr e = make(EKind::Name, line, name);
+        if (const auto f = functionTemplates_.find(name); f != functionTemplates_.end() && now().is("<")) e->arguments = argumentsFor(f->second[0].names, name, true);
+        return e;
       }
     case TKind::Sign:
       if (accept("(")) {
@@ -1620,6 +1657,7 @@ private:
   std::map<std::string, ClassTemplate, std::less<>> classTemplates_;
   std::map<std::string, std::vector<FunctionTemplate>> functionTemplates_;
   std::map<std::string, std::vector<Pattern>> functionPatterns_; // the heads of the same
+  std::set<std::string> templatesInside_; // names of those in classes, without the class
   std::set<std::string> made_; // from templates
   std::set<std::string> patternNumbers_;
   std::size_t instanceTokens_ = 0;

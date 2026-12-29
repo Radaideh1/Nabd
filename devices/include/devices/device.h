@@ -70,6 +70,12 @@ public:
   virtual Nanoseconds next() const { return kNever; } // when it does something
   virtual void proceed(const World &) {}              // at that time
 
+  // What stays without power, see DeviceType::keeps. A new device of this place gets
+  // it back before anything else. The bytes can come from a damaged file; none at all
+  // mean one that is as good as new.
+  virtual std::vector<std::uint8_t> memory() const { return {}; }
+  virtual void remember(std::span<const std::uint8_t>) {}
+
   // Of what turns: degrees with the clock, also more than one turn. They stay when
   // the power goes: the next device of this place gets them back.
   virtual std::optional<double> turn(const World &) const { return std::nullopt; }
@@ -100,6 +106,9 @@ struct DeviceType {
   std::uint32_t listens = 0; // a bit for each pin whose level matters. One that is not connected stays as the device assumes
   std::unique_ptr<Device> (*make)(std::uint64_t serial) = nullptr; // the number tells two of a kind apart
   bool turns = false; // a servo or a motor
+  // Until: a clock with a battery goes on without its supply, but a reset of the whole
+  // simulation brings it back to its first date.
+  enum class Keeps : std::uint8_t { Nothing, UntilReset, Always } keeps = Keeps::Nothing;
 
   using Spi = SpiPins;
   using Uart = UartPins;

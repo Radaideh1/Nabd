@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <tuple>
 
@@ -30,6 +31,20 @@ Json pointToJson(Point p) { return Json::array({p.x, p.y}); }
 Json endToJson(const WireEnd &end) {
   if (end.kind == WireEnd::Kind::Junction) return Json::object({{"junction", end.item}});
   return Json::object({{"component", end.item}, {"pin", end.pin}});
+}
+
+constexpr std::string_view kBase64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+std::string toBase64(const std::vector<std::uint8_t> &bytes) {
+  std::string text;
+  text.reserve((bytes.size() + 2) / 3 * 4);
+  for (std::size_t i = 0; i < bytes.size(); i += 3) {
+    std::uint32_t group = 0;
+    const std::size_t count = std::min<std::size_t>(3, bytes.size() - i);
+    for (std::size_t k = 0; k < 3; ++k) group = group << 8 | (k < count ? bytes[i + k] : 0u);
+    for (std::size_t k = 0; k < 4; ++k) text += k <= count ? kBase64[group >> (18 - 6 * k) & 63] : '=';
+  }
+  return text;
 }
 
 // --- Reading ---
@@ -80,6 +95,29 @@ WireEnd endFrom(const Json &value, const std::string &where) {
     return WireEnd::ofJunction(static_cast<ItemId>(integerField(value, "junction", 1, kMaxId, where)));
   return WireEnd::ofPin(static_cast<ItemId>(integerField(value, "component", 1, kMaxId, where)),
                         static_cast<std::uint32_t>(integerField(value, "pin", 0, kMaxId, where)));
+}
+
+std::vector<std::uint8_t> fromBase64(const std::string &text, const std::string &where) {
+  static const std::array<std::uint8_t, 256> kValues = [] {
+    std::array<std::uint8_t, 256> all{};
+    all.fill(255);
+    for (std::size_t i = 0; i < kBase64.size(); ++i) all[static_cast<std::uint8_t>(kBase64[i])] = static_cast<std::uint8_t>(i);
+    return all;
+  }();
+  const std::size_t missing = text.ends_with("==") ? 2 : text.ends_with("=") ? 1 : 0;
+  std::vector<std::uint8_t> bytes;
+  bytes.reserve(text.size() / 4 * 3);
+  bool good = text.size() % 4 == 0;
+  std::uint32_t group = 0;
+  for (std::size_t i = 0; good && i < text.size() - missing; ++i) {
+    const std::uint8_t value = kValues[static_cast<std::uint8_t>(text[i])];
+    good = value != 255;
+    group = group << 6 | value;
+    if (i % 4 != 0) bytes.push_back(static_cast<std::uint8_t>(group >> (6 - 2 * (i % 4)) & 0xFF));
+  }
+  // The bits that are left over in the last letter are 0.
+  if (!good || (missing > 0 && (group & (missing == 1 ? 3u : 15u)) != 0)) fail(where, "\"memory\" is damaged");
+  return bytes;
 }
 
 void checkAnalog(Component &c, const analog::PartType &type, const Json &value, const std::string &where) {
@@ -142,6 +180,12 @@ Component componentFrom(const Json &value, const core::Registry &registry, const
       if (size += c.moreCode[file].size(); size > kMaxCodeBytes) fail(where, "the program is too long");
     }
   }
+  if (value.contains("memory")) {
+    if (!keepsMemory(c.type)) fail(where, "this part keeps nothing");
+    const std::string text = textField(value, "memory", where);
+    if (text.size() > (kMaxMemoryBytes + 2) / 3 * 4) fail(where, "\"memory\" is too long");
+    c.memory = fromBase64(text, where);
+  }
   // Before anything relies on the number of pins.
   if (analogType) {
     checkAnalog(c, *analogType, value, where);
@@ -203,11 +247,17 @@ bool isCodeName(std::string_view name) {
   return true;
 }
 
+bool keepsMemory(std::string_view type) {
+  const devices::DeviceType *device = devices::findDeviceType(type);
+  return findBoard(type) || (device && device->keeps == devices::DeviceType::Keeps::Always);
+}
+
 std::string toJson(const Document &doc) {
   Json root;
   root["format"] = kFormat;
   const bool several = std::any_of(doc.components.begin(), doc.components.end(), [](const auto &c) { return !c.second.moreCode.empty(); });
-  root["formatVersion"] = several ? kFormatVersion : 2;
+  const bool keeps = std::any_of(doc.components.begin(), doc.components.end(), [](const auto &c) { return !c.second.memory.empty(); });
+  root["formatVersion"] = keeps ? kFormatVersion : several ? 3 : 2;
   root["nextId"] = doc.nextId;
   Json &components = root["components"] = Json::array();
   for (const auto &[id, c] : doc.components) {
@@ -226,6 +276,7 @@ std::string toJson(const Document &doc) {
     if (!c.code.empty()) components.back()["code"] = c.code;
     if (!c.codeFile.empty()) components.back()["codeFile"] = c.codeFile;
     if (!c.moreCode.empty()) components.back()["moreCode"] = c.moreCode;
+    if (!c.memory.empty()) components.back()["memory"] = toBase64(c.memory);
   }
   Json &junctions = root["junctions"] = Json::array();
   for (const auto &[id, j] : doc.junctions) junctions.push_back({{"id", id}, {"position", pointToJson(j.position)}});

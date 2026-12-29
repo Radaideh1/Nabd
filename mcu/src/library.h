@@ -28,6 +28,8 @@ enum class Lib : std::uint16_t {
   WireBegin, WireExchange, // what Wire.h is made of
   SpiBegin, SpiEnd, SpiExchange, // SPI.h
   UartBegin, UartEnd, UartWrite, UartCount, UartRead, UartWait, UartFlush, UartSize, // HardwareSerial.h
+  FlashOpen, FlashPut, FlashGet, FlashType, FlashRemove, FlashFree, // Preferences.h and EEPROM.h
+  Remark,
   New, Delete, Allocate, AllocateClear, Reallocate, Storage, Closure, CheckIndex, Fail, // memory while the program runs
   Restart, FreeHeap, // the last one
 };

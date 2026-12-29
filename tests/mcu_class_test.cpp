@@ -101,3 +101,46 @@ TEST_CASE("mistakes with classes are explained", "[mcu]") {
 TEST_CASE("a String in an object lives as long as the object", "[mcu]") {
   CHECK(outputOf("Log l; for (int i = 0; i < 3000; i++) { String s = String(i) + \"abcdefghijklmnop\"; l.keep(s); } Serial.print(l.last); Serial.print(l.first);", "class Log { public: String first, last; void keep(String s) { if (first == \"\") first = s; last = s; } };") == "2999abcdefghijklmnop0abcdefghijklmnop");
 }
+
+TEST_CASE("a class can have functions that are templates", "[mcu][class]") {
+  const std::string store = R"(
+    class Store {
+    public:
+      template <typename T> const T &put(int at, const T &value) { memcpy(data + at, &value, sizeof(T)); count++; return value; }
+      template <typename T> T &get(int at, T &value) { memcpy(&value, data + at, sizeof(T)); return value; }
+      template <typename T> T read(int at) { T value; return get(at, value); }
+      template <typename T> int twice(T value) { put(0, value); return size(value) * 2; }
+      template <typename T> int size(T value) const { return sizeof(T); }
+      template <typename T> static T larger(T a, T b) { return a > b ? a : b; }
+      int count = 0;
+    private:
+      template <class T> int hidden(T value) { return 1; }
+      uint8_t data[32];
+    };
+    struct Pair { int a; float b; };
+    Store store;)";
+  CHECK(outputOf("Pair p = {7, 1.5f}, q; store.put(4, p); store.get(4, q); Serial.println(q.a); Serial.println(q.b); Serial.println(store.read<int>(4)); Serial.println(store.count);", store) == "7\n1.50\n7\n1\n");
+  CHECK(outputOf("Store *s = &store; Serial.println(s->twice((uint16_t)3)); Serial.println(s->read<uint16_t>(0)); Serial.println(Store::larger(2, 5)); Serial.println(Store::larger<float>(2, 5.5f)); Serial.println(store.larger('a', 'b'));", store) == "4\n3\n5\n5.50\nb\n");
+  CHECK(outputOf("More m; Serial.println(m.both(1)); Serial.println(m.read<char>(0));", store + "class More : public Store { public: int both(long long v) { return size(v) + twice<char>('a'); } };") == "10\na\n");
+  CHECK(errorOf(store, "store.hidden(1);").find("hidden() is private") != std::string::npos);
+  CHECK(errorOf(store, "store.read(1);").find("T cannot be found out") != std::string::npos);
+}
+
+TEST_CASE("the values of a template in a class can be types and numbers", "[mcu][class]") {
+  const std::string leds = R"(
+    struct Red { static const int order = 1; };
+    struct Blue { static const int order = 2; };
+    class Strips {
+    public:
+      template <class Kind, int pin, int first> int &add(int *data, int count) { sum = Kind::order * 1000 + pin * 10 + first + count; return sum; }
+      template <class Kind, int pin> int &add(int *data, int count) { return add<Kind, pin, 7>(data, count); }
+      int sum = 0;
+    };
+    Strips strips;
+    const int kPin = 5; int data[3];)";
+  CHECK(outputOf("Serial.println(strips.add<Red, 4, 2>(data, 3)); Serial.println(strips.add<Blue, kPin>(data, 0)); int a = 3; Serial.println(a < strips.sum);", leds) == "1045\n2057\n1\n");
+}
+
+TEST_CASE("a class template can have functions that are templates", "[mcu][class]") {
+  CHECK(outputOf("Box<int> b; b.value = 5; Serial.println(b.plus(2.5)); Serial.println(b.as<char>(60));", "template <class T> struct Box { T value; template <class U> U plus(U other) { return value + other; } template <class U> U as(int more) { return (U)(value + more); } };") == "7.50\nA\n");
+}

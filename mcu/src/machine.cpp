@@ -249,6 +249,8 @@ struct Machine::State {
   std::string output = {}, input = {};
   std::uint64_t randomState = 1;
 
+  Flash flash = {}; // stays in begin()
+
   std::optional<Message> error = {};
   std::vector<Message> notes = {};
   std::set<std::string> noted;
@@ -320,6 +322,24 @@ struct Machine::State {
   }
   void note(std::string text) {
     if (notes.size() < 20 && noted.insert(text).second) notes.push_back(message(std::move(text)));
+  }
+
+  // --- Flash memory ---
+
+  bool isFlashName(const std::string &name) {
+    if (name.size() > Flash::kLongestName) note("The name \"" + name + "\" is too long. Preferences take up to 15 letters.");
+    return !name.empty() && name.size() <= Flash::kLongestName;
+  }
+  bool fitsInFlash(std::size_t entries, std::size_t instead = 0) {
+    const bool fits = flash.used() + entries <= Flash::kEntries + instead;
+    if (!fits) note("The flash memory for Preferences and EEPROM is full. Remove something with remove() or clear(), or use an SD card.");
+    return fits;
+  }
+  const Flash::Value *flashValue(const std::string &space, const std::string &key) const {
+    const auto found = flash.spaces.find(space);
+    if (found == flash.spaces.end()) return nullptr;
+    const auto value = found->second.find(key);
+    return value == found->second.end() ? nullptr : &value->second;
   }
 
   // --- Memory ---
@@ -1823,6 +1843,64 @@ void Machine::State::library(const Instruction &i) {
     return;
   }
 
+  case Lib::FlashOpen: { // name, only to read
+    const std::string name = textAt(address(0));
+    const bool there = flash.spaces.contains(name);
+    if (!there && whole(1) == 0 && isFlashName(name) && fitsInFlash(1)) flash.spaces[name];
+    push(flash.spaces.contains(name));
+    break;
+  }
+  case Lib::FlashPut: { // space, name, kind, from, count
+    const std::string key = textAt(address(1));
+    const auto count = static_cast<std::size_t>(whole(4));
+    const auto from = address(3);
+    if (count > Flash::kEntries * 32) {
+      push(fitsInFlash(Flash::kEntries));
+      break;
+    }
+    Flash::Value value{static_cast<Flash::Kind>(whole(2)), {}};
+    if (isText(from)) {
+      const std::string text = textAt(from);
+      value.bytes.assign(text.begin(), text.end());
+      value.bytes.resize(count);
+    } else if (count > 0) {
+      const std::uint8_t *bytes = at(from, count);
+      value.bytes.assign(bytes, bytes + count);
+    }
+    Flash::Space &space = flash.spaces[textAt(address(0))];
+    const auto old = space.find(key);
+    const bool good = isFlashName(key) && fitsInFlash(Flash::entriesOf(value), old == space.end() ? 0 : Flash::entriesOf(old->second));
+    if (good) space.insert_or_assign(key, std::move(value));
+    push(good);
+    break;
+  }
+  case Lib::FlashGet: { // space, name, kind, to, count: the length, or -1
+    const Flash::Value *value = flashValue(textAt(address(0)), textAt(address(1)));
+    if (value && static_cast<std::int64_t>(value->kind) != whole(2)) {
+      note("\"" + textAt(address(1)) + "\" was saved as another kind of value, so it cannot be read here. Use the functions that belong together, such as putInt() and getInt().");
+      value = nullptr;
+    }
+    if (value)
+      if (const std::size_t count = std::min(value->bytes.size(), static_cast<std::size_t>(whole(4))); count > 0) std::memcpy(toWrite(address(3), count), value->bytes.data(), count);
+    push(value ? static_cast<std::int64_t>(value->bytes.size()) : -1);
+    break;
+  }
+  case Lib::FlashType: {
+    const Flash::Value *value = flashValue(textAt(address(0)), textAt(address(1)));
+    push(value ? static_cast<std::int64_t>(value->kind) : -1);
+    break;
+  }
+  case Lib::FlashRemove: { // space, name or "" for all
+    const auto space = flash.spaces.find(textAt(address(0)));
+    const std::string key = textAt(address(1));
+    const bool there = space != flash.spaces.end();
+    if (there && key.empty()) space->second.clear();
+    push(there && (key.empty() || space->second.erase(key) > 0));
+    break;
+  }
+  case Lib::FlashFree: push(static_cast<std::int64_t>(Flash::kEntries - flash.used())); break;
+  case Lib::Remark: note(textAt(address(0))); break;
+
   case Lib::UartBegin: push(openPort(whole(0), whole(1), whole(2), whole(3), whole(4))); break;
   case Lib::UartEnd:
     if (Port *port = findPort(whole(0))) closePort(*port);
@@ -2217,6 +2295,7 @@ std::vector<Machine::Port> Machine::ports() const {
 }
 unsigned Machine::opened() const { return state_->opened; }
 std::vector<Talk> Machine::takeTalks() { return std::exchange(state_->talks, {}); }
+Flash &Machine::flash() { return state_->flash; }
 void Machine::remark(std::string text) { state_->note(std::move(text)); }
 
 const std::optional<Message> &Machine::error() const { return state_->error; }

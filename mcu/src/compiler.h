@@ -249,6 +249,10 @@ private:
   const Record *recordOf(const std::string &name) const;
   // The functions of a class with this name, or of the nearest one that it is made from.
   const std::vector<Signature> *methods(const Record *r, const std::string &name) const;
+  // The same for those that are templates: Owner::name, or empty.
+  std::string methodPattern(const Record *r, const std::string &name) const;
+  // One of `all` whose types are just those of the values.
+  const Signature *exact(const std::vector<Signature> &all, const Arguments &given);
   bool isFunctionName(const Expression &e) const;
   void checkAccess(bool isPrivate, bool isProtected, const Record *owner, const std::string &name, int line) const;
 

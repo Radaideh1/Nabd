@@ -51,6 +51,17 @@ Value Compiler::call(const Expression &e) {
     return own(f, name, given, e.line, direct);
   };
   if (c_.owner && name != c_.owner->name)
+    if (const std::string pattern = methodPattern(c_.owner, name); !pattern.empty()) {
+      const auto *all = methods(c_.owner, name);
+      const Signature *found = all && what.arguments.empty() ? exact(*all, given) : nullptr;
+      const Signature &f = found ? *found : *templated(pattern, what.arguments, given, e.line);
+      if (f.hasThis()) {
+        if (!c_.hasThis) fail(e.line, name + "() belongs to an object, which a static function does not have.");
+        loadSlot(c_.thisAt);
+      }
+      return own(f, name, given, e.line);
+    }
+  if (c_.owner && name != c_.owner->name)
     if (const auto *all = methods(c_.owner, name)) return inThis(*all, false);
   if (const auto it = functions_.find(name); it != functions_.end()) {
     const Record *of = it->second[0].owner;
@@ -61,12 +72,7 @@ Value Compiler::call(const Expression &e) {
       return own(f, name, given, e.line);
     }
     // There are templates with this name, too. A function that fits exactly comes first.
-    const std::vector<const Type *> types = typesOf(given);
-    for (const Signature &f : it->second) {
-      bool isExact = f.types.size() == given.size();
-      for (std::size_t i = 0; i < given.size() && isExact; ++i) isExact = types[i] == f.types[i];
-      if (isExact) return own(f, name, given, e.line);
-    }
+    if (const Signature *f = exact(it->second, given)) return own(*f, name, given, e.line);
   }
   if (const std::string owner = ownerOf(name); !owner.empty())
     if (const Record *r = recordOf(owner))
@@ -76,13 +82,26 @@ Value Compiler::call(const Expression &e) {
         if (f.hasThis()) fail(e.line, shortName(name) + "() needs an object: write the name of a variable and a point before it.");
         return own(f, name, given, e.line);
       }
-  if (const Signature *f = templated(name, what.arguments, given, e.line)) return own(*f, name, given, e.line);
+  if (const Signature *f = templated(name, what.arguments, given, e.line)) {
+    if (f->hasThis()) fail(e.line, shortName(name) + "() needs an object: write the name of a variable and a point before it.");
+    return own(*f, name, given, e.line);
+  }
   if (name == "std.move") return checkCount(e, "std::move", 1, 1), expression(*e.parts[1]);
   if (name == "F" || name == "digitalPinToInterrupt" || name == "PSTR") return checkCount(e, name, 1, 1), expression(*e.parts[1]);
   if (const auto v = inlined(e, name)) return *v;
   if (const LibraryFunction *f = findFunction(name)) return libraryCall(e, *f, name, 0);
   if (named(name)) fail(e.line, name + " is a number and not a function.");
   unknown(name, e.line);
+}
+
+const Signature *Compiler::exact(const std::vector<Signature> &all, const Arguments &given) {
+  const std::vector<const Type *> types = typesOf(given);
+  for (const Signature &f : all) {
+    bool isExact = f.types.size() == given.size();
+    for (std::size_t i = 0; i < given.size() && isExact; ++i) isExact = types[i] == f.types[i];
+    if (isExact) return &f;
+  }
+  return nullptr;
 }
 
 Value Compiler::called(const Shape::Parameter &result) {
@@ -255,6 +274,7 @@ const Signature *Compiler::templated(const std::string &name, const std::vector<
   std::string error;
   for (std::size_t n = 0; n < patterns->size(); ++n) {
     const Source::Pattern &p = (*patterns)[n];
+    if (types.size() > p.names.size()) continue;
     const bool isCall = !given.empty() || p.parameters.empty() || types.size() < p.names.size();
     if (isCall && (given.size() < p.least || given.size() > p.parameters.size())) {
       if (error.empty()) error = "There is no " + name + "() for " + std::to_string(given.size()) + (given.size() == 1 ? " value." : " values.");
@@ -285,7 +305,7 @@ const Signature *Compiler::templated(const std::string &name, const std::vector<
     collectNew();
     return &functions_.at(full).back();
   }
-  fail(line, error);
+  fail(line, error.empty() ? shortName(name) + "() has too many values between its < >." : error);
 }
 
 Value Compiler::own(const Signature &f, const std::string &fullName, const Arguments &arguments, int line, bool direct) {
@@ -559,7 +579,8 @@ Value Compiler::ofClass(const Expression &e, const std::string &name, const Valu
     emit(Op::Call, -1, Form::None, static_cast<std::int32_t>(f.number));
     return stacked(f.result);
   }
-  if (!all) {
+  const std::string pattern = methodPattern(&r, name);
+  if (!all && pattern.empty()) {
     if (holder) fail(e.line, name + " is a field of " + r.name + " and not a function. Write it without ( ).");
     std::string best;
     std::size_t least = std::max<std::size_t>(3, name.size() / 2);
@@ -570,7 +591,10 @@ Value Compiler::ofClass(const Expression &e, const std::string &name, const Valu
     fail(e.line, r.name + " has no function " + name + "()" + (best.empty() ? "." : ". Do you mean " + best + "()?"));
   }
   const Arguments given = argumentsOf(e);
-  const Signature &f = chosen(name, *all, given, e.line, v.isConst);
+  const std::vector<TypeName> &types = e.parts[0]->arguments;
+  const Signature *found = !pattern.empty() && all && types.empty() ? exact(*all, given) : nullptr;
+  if (!found && !pattern.empty()) found = templated(pattern, types, given, e.line);
+  const Signature &f = found ? *found : chosen(name, *all, given, e.line, v.isConst);
   const bool there = v.where == Value::Where::Place || v.where == Value::Where::Stack;
   if (f.hasThis() && !there) pushAddress(v, e.line);
   if (!f.hasThis() && there) emit(Op::Drop, -1);

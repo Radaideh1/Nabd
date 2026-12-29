@@ -103,6 +103,10 @@ public:
   void setProgramText(io::ItemId board, const std::string &text, const mcu::Files &more = {});
   void sendToProgram(io::ItemId board, const std::string &text); // for Serial.read()
 
+  // What a part keeps without power, see io::Component::memory.
+  std::vector<std::uint8_t> memory(io::ItemId component) const { return boards_.memory(component); }
+  void erase(io::ItemId component);
+
   // Where a switch, button or pulser stands; empty for other components.
   std::optional<core::Logic> inputPosition(io::ItemId component) const;
   // The number chosen on a key pad, or the percent of each slider; empty for other components.
@@ -153,6 +157,7 @@ signals:
 private:
   void setInput(io::ItemId component, core::Logic value);
   void takePrograms(const io::Document &doc);
+  void takeMemories(const io::Document &doc);
   void translate(Program &program, const std::string &type, const std::string &text, const mcu::Files &more);
   void takeOutput();
   void clearOutput();
@@ -186,6 +191,7 @@ private:
   io::Bridge bridge_;
   io::Boards boards_;
   std::map<io::ItemId, Program> programs_;
+  std::map<io::ItemId, io::Component> memoryOrigins_; // also of parts that are gone, for an undo
   std::map<io::ItemId, io::Component> programOrigins_; // from the document, to see when it changes
   std::vector<io::ItemId> analogItems_; // of the parts in analog_, which end with those of the bridge
   std::optional<core::Simulator> simulator_;

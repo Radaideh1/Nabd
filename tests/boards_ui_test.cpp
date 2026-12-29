@@ -397,3 +397,28 @@ TEST_CASE("the tabs of the Arduino IDE belong to a program in a folder of its na
   CHECK(ProgramFiles::readMore(w.write("car/car.ino", main.c_str()), main).contains("motor.ino"));
   CHECK(ProgramFiles::readMore(w.write("car/test.ino", main.c_str()), main).empty()); // another program beside it
 }
+
+TEST_CASE("what a board keeps is in the project, and an undo brings it back", "[boards-ui]") {
+  Lab w;
+  const ItemId board = w.drop("esp32", {0, 0});
+  w.sim.setProgramText(board, "#include <Preferences.h>\nPreferences p;\nvoid setup() { Serial.begin(115200); p.begin(\"app\"); int n = p.getInt(\"n\"); p.putInt(\"n\", n + 1); Serial.println(n); }\nvoid loop() { delay(100); }");
+  const auto starts = [&] {
+    w.run(0.1);
+    return w.sim.program(board)->output;
+  };
+  CHECK(starts() == "0\r\n");
+  w.sim.reset();
+  CHECK(starts() == "1\r\n");
+  const QString path = w.folder.filePath("kept.circuit");
+  REQUIRE(w.window.saveFile(path));
+  REQUIRE(w.window.openFile(path));
+  w.sim.setRunning(false);
+  CHECK(starts() == "2\r\n");
+  w.window.editor().apply("Delete", {});
+  w.sim.reset();
+  w.trigger("Undo");
+  CHECK(starts() == "3\r\n");
+  w.sim.erase(board);
+  w.sim.reset();
+  CHECK(starts() == "0\r\n");
+}

@@ -28,7 +28,7 @@ Document example() {
   doc.components[15] = {.type = "potentiometer", .position = {60, 0}, .rotation = 0, .params = {.data = {37}}, .values = {1e6}};
   doc.wires[16] = {WireEnd::ofPin(13, 1), WireEnd::ofPin(14, 0), {{41, 9}}};
   doc.components[2].label = "مدخل \"A\" \\ é";
-  doc.components[17] = {.type = "esp32", .position = {90, 0}, .code = "void setup() { }\n\tvoid loop() { } // \"é\" \\", .codeFile = "programs/مثال.ino", .moreCode = {{"pins.h", "#define LED 2\n"}, {"src/motor.cpp", "\t\"é\""}}};
+  doc.components[17] = {.type = "esp32", .position = {90, 0}, .code = "void setup() { }\n\tvoid loop() { } // \"é\" \\", .codeFile = "programs/مثال.ino", .moreCode = {{"pins.h", "#define LED 2\n"}, {"src/motor.cpp", "\t\"é\""}}, .memory = {0, 1, 254, 255}};
   doc.nextId = 40;
   return doc;
 }
@@ -109,8 +109,8 @@ TEST_CASE("invalid files are refused with a reason") {
     CHECK_THAT(errorOf(other), ContainsSubstring("not a circuit project"));
 
   const auto after = [&](const std::string &from, const std::string &to) { return errorOf(replaced(good, from, to)); };
-  CHECK_THAT(after("\"formatVersion\": 3", "\"formatVersion\": 4"), ContainsSubstring("newer version"));
-  CHECK_THAT(after("\"formatVersion\": 3", "\"formatVersion\": \"3\""), ContainsSubstring("whole number"));
+  CHECK_THAT(after("\"formatVersion\": 4", "\"formatVersion\": 5"), ContainsSubstring("newer version"));
+  CHECK_THAT(after("\"formatVersion\": 4", "\"formatVersion\": \"4\""), ContainsSubstring("whole number"));
   CHECK_THAT(after("\"type\": \"nand\"", "\"type\": \"magic\""), ContainsSubstring("unknown component type"));
   CHECK_THAT(after("\"inputs\": 8", "\"inputs\": 9"), ContainsSubstring("2 to 8 inputs"));
   CHECK_THAT(after("\"inputs\": 8", "\"inputs\": 4000000000"), ContainsSubstring("out of range"));
@@ -140,7 +140,7 @@ TEST_CASE("invalid files are refused with a reason") {
   CHECK_THAT(after("\"type\": \"nand\"", "\"type\": \"magic\""), ContainsSubstring("Component 2"));
 }
 
-TEST_CASE("a program with several files is version 3, all others stay version 2") {
+TEST_CASE("a program with several files is version 3, one without them version 2") {
   const std::string text = R"({"format": "logic-circuit", "formatVersion": 3, "nextId": 2,
     "components": [
       {"id": 1, "type": "esp32", "position": [0, 0], "rotation": 0, "inputs": 2, "delay": 0, "halfPeriod": 500, "initial": "0", "code": "main", "moreCode": {"a.h": "one", "b/c.cpp": "two"}}],
@@ -158,4 +158,24 @@ TEST_CASE("a program with several files is version 3, all others stay version 2"
   CHECK_THAT(errorOf(replaced(text, "\"one\"", "1")), ContainsSubstring("not a text"));
   CHECK_THAT(errorOf(replaced(text, "\"esp32\"", "\"led\"")), ContainsSubstring("only a board"));
   CHECK_THAT(errorOf(replaced(text, "{\"a.h\": \"one\", \"b/c.cpp\": \"two\"}", "[]")), ContainsSubstring("not an object"));
+}
+
+TEST_CASE("a part that keeps something is version 4", "[memory]") {
+  const std::string text = R"({"format": "logic-circuit", "formatVersion": 4, "nextId": 2,
+    "components": [
+      {"id": 1, "type": "esp32", "position": [0, 0], "rotation": 0, "inputs": 2, "delay": 0, "halfPeriod": 500, "initial": "0", "memory": "AQL/"}],
+    "junctions": [], "wires": []})";
+  Document doc;
+  doc.components[1] = {.type = "esp32", .position = {0, 0}, .memory = {1, 2, 255}};
+  doc.nextId = 2;
+  CHECK((io::fromJson(text, registry()) == doc));
+  CHECK_THAT(io::toJson(doc), ContainsSubstring("\"formatVersion\": 4"));
+  for (std::size_t size = 1; size < 9; ++size) { // every length of the last group
+    doc.components[1].memory.assign(size, 0xFB);
+    CHECK((io::fromJson(io::toJson(doc), registry()) == doc));
+  }
+  for (const char *wrong : {"AQL", "AQ*/", "A===", "AQ=A", "=QL/", "AR=="}) CHECK_THAT(errorOf(replaced(text, "AQL/", wrong)), ContainsSubstring("\"memory\" is damaged"));
+  CHECK_THAT(errorOf(replaced(text, "\"AQL/\"", "5")), ContainsSubstring("not a text"));
+  CHECK_THAT(errorOf(replaced(text, "\"esp32\"", "\"led\"")), ContainsSubstring("keeps nothing"));
+  CHECK_THAT(errorOf(replaced(text, "AQL/", std::string(3'000'000, 'A'))), ContainsSubstring("too long"));
 }

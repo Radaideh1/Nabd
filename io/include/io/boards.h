@@ -57,6 +57,12 @@ public:
   // Does what they wait for at this moment. True if pins changed.
   bool answer(double now, const analog::Simulator &analog);
 
+  // What a part keeps without power, see Component::memory. It is known before the part
+  // is there, and still after it is gone. No bytes: as good as new.
+  void setMemory(ItemId item, std::vector<std::uint8_t> bytes);
+  std::vector<std::uint8_t> memory(ItemId item) const;
+  void forgetAll() { memories_.clear(); }
+
   mcu::Machine *machine(ItemId item); // null without a program
   const mcu::Machine *machine(ItemId item) const { return const_cast<Boards *>(this)->machine(item); }
 
@@ -85,10 +91,11 @@ private:
     devices::World world(double now) const;
     bool listens(std::size_t pin) const { return pin < nets.size() && pin < 32 && (type->listens >> pin & 1) != 0 && nets[pin] != Circuit::kOpen; }
     bool isHigh(std::size_t pin) const { return (levels >> pin & 1) != 0; }
-    void sleep(double now); // the power goes
   };
   const Gadget *find(ItemId item) const;
   void takeLevels(Gadget &gadget, const analog::Simulator &analog);
+  void sleep(Gadget &gadget, double now); // the power goes
+  void store(const Gadget &gadget);
   struct One {
     ItemId item;
     std::size_t part; // in the analog circuit
@@ -114,6 +121,7 @@ private:
   void checkPorts(One &one);
   std::vector<One> boards_;
   std::vector<Gadget> devices_;
+  std::map<ItemId, std::vector<std::uint8_t>> memories_; // of all that has no power now
 };
 
 } // namespace io

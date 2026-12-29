@@ -8,6 +8,6 @@ TEST_CASE("core reports the project version") {
   CHECK(core::version() == EXPECTED_VERSION);
 }
 
-TEST_CASE("the project file format is version 3") {
-  STATIC_CHECK(io::kFormatVersion == 3);
+TEST_CASE("the project file format is version 4") {
+  STATIC_CHECK(io::kFormatVersion == 4);
 }

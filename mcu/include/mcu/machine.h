@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "mcu/flash.h"
 #include "mcu/program.h"
 #include "mcu/talk.h"
 
@@ -115,6 +116,11 @@ public:
   unsigned opened() const; // how often it opened one of them
   // What went over I2C, SPI and these ports since the last call, up to a limit.
   std::vector<Talk> takeTalks();
+
+  // What the program keeps for its next start. It stays when the processor starts
+  // again; another machine gets it from whoever runs them.
+  Flash &flash();
+  const Flash &flash() const { return const_cast<Machine *>(this)->flash(); }
 
   void remark(std::string text); // one more of notes(), from outside
   const std::optional<Message> &error() const;

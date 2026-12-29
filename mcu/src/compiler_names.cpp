@@ -217,6 +217,12 @@ const std::vector<Signature> *Compiler::methods(const Record *r, const std::stri
   return nullptr;
 }
 
+std::string Compiler::methodPattern(const Record *r, const std::string &name) const {
+  for (; r; r = r->parent())
+    if (const std::string full = r->name + "::" + name; source_.patterns(full)) return full;
+  return {};
+}
+
 bool Compiler::isFunctionName(const Expression &e) const {
   if (e.kind == EKind::Unary && e.text == "&") return isFunctionName(*e.parts[0]);
   return e.kind == EKind::Name && (functions_.contains(e.text) || source_.patterns(e.text)) && !find(e.text);

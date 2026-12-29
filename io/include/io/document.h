@@ -37,6 +37,8 @@ struct Component {
   std::string code = {};
   std::string codeFile = {}; // empty if there is none
   std::map<std::string, std::string> moreCode = {}; // its other files by their names, see isCodeName()
+  // What it keeps without power, in bytes that only the part itself understands.
+  std::vector<std::uint8_t> memory = {};
   bool operator==(const Component &) const = default;
 };
 

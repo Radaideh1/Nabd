@@ -3,6 +3,7 @@
 
 #include "analog/value_text.h"
 #include "core/components.h"
+#include "io/project_file.h"
 
 #include <QCoreApplication>
 
@@ -71,6 +72,7 @@ void Simulation::setDocument(const io::Document &doc) {
     return it == doc.components.end() || n.first.second >= numbersOf(it->second.type);
   });
   takePrograms(doc);
+  takeMemories(doc);
   try {
     io::Circuit next = io::findCircuit(doc, registry_);
     io::Bridge bridge(next, registry_);
@@ -129,6 +131,22 @@ void Simulation::takePrograms(const io::Document &doc) {
     program.file = component.codeFile;
     translate(program, component.type, component.code, component.moreCode);
   }
+}
+
+// What a part keeps goes on while the document changes. Only another part gets what
+// the project says, or one whose project says something else now.
+void Simulation::takeMemories(const io::Document &doc) {
+  for (const auto &[id, component] : doc.components) {
+    if (!io::keepsMemory(component.type)) continue;
+    const auto [origin, isNew] = memoryOrigins_.try_emplace(id, component);
+    if (isNew || origin->second.type != component.type || origin->second.memory != component.memory) boards_.setMemory(id, component.memory);
+    origin->second = component;
+  }
+}
+
+void Simulation::erase(io::ItemId component) {
+  boards_.setMemory(component, {});
+  emit valuesChanged();
 }
 
 void Simulation::translate(Program &program, const std::string &type, const std::string &text, const mcu::Files &more) {
@@ -422,11 +440,13 @@ void Simulation::clear() {
   turns_.clear();
   programs_.clear();
   programOrigins_.clear();
+  memoryOrigins_.clear();
   released_.clear();
   fraction_ = 0;
   setUnstable({});
   checkOutputs();
   updateAnalog();
+  boards_.forgetAll();
 }
 
 io::Document Simulation::withSwitchPositions(io::Document doc) const {
@@ -438,6 +458,7 @@ io::Document Simulation::withSwitchPositions(io::Document doc) const {
       component.params.data[it->first.second] = static_cast<std::uint8_t>(it->second);
     }
     if (const Program *p = program(id)) component.code = p->text, component.moreCode = p->more;
+    if (io::keepsMemory(component.type)) component.memory = memory(id);
   }
   return doc;
 }

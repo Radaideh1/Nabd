@@ -70,7 +70,11 @@ const BoardType *findBoard(std::string_view part) {
 }
 
 void Boards::begin(One &one, double now) {
+  mcu::Flash flash;
+  if (one.machine) flash = std::move(one.machine->flash());
+  else if (const auto kept = memories_.find(one.item); kept != memories_.end()) flash = mcu::Flash::from(kept->second);
   one.machine.emplace(one.program, one.type->board);
+  one.machine->flash() = std::move(flash);
   one.start = now;
   one.held = one.stopped = one.ended = false;
   one.levels.assign(one.nets.size(), false);
@@ -80,6 +84,8 @@ void Boards::begin(One &one, double now) {
 }
 
 void Boards::set(const Circuit &circuit, const Programs &programs, double now) {
+  for (const One &one : boards_) memories_[one.item] = one.machine->flash().bytes(); // for another program
+  for (const Gadget &g : devices_) store(g);
   std::vector<One> next;
   for (std::size_t p = 0; p < circuit.analogParts.size(); ++p) {
     const BoardType *type = findBoard(circuit.analogParts[p].type->id);
@@ -105,14 +111,38 @@ void Boards::set(const Circuit &circuit, const Programs &programs, double now) {
     // With a wire more or less at its inputs it starts again.
     const std::vector<std::uint32_t> before = std::exchange(g.nets, circuit.analogParts[p].nets);
     for (std::size_t pin = 0; pin < before.size(); ++pin)
-      if ((type->listens >> pin & 1) != 0 && (before[pin] == Circuit::kOpen) != (g.nets[pin] == Circuit::kOpen)) g.sleep(now);
+      if ((type->listens >> pin & 1) != 0 && (before[pin] == Circuit::kOpen) != (g.nets[pin] == Circuit::kOpen)) sleep(g, now);
   }
   devices_ = std::move(gadgets);
 }
 
 void Boards::restart(double now) {
   for (One &one : boards_) begin(one, now);
-  for (Gadget &g : devices_) g.device.reset(), g.turn = 0;
+  for (Gadget &g : devices_) {
+    store(g);
+    if (g.type->keeps == devices::DeviceType::Keeps::UntilReset) memories_.erase(g.item);
+    g.device.reset(), g.turn = 0;
+  }
+}
+
+void Boards::store(const Gadget &g) {
+  if (g.device && g.type->keeps != devices::DeviceType::Keeps::Nothing) memories_[g.item] = g.device->memory();
+}
+
+void Boards::setMemory(ItemId item, std::vector<std::uint8_t> bytes) {
+  if (mcu::Machine *running = machine(item)) running->flash() = mcu::Flash::from(bytes);
+  for (Gadget &g : devices_)
+    if (g.item == item && g.device) g.device->remember(bytes);
+  memories_[item] = std::move(bytes);
+}
+
+std::vector<std::uint8_t> Boards::memory(ItemId item) const {
+  if (const mcu::Machine *running = machine(item)) return running->flash().bytes();
+  const Gadget *g = find(item);
+  if (g && g->type->keeps != devices::DeviceType::Keeps::Always) return {}; // not for a project
+  if (g && g->device) return g->device->memory();
+  const auto kept = memories_.find(item);
+  return kept == memories_.end() ? std::vector<std::uint8_t>() : kept->second;
 }
 
 std::optional<bool> Boards::hasPower(ItemId item) const {
@@ -142,10 +172,11 @@ std::string_view Boards::trouble(ItemId item, double now) const {
   return g && g->device ? g->device->trouble(g->world(now)) : std::string_view();
 }
 
-void Boards::Gadget::sleep(double now) {
-  if (device) turn = device->turn(world(now)).value_or(0);
-  device.reset();
-  told = 0;
+void Boards::sleep(Gadget &g, double now) {
+  store(g);
+  if (g.device) g.turn = g.device->turn(g.world(now)).value_or(0);
+  g.device.reset();
+  g.told = 0;
 }
 
 std::optional<devices::Picture> Boards::picture(ItemId item, double now) const {
@@ -215,9 +246,10 @@ void Boards::takeLevels(Gadget &g, const analog::Simulator &analog) {
   const bool power = !needsPower || (supply >= g.type->lowest - (g.device ? kSag : 0) && supply <= 2 * g.type->highest);
   const bool begins = power && !g.device;
   if (begins || (g.device && !power)) g.fresh = true;
-  if (!power) return g.sleep(analog.time());
+  if (!power) return sleep(g, analog.time());
   if (begins) {
     g.device = g.type->make(g.item);
+    if (const auto kept = memories_.find(g.item); kept != memories_.end()) g.device->remember(kept->second);
     g.device->resume(g.turn);
     g.levels = g.told = 0;
   }
