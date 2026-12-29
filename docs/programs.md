@@ -32,6 +32,8 @@ The numbers at the pins are those for the program.
 | Time | `delay`, `delayMicroseconds`, `millis`, `micros`, `pulseIn` |
 | Interrupts | `attachInterrupt`, `detachInterrupt`, `noInterrupts`, `interrupts` |
 | Serial | `begin`, `print`, `println`, `printf`, `write`, `available`, `read`, `peek`, `readString`, `readStringUntil`, `parseInt`, `parseFloat`, `setTimeout`, `flush` |
+| More serial ports | `Serial1`, `Serial2` (ESP32 and S3), `HardwareSerial`, `SoftwareSerial`: the same functions as `Serial` |
+| Bits on wires | `shiftOut`, `shiftIn`; `SPI.begin`, `beginTransaction`, `transfer`, `transfer16` |
 | Numbers | `map`, `constrain`, `min`, `max`, `abs`, `round`, `random`, `pow`, `sqrt`, `sin` and the other usual ones, `bitRead`, `bitSet` ... |
 | Text | `String` with its usual functions; `strlen`, `strcmp`, `strcpy`, `atoi`, `sprintf`, `snprintf` ... |
 
@@ -62,6 +64,24 @@ the same program runs on a real board after installing those in the Arduino soft
 | `Adafruit_MPU6050.h` | acceleration, rotation | I²C, 0x68 or 0x69 |
 | `Adafruit_ADS1X15.h` | four voltages with 16 bits (ADS1115) | I²C, 0x48 to 0x4B |
 | `Adafruit_INA219.h` | voltage and current of a load | I²C, 0x40, 0x41, 0x44, 0x45 |
+| `INA226.h` | voltage and current of a load, finer | I²C, 0x40 to 0x4F |
+| `Adafruit_BME680.h` | temperature, humidity, pressure, gas | I²C, 0x77 or 0x76 |
+| `Adafruit_SGP30.h`, `Adafruit_CCS811.h` | vapours (TVOC) and an estimate of CO₂ | I²C, 0x58; 0x5A or 0x5B |
+| `SensirionI2cScd4x.h`, `SparkFun_SCD4x_Arduino_Library.h` | CO₂, temperature, humidity (SCD41) | I²C, 0x62 |
+| `MHZ19.h` | CO₂ (MH-Z19B) | serial port, 9600 baud |
+| `PMS.h`, `Adafruit_PM25AQI.h` | dust (PMS5003) | serial port, 9600 baud |
+| `Adafruit_VEML7700.h`, `Adafruit_TSL2561_U.h` | light | I²C, 0x10; 0x39, 0x29 or 0x49 |
+| `Adafruit_TCS34725.h` | colour | I²C, 0x29 |
+| `Adafruit_APDS9960.h` | nearness and movements of a hand | I²C, 0x39 |
+| `max6675.h` | thermocouple, up to 1000 °C | any three |
+| `Adafruit_MCP3008.h` | eight voltages with 10 bits | SPI, or any four |
+| `Adafruit_MCP4725.h` | gives a voltage | I²C, 0x60 to 0x67 |
+| `PCF8574.h`, `Adafruit_PCF8574.h` | eight more pins | I²C, 0x20 to 0x27 |
+| `Adafruit_MCP23X17.h` | sixteen more pins (MCP23017) | I²C, 0x20 to 0x27 |
+| `TCA9548.h` | eight buses out of one | I²C, 0x70 to 0x77 |
+| `Adafruit_MPR121.h` | twelve touch keys | I²C, 0x5A to 0x5D |
+| `HardwareSerial.h`, `SoftwareSerial.h` | serial ports | any |
+| `SPI.h` | SPI | `SPI.begin()` takes the usual pins, `SPI.begin(sck, miso, mosi, ss)` any others |
 | `Adafruit_SSD1306.h`, `Adafruit_GFX.h` | OLED display with 128 × 64 dots | I²C, 0x3C or 0x3D |
 | `LiquidCrystal_I2C.h` | LCD with 16 × 2 or 20 × 4 letters | I²C, 0x27 or 0x3F |
 | `ESP32Servo.h` | servos SG90 and MG996R | any that can be an output |
@@ -69,7 +89,7 @@ the same program runs on a real board after installing those in the Arduino soft
 | `AccelStepper.h` | stepper motors that start and stop softly, also with STEP and DIR | any that can be outputs |
 | `Adafruit_NeoPixel.h` | the RGB LED of a board | `RGB_BUILTIN` |
 
-The HC-SR04 needs no library: `pulseIn()` measures its echo. Every sensor can also be used without a library, with `Wire` and the registers of its data sheet.
+The HC-SR04 needs no library: `pulseIn()` measures its echo. The ACS712 needs only `analogRead()`. Every sensor can also be used without a library, with `Wire` and the registers of its data sheet.
 
 Displays:
 
@@ -86,6 +106,27 @@ Displays:
 - Begin with the address `0x76` for a BME280: `begin()` without one asks at 0x77, as the original does.
 - If a sensor does not answer, the Board panel says why: wrong address, swapped wires, no supply, a wire that is held LOW.
 - A module with HC-SR04 answers with 5 V. Two resistors make 3.3 V out of it, see the example "Parking aid".
+
+Serial ports (UART):
+
+- The TX of one side goes to the RX of the other, and the grounds are joined. Swapped wires give a message.
+- Name the pins: `Serial2.begin(9600, SERIAL_8N1, 16, 17)` has RX at GPIO 16 and TX at GPIO 17. The usual pins changed with version 3 of the
+  Arduino software for the ESP32, so many tutorials name others than the ones that `Serial2.begin(9600)` takes now.
+- Both sides need the same baud. With another one strange signs arrive, as on a real board, and the Board panel tells why.
+- MH-Z19B and PMS5003 need 5 V, but their serial ports speak with 3.3 V.
+
+SPI and more pins:
+
+- SCK, MISO and MOSI are shared by all chips, and each has a CS of its own, which is LOW while it is meant.
+- An MCP3008 gets 3.3 V at VDD and VREF. With 5 V its answers would be too high for the board.
+- A MAX6675 needs 0.22 s for each measurement. Asked more often, it gives the old value.
+- A PCF8574 holds a pin HIGH only weakly. An LED belongs between 3.3 V and the pin, and shines when the program writes LOW.
+- An open RST of a MCP23017 or TCA9548A counts as HIGH here, as on a module with its resistor.
+- Two sensors with the same address work behind a TCA9548A: choose one of its ways, then talk to the sensor.
+- `eCO₂` of SGP30 and CCS811 is calculated from vapours. Only SCD41 and MH-Z19B measure CO₂.
+
+**Messages on the wires:** the second tab of the Board panel lists what goes over I²C, SPI and serial ports: the time, the address, the bytes sent (→)
+and received (←), and ✗ if nobody answered. The bits of 1-Wire and of the DHT are not listed there; the curves show them.
 
 Motors:
 
@@ -106,8 +147,12 @@ Motors:
 - The speed of calculations is an estimate. `delay()`, `millis()`, PWM and pulses are exact.
 - A mistake such as an array index that is too large stops the program with a message. A real board would restart or go on with wrong values.
 - I²C is not shown as single bits: a message of `Wire` arrives as a whole after the time that it needs. An I²C that a program makes by
-  itself with `digitalWrite()` does not work, and both wires must go directly from the board to the sensor. 1-Wire, DHT and
-  the echo of the HC-SR04 are real pulses on the wire.
+  itself with `digitalWrite()` does not work, and both wires must go directly from the board to the sensor, or over a TCA9548A.
+  The same is true for `SPI.transfer()`, but its CS is a real level, and SPI made with `digitalWrite()` or `shiftOut()` works too.
+  Serial ports, 1-Wire, DHT and the echo of the HC-SR04 are real pulses on the wire.
+- `Serial`, the port of the USB cable, is not on the pins TX and RX.
+- Gas sensors need no days or minutes to warm up. Only the SGP30 says 400 ppm in its first 15 seconds, as its data sheet tells.
+- The PMS5003 has one slider for PM2.5. PM1 and PM10 follow it.
 - The module of the LCD keeps both wires of I²C near 3.3 V. **Many real ones pull them up to their 5 V, which is too much for an ESP32:**
   use a level shifter there, or remove the resistors of the module.
 - An OLED starts empty. The original library shows a logo when `display()` comes before `clearDisplay()`.

@@ -20,7 +20,9 @@ Pins, symbols and texts are our own work.
 | Analog chips | op-amp, comparator, optocoupler, ULN2003, regulators 7805, 7812, AMS1117 and LM317 |
 | Sensors | photo resistor, photo diode, photo transistor, NTC, PTC, LM35, TMP36, soil moisture, water level, rain, gas, force, flex, microphone, reed switch, Hall sensor, tilt, vibration, touch, motion |
 | Boards with a program | ESP32, ESP32-S3, C3, C6 and S2 board, ESP32-C3 SuperMini ([programs.md](programs.md)) |
-| Sensors for programs | DHT11, DHT22, DS18B20, HC-SR04, BME280, BMP280, SHT31, AHT20, BH1750, MPU6050, ADS1115, INA219 |
+| Climate and air sensors, for programs | DHT11, DHT22, DS18B20, thermocouple with MAX6675, SHT31, AHT20, BMP280, BME280, BME680, SGP30, CCS811, SCD41, MH-Z19B, PMS5003 |
+| Light, motion and distance, for programs | HC-SR04, MPU6050, APDS-9960, BH1750, VEML7700, TSL2561, TCS34725 |
+| Converters, meters, more pins, for programs | ADS1115, MCP3008, MCP4725, INA219, INA226, ACS712, PCF8574, MCP23017, TCA9548A, MPR121 |
 | Displays for programs | OLED 128×64 (SSD1306), LCD 16×2 and 20×4, over I²C |
 | Motors and drivers | servos SG90 and MG996R, stepper motors 28BYJ-48 and NEMA 17; drivers L298N, L293D, TB6612, DRV8833, A4988, DRV8825 |
 | Lamps, motors and sound | lamp, RGB LED, buzzer, DC motor, fan, water pump, solenoid |

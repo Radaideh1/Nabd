@@ -13,7 +13,7 @@ and has a test.
 | I2 | Sensors and outputs that need no program | **Done.** A light sensor with a comparator switches a lamp through a relay |
 | I3 | The first board with a program: pins, analog inputs, PWM, time, serial monitor | **Done.** "Blink", "button" and "read a potentiometer" run on an ESP32 |
 | I4 | More boards of the ESP32 family | **Done.** The same program runs on the ESP32, S3, C3, C6, S2 and the C3 SuperMini |
-| I5 | Buses (UART, I²C, SPI, 1-Wire) and the sensors on them | **I²C, 1-Wire and twelve sensors are done:** a weather station prints temperature, humidity and pressure. UART, SPI and the other sensors are missing |
+| I5 | Buses (UART, I²C, SPI, 1-Wire) and the sensors on them | **Done:** a weather station prints temperature, humidity and pressure |
 | I6 | Displays, clocks and memory | **OLED and LCD over I²C are done:** the weather station shows its values. Clocks and memory, which store them, are missing |
 | I7 | Movement: motors, drivers, distance and motion sensors | **Servos, stepper motors and six drivers are done:** a servo points to the measured distance. The other sensors, the brushless motor and the PCA9685 are missing |
 | I8 | Network inside the simulator: Wi-Fi, HTTP, MQTT, dashboard | Two boards exchange values through an MQTT broker, and a dashboard shows them |
@@ -38,10 +38,10 @@ opto isolator (PC817), Darlington driver (ULN2003); regulators 7805, 7812, LM317
 concentrate on the ESP32: Arduino UNO, NANO, MEGA 2560; ESP8266; Raspberry Pi Pico and Pico W; STM32 Nucleo, Blue Pill, Black Pill;
 level shifters (BSS138, TXS0108E).
 
-**I5, buses and sensors.** Done: DHT11, DHT22, DS18B20, HC-SR04, SHT31, AHT20, BME280, BMP280, BH1750, MPU6050, ADS1115, INA219.
-Missing: UART and SPI; BME680; VEML7700,
-TSL2561, TCS34725, APDS-9960; SGP30, CCS811, SCD41, MH-Z19, PMS5003; MCP3008, MCP4725; PCF8574, MCP23017, TCA9548A;
-INA226, ACS712; MPR121; thermocouple with MAX6675. A view that decodes what is on a bus.
+**I5, buses and sensors (done).** I²C, SPI, 1-Wire and serial ports (UART), and a view of the messages on them.
+DHT11, DHT22, DS18B20, HC-SR04, SHT31, AHT20, BME280, BMP280, BH1750, MPU6050, ADS1115, INA219; BME680; VEML7700,
+TSL2561, TCS34725, APDS-9960; SGP30, CCS811, SCD41, MH-Z19B, PMS5003; MCP3008, MCP4725; PCF8574, MCP23017, TCA9548A;
+INA226, ACS712; MPR121; thermocouple with MAX6675.
 
 **I6, displays, clocks and memory.** Done: OLED 128×64 with SSD1306, LCD 16×2 and 20×4, all over I²C.
 Missing: LCD with parallel wires, SH1106, small colour TFT,

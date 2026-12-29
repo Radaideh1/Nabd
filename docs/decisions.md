@@ -646,6 +646,8 @@ General teaching models. What they leave out:
 
 ## 63. Sensors for programs are divided in two
 
+(Since entry 74 the palette has three groups for them.)
+
 - What a sensor answers and when is in `devices/`, a library that knows neither circuits nor programs. Its electrical side (supply,
   pull-up resistors, shunt) is an analog part. `io::Boards` joins the two.
 - A sensor begins to live when it gets its voltage, and forgets everything when it loses it. Without a supply
@@ -716,3 +718,43 @@ General teaching models. What they leave out:
     of the right length leads there, and a longer one is tried first behind it. The check of the error is the same as before.
   - The curve of each diode was calculated up to three times at the same voltage.
 - It takes 0.8 s now. The steps still depend only on the circuit and not on the slices.
+
+## 71. Serial ports are real pulses
+
+- A byte at `Serial1.write()` becomes ten levels at the TX pin, at the exact times. So the curves show it, swapped or loose wires do what they do on a real
+  desk, and another baud gives strange signs. Nobody has to imitate these mistakes.
+- The receiver knows the times of all edges and looks at the middle of each bit. A byte counts as received a little after its stop bit, because two boards
+  can be a few microseconds apart. Pulses that are too short for the baud, or a missing stop bit, give a message.
+- `Serial`, the USB cable, stays outside of the circuit.
+- Its usual pins are those of version 3 of the Arduino software for the ESP32. Examples name their pins, because tutorials differ.
+
+## 72. SPI goes as messages, and as levels if the program makes it itself
+
+- `SPI.transfer()` goes as a whole message after the time it needs, for the reason of entry 63. CS is a real level, because beginners forget it.
+- Many libraries can also switch the four pins themselves, and `shiftOut()` always does. That arrives as real levels. Both ways lead to the
+  same logic of a chip (`devices/src/spi.h`).
+- An MCP3008 holds DOUT LOW as soon as it is chosen. A real one leaves it open for some clocks, and a message about a loose pin would only confuse.
+- A MAX6675 does not count a falling clock that had no rising one before, because its library leaves the clock HIGH between two readings.
+
+## 73. What goes over the wires
+
+- The machine writes down every message, and the Board panel lists them in a second tab, as bytes. Bytes of a serial port that follow each other are
+  one line, with their text. A search for addresses is listed with ✓ and ✗.
+- 1-Wire and DHT are not decoded. Their pulses are in the curves.
+
+## 74. Nineteen more sensors and chips
+
+- The group "Sensors for programs" became too long, so the palette has three: climate and air; light, motion and distance; converters, meters and more pins.
+- Sliders show what a sensor feels and not what it answers. A VEML7700 counts too little in strong light as the real one does, and its library corrects that.
+- No waiting for sensors to warm up, which would be minutes or days. Only the 15 seconds of the SGP30 are kept, because every program sees them.
+- The PMS5003 has one slider. PM1 is 0.65 and PM10 1.15 of PM2.5, so the three always fit together.
+- The TCA9548A is a switch for messages: what is behind an open way answers, also when two sensors have the same address.
+- The keys of an MPR121 stay touched until the next click, because a mouse has only one finger.
+
+## 75. Pins that a program switches
+
+- After each change of a pin the analog engine looked at the whole circuit again: which wires belong together, what is short, which equations there are. It now
+  compares the elements first. If only voltages differ, everything else stays, also the equations that were already solved.
+- A pin that is an input and an output by turns changes the elements. The last eight shapes of a circuit are kept, so 1-Wire or SPI go between known ones.
+- Parts of the circuit that share only the ground with the pin are not solved again.
+- The results are the same as before. A test compares four hundred switched circuits with new solutions.

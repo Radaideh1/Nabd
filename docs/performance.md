@@ -91,18 +91,25 @@ An ESP32 board with a program (`board_bench`). The time is what one second of th
 | Calculates with `float` all the time | 160 ms |
 | Reads a BME280 all the time (I²C) | 10 ms |
 | Reads a DHT22 every two seconds | 2 ms |
-| Reads a DS18B20 all the time (1-Wire) | 460 ms |
-| Draws on an OLED all the time | 240 ms |
-| Writes on an LCD all the time | 13 ms |
-| Servo that moves all the time | 2 ms |
-| Stepper motor behind an A4988, 1000 steps in a second | 170 ms |
+| Reads a DS18B20 all the time (1-Wire) | 190 ms |
+| Draws on an OLED all the time | 23 ms |
+| Writes on an LCD all the time | 8 ms |
+| Asks an MH-Z19B all the time (serial port, 9600 baud) | 1 ms |
+| Sends all the time over a serial port with 115200 baud | 390 ms |
+| Reads an MCP3008 all the time (SPI) | 930 ms |
+| The same with four pins that the program switches itself | 3400 ms |
+| Servo that moves all the time | 1 ms |
+| Stepper motor behind an A4988, 1000 steps in a second | 120 ms |
 | DC motor behind an L298N, PWM of 1 kHz | 780 ms |
 
-So even a program that never waits leaves about 75 % of the time free or more. One exception is 1-Wire without a pause, because
-each bit is a real pulse in the circuit; usual programs wait 0.75 s for each measurement.
-Slowest of all is a motor with PWM behind an L298N: the current rises and falls a thousand times in a second through six
-diodes. It took 2700 ms before the changes of entry 70 in [decisions.md](decisions.md). On a slow computer this circuit runs slower than
-a clock on the wall; its results stay the same.
+So most programs that never wait leave about 80 % of the time free or more. What costs time is each real change of a level in the circuit:
+
+- An MCP3008 that is asked without any pause switches CS and DOUT for every value, and gives one after the other. Usual programs wait
+  between two measurements and need far less. With SPI out of `digitalWrite()` and no pause, the circuit runs slower than a clock on
+  the wall; its results stay the same.
+- A motor with PWM behind an L298N: the current rises and falls a thousand times in a second through six
+  diodes. It took 2700 ms before the changes of entry 70 in [decisions.md](decisions.md).
+- Before entry 75 a switched pin cost two to three times as much: 1290 ms for the serial port, 2400 ms and 9770 ms for the MCP3008, 460 ms for the DS18B20.
 
 With automatic speed the window needs a few hundred steps per second, so there is much
 room. A circuit that is too large for the chosen speed runs slower and does not block.
