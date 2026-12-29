@@ -2,7 +2,7 @@
 
 **Agreed on 2026-12-29 after the answers of the project owner: Linux first, everything for downloading with
 version 1.0, no Arabic interface for now, new name NabdCircuit, the tools of phase 7 small and simple.**
-Phases 0 and 1 are done, phase 2 is next and waits for the owner. An Arabic version to read is [roadmap.ar.html](roadmap.ar.html);
+Phases 0 to 2 are done, phase 3 is next and waits for the owner. An Arabic version to read is [roadmap.ar.html](roadmap.ar.html);
 if they differ, this file counts.
 
 This file says what comes in which order, and why. The parts of each step are in [iot.md](iot.md) and
@@ -16,19 +16,18 @@ because each phase changes what the following one can build on. The first one is
 |---|---|
 | Milestones M0 to M5 | Done |
 | Analog steps A1 to A5 | Done |
-| IoT steps I1 to I5, I7 | Done |
-| IoT step I6 | OLED and two LCDs done; clocks, memory and the other displays missing |
+| IoT steps I1 to I7 | Done |
 | IoT steps I8, I9, I10 | Not begun |
-| Entries in the list of parts | 360 |
-| Examples | 84 |
+| Entries in the list of parts | 378 |
+| Examples | 95 |
 | Boards | 6 of the ESP32 family |
-| Automatic tests | 487, all pass on Windows and Linux, Debug and Release (`c1bded6`, 2026-12-29) |
+| Automatic tests | 531, all pass on Windows, Debug and Release (2026-12-29). The state after phase 1, 487 tests, also passed on Linux (`c1bded6`) |
 
 Two facts matter more than the list of parts:
 
 1. **No student can use the program yet.** There is no package to download. A copy of the program folder does not start on a computer
    without the Visual C++ runtime. There is also no icon, and a crash loses everything since the last save.
-2. **Half of the programs from tutorials are refused,** mostly for a library or part that is missing. Of 44 short programs in the style of usual ESP32 tutorials, 21 are accepted, 9 before phase 1
+2. **A third of the programs from tutorials are refused,** mostly because the network is missing. Of 44 short programs in the style of usual ESP32 tutorials, 31 are accepted, 9 before phase 1 and 21 after it
    ([the list](superpowers/plans/2026-12-29-program-gauge.md)). They were chosen by hand to find gaps, so this is a gauge for
    progress and not a statistic. "Accepted" means translated and run for a second, not that every result was compared.
 
@@ -41,7 +40,7 @@ which the owner tries it. All phases and batches together are 33 to 37 steps, ro
 |---|---|---|---|
 | **0** | Linux: everything built and tested on both systems; the new name | done | 9 of 44 |
 | **1** | Programs from tutorials run | done | 21 |
-| **2** | Rest of I6: displays, clocks, memory | 3 | 31 |
+| **2** | Rest of I6: displays, clocks, memory | done | 31 |
 | **3** | I8: network inside the simulator | 4 to 5 | 38 |
 | **4** | I9: radio and industrial links | 4 | 43 |
 | **5** | I10: batteries, sleep, power budget | 3 | 44 |

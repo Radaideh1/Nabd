@@ -856,3 +856,16 @@ General teaching models. What they leave out:
 - `rgbLedWrite()` works at every pin that can be an output, as on a real board. The message that there is no RGB LED comes only if nothing is connected.
 - `FastLED.h` is written anew from the description of the library. Its macros need no `##`: `EVERY_N_MILLISECONDS` keeps its time in a function without a name.
 - The interpreter learned `typedef void (*List[])();`, which was accepted before but lost its `[ ]`, and `RGB_BUILTIN` between `< >`.
+
+## 88. Displays, clocks and memory
+
+- `Component::memory` holds what a part keeps, at most 1 MiB. Its type says how long: nothing, until the simulation is reset (clocks with their battery), or always (EEPROM, flash, SD card,
+  and the flash memory of a board). Projects that hold some are written with `formatVersion` 4, all others as before.
+- A clock begins at a date in its values, never at that of the computer, so results can be repeated. `__DATE__` and `__TIME__` are the same moment.
+- An SD card answers the usual start of a card, then commands of our own for whole files. No program sees sectors. What is written is on the card at once, also without `close()`.
+- `devices::Picture` has three kinds: dots, digits with segments, and a colour for each dot. Libraries for colour displays draw letters and areas as windows, and long messages go in one piece.
+- Four MAX7219 in a row are one part. The single module has no DOUT.
+- The LCD with sixteen wires shows nothing without a voltage at V0, and says so. It never drives its data wires, because `LiquidCrystal.h` does not read.
+- `FILE_WRITE` begins a file anew, as on a real ESP32 and other than on an Arduino UNO.
+- Tests that were adapted: the counts of parts; `devices_test.cpp` allows chips on SPI without an output, because displays have none; `edit_test.cpp` treats the keys of the key pad like sliders;
+  two lines of `project_file_test.cpp` and `version_test.cpp` name the newest version of the file.

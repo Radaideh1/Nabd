@@ -25,7 +25,8 @@ Pins, symbols and texts are our own work.
 | Distance, position and motion, for programs | HC-SR04, VL53L0X, Sharp GP2Y0A21, MPU6050, ADXL345, BNO055, HMC5883L |
 | Weight, turning, flow, wind, rain, for programs | load cell, HX711, rotary encoder, water flow sensor YF-S201, anemometer, rain gauge |
 | Converters, meters, more pins, for programs | ADS1115, MCP3008, MCP4725, INA219, INA226, ACS712, PCF8574, MCP23017, PCA9685, TCA9548A, MPR121 |
-| Displays and keys for programs | OLED 128×64 (SSD1306), LCD 16×2 and 20×4 over I²C and with sixteen wires, key pad 4×4, LED strip with 8 and LED ring with 16 WS2812B |
+| Clocks and memory, for programs | DS1307, DS3231, AT24C32, W25Q80, SD card |
+| Displays and keys for programs | OLED 128×64 (SSD1306, SH1106), colour displays ST7735, ST7789 and ILI9341, four digits with TM1637, eight digits, an 8×8 and a 32×8 LED matrix with MAX7219, LCD 16×2 and 20×4 over I²C and with sixteen wires, key pad 4×4, LED strip with 8 and LED ring with 16 WS2812B |
 | Motors and drivers | servos SG90 and MG996R, FS90R that turns without end, brushless motor with controller, stepper motors 28BYJ-48 and NEMA 17; drivers L298N, L293D, TB6612, DRV8833, A4988, DRV8825 |
 | Lamps, motors and sound | lamp, RGB LED, buzzer, DC motor, fan, water pump, solenoid |
 | Analog diodes | diode, Schottky diode, Zener diode, LED with two pins, bridge rectifier |
@@ -49,7 +50,7 @@ The parts for sensors, boards, displays and networks and their order are in [iot
 | Part | Why |
 |---|---|
 | 4006, 4505, 4519, 4531, 4731, 7439, 74199 | No pinout that we are sure of. A chip with wrong pins would teach something wrong. Each one can be added when we have its data sheet |
-| ASCII key, 4x4 matrix switch | The matrix needs contacts that conduct in both directions |
+| ASCII key | Not begun. For boards there is a 4×4 key pad with rows and columns |
 | Car, rocket, window | Animations; possible with the present engine |
 | 4051 to 4053, 4066 | Analog switches: signals pass in both directions |
 | Bus with several bits as one wire | Changes the editor and the file format |

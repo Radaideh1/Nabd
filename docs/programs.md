@@ -114,11 +114,21 @@ the same program runs on a real board after installing those in the Arduino soft
 | `TCA9548.h` | eight buses out of one | I²C, 0x70 to 0x77 |
 | `Adafruit_MPR121.h` | twelve touch keys | I²C, 0x5A to 0x5D |
 | `HardwareSerial.h`, `SoftwareSerial.h` | serial ports | any |
+| `Preferences.h`, `EEPROM.h` | values that stay in the board after a reset | |
+| `RTClib.h` | clocks DS1307 and DS3231 | I²C, 0x68 |
+| `SD.h`, `FS.h` | files on an SD card | SPI, CS at any pin |
+| `SPIMemory.h` | flash memory W25Q80 | SPI, CS at any pin |
+| `Keypad.h` | key pad 4×4 | any eight |
 | `Ticker.h` | calls a function again and again | |
 | `PID_v1.h` | a controller, for example for a heater | |
 | `SPI.h` | SPI | `SPI.begin()` takes the usual pins, `SPI.begin(sck, miso, mosi, ss)` any others |
 | `Adafruit_SSD1306.h`, `Adafruit_GFX.h` | OLED display with 128 × 64 dots | I²C, 0x3C or 0x3D |
+| `Adafruit_SH110X.h` | the same with an SH1106 | I²C, 0x3C or 0x3D |
+| `Adafruit_ST7735.h`, `Adafruit_ST7789.h`, `Adafruit_ILI9341.h` | colour displays | SPI, with CS, DC and RST at any pins |
 | `LiquidCrystal_I2C.h` | LCD with 16 × 2 or 20 × 4 letters | I²C, 0x27 or 0x3F |
+| `LiquidCrystal.h` | the same with sixteen wires | any six or ten |
+| `TM1637Display.h` | four digits | any two |
+| `LedControl.h`, `MD_MAX72xx.h`, `MD_Parola.h` | digits and LED matrices with a MAX7219 | any three, or SPI |
 | `ESP32Servo.h` | servos SG90, MG996R and FS90R, brushless motor | any that can be an output |
 | `Adafruit_PWMServoDriver.h` | sixteen servos or lamps (PCA9685) | I²C, 0x40 to 0x4F |
 | `Stepper.h` | stepper motors at two or four pins, `step()` waits | any that can be outputs |
@@ -137,6 +147,8 @@ Displays:
   mean that the program has not started it: `lcd.init()` is missing.
 - Text stays on an LCD until something else is written there, so put spaces behind a number that can get shorter. The degree sign is `(char)223`.
   `println()` writes two strange signs, because an LCD knows no new line. Use `setCursor(column, row)`.
+- LCD with sixteen wires: RW goes to GND, and V0 to a potentiometer between 5 V and GND. About 0.5 V there is right. A and K are its light.
+- Colour displays: LED is their light and needs 3.3 V. If DC has the wrong wire or number, the Board panel says so.
 - `createChar()` makes up to eight letters of your own. Japanese letters of the chip are shown as an empty box.
 
 - Begin with the address `0x76` for a BME280: `begin()` without one asks at 0x77, as the original does.
@@ -160,6 +172,17 @@ SPI and more pins:
 - An open RST of a MCP23017 or TCA9548A counts as HIGH here, as on a module with its resistor.
 - Two sensors with the same address work behind a TCA9548A: choose one of its ways, then talk to the sensor.
 - `eCO₂` of SGP30 and CCS811 is calculated from vapours. Only SCD41 and MH-Z19B measure CO₂.
+
+What stays after a reset:
+
+- `Preferences`: names have at most 15 letters, as on a real board. A longer one is refused with a message.
+- `EEPROM`: a new one is full of 0xFF. Nothing is kept before `commit()`.
+- SD card: it holds 1 MB. Names begin with `/`. `FILE_WRITE` begins the file anew, `FILE_APPEND` adds to it.
+- W25Q80: a place can be written again only after `eraseSector()`.
+- `RTC_DATA_ATTR` can be written, but does nothing yet: such a value begins anew after a reset.
+- All but such values are saved in the project. The tab "Stored data" of the Board panel shows them and can erase them.
+- Clocks go on without a supply, like with their battery, until the simulation is reset. Then they begin again at the date in their values.
+- Key pad: the mouse holds one key at a time.
 
 Two chips on the same wires of SPI: make both CS pins an output and HIGH before the first `begin()`. Otherwise the other chip listens too, and the
 Board panel says that two chips are selected. See the example "Recorder with a flash memory".

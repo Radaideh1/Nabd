@@ -28,15 +28,15 @@ an SD card with the time, and they are still there after a reset.
 
 ## Steps
 
-- [ ] **1. Memory that stays.** `Preferences.h`, `EEPROM.h`, `Component::memory`, version 4, reset. Tests: values after a reset, after save and load, a name of more than 15 letters, damaged Base64. Gauge 12, 13.
-- [ ] **2. Clocks and EEPROM.** DS1307, DS3231 (with SQW and alarms), AT24C32; `RTClib.h`. Tests: BCD, leap year, 1 Hz, alarm, without supply, busy after writing. Gauge 18.
-- [ ] **3. SD card and flash.** `SD.h`, `FS.h`, `SPIMemory.h`; W25Q80. A tab "Stored data" in the Board panel: files and values, their contents, erase. Tests: folders, append, full card, CS wrong. Gauge 19.
-- [ ] **4. LCD with parallel wires and key pad.** The LCD with its contrast at V0, 4x4 keys held by the mouse; `LiquidCrystal.h`, `Keypad.h`. Tests: 4 and 8 wires, RW open, two keys. Gauge 20, 21.
-- [ ] **5. Digits and matrix.** TM1637, MAX7219 with one and four matrices and with eight digits; `TM1637Display.h`, `LedControl.h`, `MD_Parola.h` with the usual effects. Gauge 40, 41.
-- [ ] **6. Colour TFT and SH1106.** ST7735, ST7789, ILI9341; their Adafruit libraries, `Adafruit_SH110X.h`. Tests: rotation, windows, colours, DC wrong. Gauge 24.
+- [x] **1. Memory that stays.** `Preferences.h`, `EEPROM.h`, `Component::memory`, version 4, reset. Tests: values after a reset, after save and load, a name of more than 15 letters, damaged Base64. Gauge 12, 13.
+- [x] **2. Clocks and EEPROM.** DS1307, DS3231 (with SQW and alarms), AT24C32; `RTClib.h`. Tests: BCD, leap year, 1 Hz, alarm, without supply, busy after writing. Gauge 18.
+- [x] **3. SD card and flash.** `SD.h`, `FS.h`, `SPIMemory.h`; W25Q80. A tab "Stored data" in the Board panel: files and values, their contents, erase. Tests: folders, append, full card, CS wrong. Gauge 19.
+- [x] **4. LCD with parallel wires and key pad.** The LCD with its contrast at V0, 4x4 keys held by the mouse; `LiquidCrystal.h`, `Keypad.h`. Tests: 4 and 8 wires, RW open, two keys. Gauge 20, 21.
+- [x] **5. Digits and matrix.** TM1637, MAX7219 with one and four matrices and with eight digits; `TM1637Display.h`, `LedControl.h`, `MD_Parola.h` with the usual effects. Gauge 40, 41.
+- [x] **6. Colour TFT and SH1106.** ST7735, ST7789, ILI9341; their Adafruit libraries, `Adafruit_SH110X.h`. Tests: rotation, windows, colours, DC wrong. Gauge 24.
 - [x] **7. WS2812B.** Strip of 8 and ring of 16, also behind each other; `Adafruit_NeoPixel.h` for many LEDs, `FastLED.h`. Gauge 23.
 - [x] **8. Examples.** The weather station with clock and card, and one for each group.
-- [ ] **9. End.** All tests in Release and Debug, `board_bench`, documents.
+- [x] **9. End.** All tests in Release and Debug, `board_bench`, documents.
 
 ## What could go wrong for a student
 
@@ -46,16 +46,8 @@ an SD card with the time, and they are still there after a reset.
 - An LCD with RW open or V0 at the wrong voltage: it says why it stays empty.
 - A program that draws all the time: the window stays responsive, only the simulated time gets slower.
 
-## Where it stands (2026-12-29, paused)
+## Result (2026-12-29)
 
-Done and committed locally, not pushed: Preferences and EEPROM; clocks and AT24C32; SD card and
-W25Q80; wired LCD and key pad; TM1637 and MAX7219; ST7735, ST7789, ILI9341 and SH1106; strip and ring of WS2812B with FastLED.
-The gauge accepts 31 programs, the aim of this phase.
-
-Eleven examples, among them the weather station that logs to an SD card, use every new part except the LCD 20×4 with 16 wires.
-
-Left: Debug suite and benchmark; looking at
-the new symbols (clocks, SD card, flash, TM1637, MAX7219, colour displays) in the window;
-documentation (library, programs, iot, performance, decisions from 87, roadmap, CLAUDE.md, README).
-Tests that were adapted: counts of parts; `devices_test.cpp` allows SPI chips without an output;
-`edit_test.cpp` treats held keys like sliders.
+All steps are done. The gauge accepts 31 programs, the aim of this phase. Eleven examples use every new part except the LCD 20×4 with 16 wires.
+What was decided and which tests were adapted is in entries 87 and 88 of [decisions.md](../../decisions.md), the speed in [performance.md](../../performance.md).
+Not pushed yet, so not tested on Linux.
