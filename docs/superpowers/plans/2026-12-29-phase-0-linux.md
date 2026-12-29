@@ -28,14 +28,14 @@
 
 **Files:** Modify `CMakeLists.txt` (`APP_DISPLAY_NAME`), `README.md`, `CLAUDE.md`, `docs/decisions.md`, `docs/iot.md`, `docs/programs.md`, `docs/roadmap.md`
 
-- [ ] **Step 1:** Set `APP_DISPLAY_NAME` to `NabdCircuit`. Replace the old name in the documents. Add an entry to `docs/decisions.md`: circuitlab.com is an existing simulator.
-- [ ] **Step 2:** `grep -rn CircuitLab --exclude-dir=build --exclude-dir=.git .` finds only that entry, the road map and `docs/superpowers/`.
-- [ ] **Step 3:** Run all tests in Release and Debug on Windows. Expected: all pass, and the window has the new name. The file test that keeps a version 1 project passes unchanged.
-- [ ] **Step 4:** Commit "Call the program NabdCircuit"
+- [x] **Step 1:** Set `APP_DISPLAY_NAME` to `NabdCircuit`. Replace the old name in the documents. Add an entry to `docs/decisions.md`: circuitlab.com is an existing simulator.
+- [x] **Step 2:** `grep -rn CircuitLab --exclude-dir=build --exclude-dir=.git .` finds only that entry, the road map and `docs/superpowers/`.
+- [x] **Step 3:** Run all tests in Release and Debug on Windows. Expected: all pass, and the window has the new name. The file test that keeps a version 1 project passes unchanged.
+- [x] **Step 4:** Commit "Call the program NabdCircuit"
 
 ### Task 2: Linux (gate: the owner's yes to the push)
 
-- [ ] **Step 1:** Push `main` and read the result of all four jobs.
-- [ ] **Step 2:** For each error find the cause first (superpowers:systematic-debugging), then make one commit for it. A tolerance is only widened when the difference is explained in `docs/decisions.md`.
-- [ ] **Step 3:** Push the repairs until all four jobs are green for the same commit. The yes of step 1 covers these repairs only if the owner said so.
-- [ ] **Step 4:** Write into `CLAUDE.md` and `docs/roadmap.md` which commit passed on both systems.
+- [x] **Step 1:** Push `main` and read the result of all four jobs.
+- [x] **Step 2:** For each error find the cause first (superpowers:systematic-debugging), then make one commit for it. A tolerance is only widened when the difference is explained in `docs/decisions.md`.
+- [x] **Step 3:** Push the repairs until all four jobs are green for the same commit. The yes of step 1 covers these repairs only if the owner said so.
+- [x] **Step 4:** Write into `CLAUDE.md` and `docs/roadmap.md` which commit passed on both systems.

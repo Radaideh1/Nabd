@@ -1,8 +1,8 @@
 # Road map
 
-**Proposed on 2026-12-29, changed on the same day after the first answer of the project owner: Linux first, everything for downloading with
-version 1.0, no Arabic interface for now, new name NabdCircuit.** Nothing below has been started. When the project owner agrees, the
-order moves into section 6 of [CLAUDE.md](../CLAUDE.md). An Arabic version to read is [roadmap.ar.html](roadmap.ar.html);
+**Agreed on 2026-12-29 after the answers of the project owner: Linux first, everything for downloading with
+version 1.0, no Arabic interface for now, new name NabdCircuit, the tools of phase 7 small and simple.**
+Phase 0 is done, phase 1 is next and waits for the owner. An Arabic version to read is [roadmap.ar.html](roadmap.ar.html);
 if they differ, this file counts.
 
 This file says what comes in which order, and why. The parts of each step are in [iot.md](iot.md) and
@@ -22,33 +22,31 @@ because each phase changes what the following one can build on. The first one is
 | Entries in the list of parts | 360 |
 | Examples | 83 |
 | Boards | 6 of the ESP32 family |
-| Automatic tests | 432, all pass on Windows (2026-12-29) |
+| Automatic tests | 446, all pass on Windows and Linux, Debug and Release (`f485c6f`, 2026-12-29) |
 
-Three facts matter more than the list of parts:
+Two facts matter more than the list of parts:
 
-1. **Nothing since 2026-12-28, 12:19 has been tested on Linux.** The last state that GitHub checked is `37a280f`; 51 commits
-   came after it, with the timing diagram, the whole analog engine, all boards and all sensors for programs.
-2. **No student can use the program yet.** There is no package to download. A copy of the program folder does not start on a computer
+1. **No student can use the program yet.** There is no package to download. A copy of the program folder does not start on a computer
    without the Visual C++ runtime. There is also no icon, and a crash loses everything since the last save.
-3. **Most programs from tutorials are refused.** Of 44 short programs in the style of usual ESP32 tutorials, 9 are accepted
+2. **Most programs from tutorials are refused.** Of 44 short programs in the style of usual ESP32 tutorials, 9 are accepted
    ([the list](superpowers/plans/2026-12-29-program-gauge.md)). They were chosen by hand to find gaps, so this is a gauge for
    progress and not a statistic. "Accepted" means translated and run for a second, not that every result was compared.
 
 ## Order
 
 Size counts steps like those done so far. Each of those took 20 to 105 minutes of work, measured from the commits, without the time in
-which the owner tries it. All phases and batches together are 35 to 39 steps, roughly 25 to 40 hours of work by Claude. Later sizes are rougher than earlier ones.
+which the owner tries it. All phases and batches together are 33 to 37 steps, roughly 25 to 40 hours of work by Claude. Later sizes are rougher than earlier ones.
 
 | Phase | Goal | Size | Gauge after it |
 |---|---|---|---|
-| **0** | Linux: everything built and tested on both systems; the new name | 1 | 9 of 44 |
+| **0** | Linux: everything built and tested on both systems; the new name | done | 9 of 44 |
 | **1** | Programs from tutorials run | 3 to 4 | 21 |
 | **2** | Rest of I6: displays, clocks, memory | 3 | 31 |
 | **3** | I8: network inside the simulator | 4 to 5 | 38 |
 | **4** | I9: radio and industrial links | 4 | 43 |
 | **5** | I10: batteries, sleep, power budget | 3 | 44 |
 | **6** | Analog, second round | 5 to 6 | |
-| **7** | More tools for digital circuits (only if the owner wants them) | 5 | |
+| **7** | More tools for digital circuits, simple versions | 3 at most | |
 | **8** | Version 1.0, the first one for students | 2 to 3 | |
 | S1 to S5 | More sensors, one batch after each of the phases 1 to 5 | 1 each | |
 
@@ -59,7 +57,7 @@ Why this order:
   classes (`if (!file)`, `now + TimeSpan(...)`, `leds[i] += ...`) and templates (`addLeds<WS2812B, 4>`). Web servers and MQTT need functions as
   values. Doing the language later would mean writing these libraries twice.
 - **2 to 5** follow I6, I8, I9, I10 as approved.
-- **6 and 7** can change places. Phase 7 is "only when asked" in CLAUDE.md, so it needs a separate yes.
+- **6 and 7** can change places. The owner agreed to phase 7 on condition that it stays easy and takes no time from more important work.
 - **8 last:** the owner wants students to try the program from version 1.0 on, not earlier.
 
 Every phase ends the same way: tests with the code, both systems green, speed measured and written down, examples, documentation, and the owner tries it before the next one starts.
@@ -67,6 +65,9 @@ Every phase ends the same way: tests with the code, both systems green, speed me
 ## Phases
 
 ### 0. Linux
+
+**Done on 2026-12-29.** `f485c6f` is the first commit with all four jobs green since `37a280f`. GCC and a newer MSVC refused some ways of writing that
+the MSVC of the owner's computer accepts, and three slow tests ran out of time in Debug. No calculated result differed between the systems.
 
 - Name the program NabdCircuit. [CircuitLab](https://www.circuitlab.com/) is an existing circuit simulator.
 - Push, build and test on Windows and Linux; repair what Linux finds.
@@ -143,6 +144,8 @@ If circuits get large, the solver changes to a sparse matrix; `analog_bench` dec
 
 ### 7. More tools for digital circuits
 
+Simple versions, three steps at most. What does not fit is left for after version 1.0, beginning at the end of this list.
+
 Truth table of a circuit, circuit from an expression, K-map, wires with several bits, subcircuits made by the user, picture and report of a circuit for homework. The seven chips without a sure
 pinout come when we have their data sheets.
 
@@ -170,8 +173,8 @@ Each batch is about as large as the last step, which added fourteen parts.
 
 | Risk | What we do |
 |---|---|
-| Linux finds errors in 51 commits at once | Phase 0 comes first, and from then on each step is pushed when the owner agrees |
-| The name belongs to another product | It becomes NabdCircuit in phase 0 |
+| Hidden errors on Linux | Checked in phase 0, and from then on each step is pushed when the owner agrees |
+| The name belongs to another product | It has been NabdCircuit since phase 0 |
 | Windows warns about a program without a paid signature | Say so on the download page, with a picture. A signature costs money each year and is a decision of the owner |
 | The interpreter can never know every library | A clear message with the line, the gauge as a test, and the most used libraries first |
 | Several boards with a network are too slow | Measure first, see phase 3 |
