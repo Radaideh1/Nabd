@@ -45,6 +45,18 @@ void gas(io::Circuit &c) { // at GPIO 16 and 17
 }
 void converter(io::Circuit &c) { add(c, "mcp3008", {3, kNone, kNone, kNone, kNone, kNone, kNone, kNone, 3, 3, 0, 12, 13, 14, 4, 0}); }
 
+void scale(io::Circuit &c) {
+  add(c, "hx711", {3, 0, 4, 1, 7, 0, 8, 9, kNone, kNone});
+  add(c, "loadcell", {7, 0, 8, 9});
+}
+void laser(io::Circuit &c) { add(c, "vl53l0x", {3, 0, 5, 4, kNone}); }
+template <std::uint32_t Outputs> void sixteen(io::Circuit &c) {
+  std::vector<std::uint32_t> nets{3, 0, 5, 4, kNone};
+  for (std::uint32_t i = 0; i < 16; ++i) nets.push_back(i < Outputs ? 7 + i : kNone);
+  add(c, "pca9685", nets);
+  for (std::uint32_t i = 0; i < Outputs; ++i) add(c, "lightdiode", {7 + i, 0}, {2, 0.03});
+}
+
 constexpr Case kCases[] = {
     {"blink", "void setup() { pinMode(4, OUTPUT); } void loop() { digitalWrite(4, HIGH); delay(500); digitalWrite(4, LOW); delay(500); }", false},
     {"asks a button all the time", "void setup() { pinMode(4, OUTPUT); pinMode(5, INPUT_PULLUP); } void loop() { digitalWrite(4, digitalRead(5)); }", false},
@@ -65,6 +77,10 @@ constexpr Case kCases[] = {
     {"MCP3008 all the time", "#include <Adafruit_MCP3008.h>\nAdafruit_MCP3008 a; int v; void setup() { a.begin(5); } void loop() { v = a.readADC(0); }", false, nullptr, converter},
     {"the same bit by bit", "#include <Adafruit_MCP3008.h>\nAdafruit_MCP3008 a; int v; void setup() { a.begin(18, 23, 19, 5); } void loop() { v = a.readADC(0); }", false, nullptr, converter},
     {"servo that moves all the time", "#include <ESP32Servo.h>\nServo s; void setup() { s.attach(4); } void loop() { s.write(0); delay(500); s.write(180); delay(500); }", false, nullptr, servo},
+    {"HX711 all the time", "#include <HX711.h>\nHX711 s; long v; void setup() { s.begin(21, 4); } void loop() { v = s.read(); }", false, nullptr, scale},
+    {"VL53L0X all the time", "#include <VL53L0X.h>\nVL53L0X s; int v; void setup() { Wire.begin(); s.init(); s.startContinuous(); } void loop() { v = s.readRangeContinuousMillimeters(); }", false, nullptr, laser},
+    {"PCA9685, 3 outputs, 50 Hz", "#include <Adafruit_PWMServoDriver.h>\nAdafruit_PWMServoDriver p; void setup() { p.begin(); p.setPWMFreq(50); for (int i = 0; i < 3; i++) p.setPWM(i, 0, 200 + 100 * i); } void loop() { delay(1000); }", false, nullptr, sixteen<3>},
+    {"PCA9685, 16 LEDs, 1000 Hz", "#include <Adafruit_PWMServoDriver.h>\nAdafruit_PWMServoDriver p; void setup() { p.begin(); for (int i = 0; i < 16; i++) p.setPin(i, 200 * i + 100); } void loop() { delay(1000); }", false, nullptr, sixteen<16>},
     {"motor behind an L298N, PWM of 1 kHz", "void setup() { analogWrite(4, 99); } void loop() { delay(1000); }", false, nullptr, motor},
     {"stepper motor behind an A4988, 1000 steps", "#include <AccelStepper.h>\nAccelStepper m(1, 4, 13); void setup() { m.setMaxSpeed(1000); m.setSpeed(1000); } void loop() { m.runSpeed(); }", false, nullptr, stepper<0>},
     {"the same with 16 microsteps", "#include <AccelStepper.h>\nAccelStepper m(1, 4, 13); void setup() { m.setMaxSpeed(1000); m.setSpeed(1000); } void loop() { m.runSpeed(); }", false, nullptr, stepper<3>},
@@ -101,7 +117,7 @@ int main() {
     } else {
       c.analogItems.pop_back();
     }
-    if (test.more) c.netCount = 17, test.more(c);
+    if (test.more) c.netCount = 24, test.more(c);
     core::Simulator digital(io::buildNetlist(c, registry));
     io::Bridge bridge(c, registry);
     io::Boards boards;

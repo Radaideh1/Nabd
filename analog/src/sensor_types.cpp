@@ -23,6 +23,9 @@ constexpr Quantity kForce{"Force", "N", 0.1, 100, true, 35};
 constexpr Quantity kBend{"Bend", "°", 0, 90, false, 0};
 constexpr Quantity kLoudness{"Loudness", "dB", 40, 120};
 
+constexpr Quantity kWeight{"Weight", "g", 0, 5000, false, 0};
+constexpr Quantity kNear{"Distance", "cm", 2, 100, true, 60};
+
 constexpr Parameter kDark[] = {{"Resistance at 10 lx", "Ω", 10e3, 1, 1e8, true}, {"Steepness", "", 0.7, 0.1, 2, false, "Ten times the light divides the resistance by 10 to the power of the steepness."}};
 constexpr Parameter kPhoto[] = {{"Current at 1000 lx", "A", 75e-6, 1e-9, 0.1}};
 constexpr Parameter kPhotoTransistor[] = {{"Current at 1000 lx", "A", 2e-3, 1e-6, 0.1}};
@@ -32,6 +35,8 @@ constexpr Parameter kForceOhms[] = {{"Resistance at 1 N", "Ω", 10e3, 1, 1e8}};
 constexpr Parameter kBendOhms[] = {{"Resistance when straight", "Ω", 25e3, 1, 1e8}, {"Resistance at 90°", "Ω", 100e3, 1, 1e8}};
 constexpr Parameter kTone[] = {{"Frequency of the tone", "Hz", 1000, 1, 1e5}};
 constexpr Parameter kThrough[] = {{"Range: 0 to 2 for 5 A, 20 A, 30 A", "", 0, 0, 2, false, "The output changes by 185, 100 or 66 mV for each ampere."}};
+constexpr Parameter kCell[] = {{"Rated load", "kg", 5, 0.1, 1000, true}, {"Output for each volt, at the rated load", "V", 1e-3, 1e-4, 1e-2, false, "Of a real load cell the maker tells it. An HX711 makes a number out of this small voltage."}};
+constexpr Measure kBridge[] = {{"Supply", 0, 1}, {"Output", 2, 3}, {"Current", 0}};
 constexpr Measure kFelt[] = {{"Supply", 0, 2}, {"Out", 1, 2}, {"Through", 3}};
 constexpr Measure kSupplied[] = {{"Supply", 0, 2}, {"Out", 1, 2}, {"Current", 0}};
 
@@ -126,6 +131,23 @@ void buildTouch(const Part &p, Builder &b) {
   b.resistor(0, 2, 1e6);
   b.resistor(p.setting != 0 ? 0 : 2, 1, 200);
 }
+// Four strips on a bar of metal, E+, E-, A+ and A-. Where the weight bends the bar, two
+// of them get longer and two shorter, so that the bridge is no longer in balance.
+// Also without a load it never is quite.
+void buildCell(const Part &p, Builder &b) {
+  constexpr double kOhms = 1000, kEmpty = 1e-4;
+  const double bend = p.values[1] * chosen(p) / 1000 / p.values[0] + kEmpty;
+  b.resistor(0, 2, kOhms * (1 - bend)), b.resistor(2, 1, kOhms * (1 + bend));
+  b.resistor(0, 3, kOhms * (1 + bend)), b.resistor(3, 1, kOhms * (1 - bend));
+}
+// GP2Y0A21: the farther away, the lower the voltage. Closer than 6 cm its light misses
+// the sensor more and more, and the voltage falls again.
+void buildSharp(const Part &p, Builder &b) {
+  constexpr double kBest = 6, kMost = 3.1, kStart = 10;
+  const auto curve = [](double cm) { return std::pow(27.86 / cm, 1 / 1.15); };
+  const double cm = chosen(p), atStart = curve(kStart);
+  addOutput(b, cm >= kStart ? curve(cm) : cm >= kBest ? atStart + (kMost - atStart) * (kStart - cm) / (kStart - kBest) : kMost * cm / kBest, 1.2, 165);
+}
 void buildMotion(const Part &p, Builder &b) { addOutput(b, p.setting != 0 ? 3.3 : 0, 0.5, 1e5); }
 
 const PartType kTypes[] = {
@@ -135,6 +157,8 @@ const PartType kTypes[] = {
     {.id = "ntc", .parameters = kNtc, .build = buildNtc, .setting = Setting::Slider, .quantity = kWarmth},
     {.id = "ptc", .parameters = kPtc, .build = buildPtc, .setting = Setting::Slider, .quantity = kWarmth},
     {.id = "lm35", .pins = 3, .build = buildLm35, .setting = Setting::Slider, .load = mostCurrent<10>, .measures = kSupplied, .quantity = kWarmth, .needsSupply = true},
+    {.id = "sharpir", .pins = 3, .build = buildSharp, .setting = Setting::Slider, .load = mostCurrent<60>, .measures = kSupplied, .quantity = kNear, .needsSupply = true},
+    {.id = "loadcell", .pins = 4, .parameters = kCell, .build = buildCell, .setting = Setting::Slider, .load = mostCurrent<20>, .measures = kBridge, .quantity = kWeight},
     {.id = "acs712", .pins = 5, .parameters = kThrough, .build = buildAmmeter, .load = ammeterLoad, .measures = kFelt, .needsSupply = true},
     {.id = "tmp36", .pins = 3, .build = buildTmp36, .setting = Setting::Slider, .load = mostCurrent<10>, .measures = kSupplied, .quantity = kColdAndWarm, .needsSupply = true},
     {.id = "moisture", .pins = 3, .build = buildMoisture, .setting = Setting::Slider, .load = mostCurrent<20>, .measures = kSupplied, .quantity = kMoisture, .needsSupply = true},

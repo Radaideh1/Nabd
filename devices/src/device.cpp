@@ -20,6 +20,11 @@ constexpr DeviceType withWays(DeviceType type, std::uint32_t first, std::uint32_
   return type;
 }
 
+// Contacts that something moves. They need no supply.
+constexpr DeviceType contacts(std::string_view id, std::uint32_t ground, std::unique_ptr<Device> (*make)(std::uint64_t), bool turns = false) {
+  return {.id = id, .lowest = 0, .highest = 0, .supply = kNone, .ground = ground, .make = make, .turns = turns};
+}
+
 constexpr DeviceType kTypes[] = {
     // id, supply, its pins, SDA and SCL, the pins that it listens to
     {"dht11", 3.0, 5.5, 0, 2, kNone, kNone, 1 << 1, makeDht11},
@@ -44,10 +49,20 @@ constexpr DeviceType kTypes[] = {
     onBus("tcs34725", makeTcs34725),
     onBus("apds9960", makeApds9960),
     onBus("mpr121", makeMpr121),
+    onBus("vl53l0x", makeVl53l0x, 1 << 4, 2.6),
+    onBus("adxl345", makeAdxl345),
+    onBus("bno055", makeBno055),
+    onBus("hmc5883l", makeHmc5883l),
     onBus("mcp4725", makeMcp4725, 0, 2.7),
     onBus("pcf8574", makePcf8574, 0xFF << 5, 2.5),
     onBus("mcp23017", makeMcp23017, 0xFFFF << 7 | 1 << 4, 1.8),
+    onBus("pca9685", makePca9685, 1 << 4, 2.3),
     withWays(onBus("tca9548a", makeTca9548a, 1 << 4, 1.65), 5, 8),
+    {.id = "hx711", .lowest = 2.6, .highest = 5.5, .supply = 0, .ground = 1, .listens = 1 << 3, .make = makeHx711},
+    {.id = "flowsensor", .lowest = 4.5, .highest = 18, .supply = 0, .ground = 2, .make = makeFlow},
+    contacts("encoder", 4, makeEncoder, true),
+    contacts("anemometer", 1, makeAnemometer),
+    contacts("raingauge", 1, makeRainGauge),
     {.id = "mhz19", .lowest = 4.5, .highest = 5.5, .supply = 0, .ground = 1, .listens = 1 << 2, .make = makeMhz19, .uart = {2, 3}},
     {.id = "pms5003", .lowest = 4.5, .highest = 5.5, .supply = 0, .ground = 1, .listens = 0b101100, .make = makePms5003, .uart = {3, 4}},
     {.id = "mcp3008", .lowest = 2.7, .highest = 5.5, .supply = 8, .ground = 15, .listens = 0b1101 << 11, .make = makeMcp3008, .spi = {11, 13, 12, 14}},
@@ -57,6 +72,8 @@ constexpr DeviceType kTypes[] = {
     {"lcd2004", 3.0, 5.5, 0, 1, 3, 2, 0, makeLcd2004},
     {"sg90", 4.0, 6.0, 0, 1, kNone, kNone, 1 << 2, makeSg90, true},
     {"mg996r", 4.5, 7.2, 0, 1, kNone, kNone, 1 << 2, makeMg996r, true},
+    {"fs90r", 4.0, 6.5, 0, 1, kNone, kNone, 1 << 2, makeEndless},
+    {"bldc", 6, 13, 0, 1, kNone, kNone, 1 << 2, makeBrushless},
     {"byj48", 0, 0, kNone, 4, kNone, kNone, 0, makeGeared, true},
     {"nema17", 0, 0, kNone, 0, kNone, kNone, 0, makeBipolar, true},
     {"l298n", 4.5, 35, 0, 1, kNone, kNone, 0x1F8, makeL298n},

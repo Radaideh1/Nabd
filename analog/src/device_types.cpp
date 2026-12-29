@@ -24,6 +24,8 @@ constexpr Quantity kMoreHumidity[] = {kHumidity};
 constexpr Quantity kMoreRoomHumidity[] = {kRoomHumidity};
 constexpr Quantity kMorePressure[] = {kPressure};
 constexpr Quantity kMoreWeather[] = {kHumidity, kPressure};
+constexpr Quantity kMoreTilt[] = {{"Pitch", "°", -90, 90, false, 50, true}};
+constexpr Quantity kMorePosition[] = {kRoll, {"Pitch", "°", -90, 90, false, 50, true}};
 constexpr Quantity kMoreMotion[] = {{"Pitch", "°", -90, 90, false, 50, true}, {"Turn", "°/s", -250, 250, false, 50, true}};
 
 constexpr Quantity kContrast{"Contrast", "%", 0, 100, false, 50, true};
@@ -34,6 +36,14 @@ constexpr Quantity kMayBeCarbon{"eCO₂", "ppm", 400, 5000, true, 30};
 constexpr Quantity kDust{"PM2.5", "µg/m³", 0, 500, false, 5};
 constexpr Quantity kFurnace{"Temperature", "°C", 0, 1000, false, 20};
 constexpr Quantity kRed{"Red", "%", 0, 100, false, 70, true};
+constexpr Quantity kLaser{"Distance", "cm", 3, 250, true, 50};
+constexpr Quantity kHeading{"Direction", "°", 0, 360, false, 0};
+constexpr Quantity kNamedHeading{"Turn", "°", 0, 360, false, 0, true};
+constexpr Quantity kPosition{"Position", "", 0, 100, false, 50};
+constexpr Quantity kMorePressed[] = {{"Button", "", 0, 1, false, 0}};
+constexpr Quantity kFlow{"Flow", "L/min", 0, 30, false, 40};
+constexpr Quantity kWind{"Wind", "km/h", 0, 120, false, 25};
+constexpr Quantity kRainfall{"Rain", "mm/h", 0, 600, false, 50};
 constexpr Quantity kHand{"Hand at", "cm", 1, 20, false, 100};
 constexpr Quantity kKey{"Key", "", 0, 12, false, 0};
 constexpr Quantity kMoreAir[] = {kHumidity, kPressure, {"Gas", "kΩ", 5, 500, true, 70}};
@@ -48,6 +58,8 @@ constexpr Parameter kBoschAddress[] = {{"Address: 0 for 0x76, 1 for 0x77", "", 0
 constexpr Parameter kShtAddress[] = {{"Address: 0 for 0x44, 1 for 0x45", "", 0, 0, 1, false, kAddressNote}};
 constexpr Parameter kLightAddress[] = {{"Address: 0 for 0x23, 1 for 0x5C", "", 0, 0, 1, false, kAddressNote}};
 constexpr Parameter kMotionAddress[] = {{"Address: 0 for 0x68, 1 for 0x69", "", 0, 0, 1, false, kAddressNote}};
+constexpr Parameter kTiltAddress[] = {{"Address: 0 for 0x53, 1 for 0x1D", "", 0, 0, 1, false, kAddressNote}};
+constexpr Parameter kPositionAddress[] = {{"Address: 0 for 0x28, 1 for 0x29", "", 0, 0, 1, false, kAddressNote}};
 constexpr Parameter kAdcAddress[] = {{"Address: 0x48 and this number, 0 to 3", "", 0, 0, 3, false, kAddressNote}};
 constexpr Parameter kMeterAddress[] = {{"Address: 0 to 3 for 0x40, 0x41, 0x44, 0x45", "", 0, 0, 3, false, kAddressNote}};
 
@@ -75,6 +87,9 @@ constexpr Measure kDustPort[] = {{"Supply", 0, 1}, {"RX", 3, 1}, {"TX", 4, 1}, {
 constexpr Measure kChannels[] = {{"VDD", 8, 15}, {"VREF", 9, 15}, {"CH0", 0, 15}, {"CH1", 1, 15}, {"CS", 14, 15}};
 constexpr Measure kThermocouple[] = {{"Supply", 1, 0}, {"CS", 3, 0}, {"SO", 4, 0}};
 constexpr Measure kOutput[] = {{"Supply", 0, 1}, {"Out", 4, 1}, {"Current out", 4}};
+
+constexpr Measure kAmplifier[] = {{"Supply", 0, 1}, {"E+", 4, 1}, {"A+ to A−", 6, 7}, {"DT", 2, 1}, {"SCK", 3, 1}};
+constexpr Measure kKnob[] = {{"CLK", 0, 4}, {"DT", 1, 4}, {"SW", 2, 4}};
 
 constexpr double kPullOhms = 10e3, kPinOhms = 50, kMostSupply = 5.5;
 
@@ -142,7 +157,7 @@ void buildIna226(const Part &p, Builder &b) {
   for (const std::uint32_t pin : {4u, 5u, 6u})
     if (p.nets[pin] != Part::kOpen) b.resistor(pin, 1, pin == 6 ? 830e3 : 10e6);
 }
-// The module of a CCS811 holds WAK at HIGH, that of an MPR121 IRQ.
+// The module of a CCS811 holds WAK at HIGH, that of an MPR121 IRQ, that of a VL53L0X XSHUT.
 template <int Microamperes> void buildFivePins(const Part &p, Builder &b) {
   buildModule<Microamperes, true>(p, b);
   if (p.nets[0] != Part::kOpen && p.nets[4] != Part::kOpen) b.resistor(4, 0, kPullOhms);
@@ -151,6 +166,15 @@ template <int Microamperes> void buildFivePins(const Part &p, Builder &b) {
 template <int Microamperes> void buildExpander(const Part &p, Builder &b) {
   buildModule<Microamperes, false>(p, b);
   addDrives(p, b, 1);
+}
+// The same with OE, and with 220 ohms before each output, so that a LED stands it.
+void buildSixteen(const Part &p, Builder &b) {
+  buildModule<6000, false>(p, b);
+  if (p.nets[1] == Part::kOpen) return;
+  if (p.nets[4] != Part::kOpen) b.resistor(4, 1, 10e3);
+  if (p.nets[0] == Part::kOpen) return;
+  for (std::uint32_t pin = 5; pin < p.drives.size(); ++pin)
+    if (p.nets[pin] != Part::kOpen && p.drives[pin].kind == Drive::Kind::Volts) b.resistor(pin, p.drives[pin].volts > 0 ? 0 : 1, 220);
 }
 void buildMcp4725(const Part &p, Builder &b) {
   buildModule<210, false>(p, b);
@@ -181,11 +205,37 @@ void buildMax6675(const Part &p, Builder &b) {
   if (p.nets[0] != Part::kOpen && p.nets[1] != Part::kOpen) addDrives(p, b, 0, 1);
 }
 
+// VCC, GND, DT, SCK, E+, E-, A+, A-, B+, B-. E+ and E- supply the load cell.
+void buildHx711(const Part &p, Builder &b) {
+  addSupply(p, b, 1, 1.5);
+  if (p.nets[0] != Part::kOpen && p.nets[4] != Part::kOpen) b.resistor(0, 4, 10);
+  if (p.nets[1] == Part::kOpen) return;
+  if (p.nets[5] != Part::kOpen) b.resistor(5, 1, 0.01);
+  for (std::uint32_t pin = 6; pin < 10; ++pin)
+    if (p.nets[pin] != Part::kOpen) b.resistor(pin, 1, 1e9);
+  addDrives(p, b, 1);
+}
+// CLK, DT, SW, + and GND. The module holds CLK and DT at +, but not SW.
+void buildEncoder(const Part &p, Builder &b) {
+  for (const std::uint32_t pin : {0u, 1u})
+    if (p.nets[pin] != Part::kOpen && p.nets[3] != Part::kOpen) b.resistor(pin, 3, kPullOhms);
+  if (p.nets[4] != Part::kOpen) addDrives(p, b, 4);
+}
+void buildFlow(const Part &p, Builder &b) {
+  addSupply(p, b, 2, 5);
+  if (p.nets[0] != Part::kOpen && p.nets[2] != Part::kOpen) addDrives(p, b, 2);
+}
+// A contact between two wires.
+void buildMovedContact(const Part &p, Builder &b) {
+  if (p.nets[1] != Part::kOpen) addDrives(p, b, 1);
+}
+
 // Too much voltage destroys it.
 template <std::uint32_t Ground> double voltageLoad(const Part &, const PartResult &r) {
   if (!r.voltages[0] || !r.voltages[Ground]) return 0;
   return std::abs(*r.voltages[0] - *r.voltages[Ground]) / kMostSupply;
 }
+double flowLoad(const Part &, const PartResult &r) { return r.voltages[0] && r.voltages[2] ? std::abs(*r.voltages[0] - *r.voltages[2]) / 24 : 0; }
 double inputLoad(const Part &p, const PartResult &r) {
   double most = voltageLoad<1>(p, r);
   if (most == 0) return 0;
@@ -234,8 +284,18 @@ constexpr PartType kTypes[] = {
     {.id = "mcp4725", .pins = 5, .parameters = kOutputAddress, .build = buildMcp4725, .load = voltageLoad<1>, .measures = kOutput, .needsSupply = true},
     {.id = "pcf8574", .pins = 13, .parameters = kPinsAddress, .build = buildExpander<100>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "mcp23017", .pins = 23, .parameters = kPinsAddress, .build = buildExpander<1000>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
+    {.id = "pca9685", .pins = 21, .parameters = kFineAddress, .build = buildSixteen, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "tca9548a", .pins = 21, .parameters = kSwitchAddress, .build = buildExpander<50>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "mpr121", .pins = 5, .parameters = kTouchAddress, .build = buildFivePins<100>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kKey, .needsSupply = true},
+    {.id = "vl53l0x", .pins = 5, .build = buildFivePins<19000>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kLaser, .needsSupply = true},
+    {.id = "adxl345", .pins = 4, .parameters = kTiltAddress, .build = buildModule<140, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kRoll, .more = kMoreTilt, .needsSupply = true},
+    {.id = "bno055", .pins = 4, .parameters = kPositionAddress, .build = buildModule<12000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kNamedHeading, .more = kMorePosition, .needsSupply = true},
+    {.id = "hmc5883l", .pins = 4, .build = buildModule<100, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kHeading, .needsSupply = true},
+    {.id = "hx711", .pins = 10, .build = buildHx711, .load = voltageLoad<1>, .measures = kAmplifier, .needsSupply = true},
+    {.id = "encoder", .pins = 5, .build = buildEncoder, .setting = Setting::Slider, .measures = kKnob, .quantity = kPosition, .more = kMorePressed, .needsSupply = true},
+    {.id = "flowsensor", .pins = 3, .build = buildFlow, .setting = Setting::Slider, .load = flowLoad, .measures = kOnWire, .quantity = kFlow, .needsSupply = true},
+    {.id = "anemometer", .pins = 2, .build = buildMovedContact, .setting = Setting::Slider, .quantity = kWind, .needsSupply = true},
+    {.id = "raingauge", .pins = 2, .build = buildMovedContact, .setting = Setting::Slider, .quantity = kRainfall, .needsSupply = true},
     {.id = "ssd1306", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "lcd1602", .pins = 4, .parameters = kLcdAddress, .build = buildModule<17000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kContrast, .needsSupply = true},
     {.id = "lcd2004", .pins = 4, .parameters = kLcdAddress, .build = buildModule<25000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kContrast, .needsSupply = true},

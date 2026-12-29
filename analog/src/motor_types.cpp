@@ -17,9 +17,11 @@ constexpr Parameter kServo[] = {{"Pulse for 0\u00B0", "s", 544e-6, 400e-6, 1400e
 constexpr Parameter kGeared[] = {{"Rated voltage", "V", 5, 3, 24, true}, {"Resistance of a coil", "\u03A9", 50, 1, 1e4}};
 constexpr Parameter kBipolar[] = {{"Rated current", "A", 1.2, 0.01, 10, true, "Of each coil. The driver has to limit it to this value or less."}, {"Resistance of a coil", "\u03A9", 2.5, 0.1, 1e3}};
 constexpr Parameter kLimit[] = {{"Current limit", "A", 1, 0.05, 2, true, "On the real module a small screw sets it. Not more than the motor stands."}};
+constexpr Parameter kBrushless[] = {{"Turns per minute for each volt", "rpm/V", 1000, 50, 10000, false, "The makers call it KV. Without a load a motor turns so much faster with each volt more."}, {"Current at full speed", "A", 8, 0.1, 60, false, "With its propeller, at 11.1 V."}};
 constexpr Quantity kLoad{"Load", "%", 0, 100, false, 0};
 
 constexpr Measure kServoMeasures[] = {{"Supply", 0, 1}, {"Signal", 2, 1}, {"Current", 0}};
+constexpr Measure kBrushlessMeasures[] = {{"Supply", 0, 1}, {"Current", 0}, {"Signal", 2, 1}, {"5 V", 3, 1}};
 constexpr Measure kGearedMeasures[] = {{"Blue", 0}, {"Pink", 1}, {"Yellow", 2}, {"Orange", 3}, {"Red", 4}};
 constexpr Measure kBipolarMeasures[] = {{"Coil A", 0, 1}, {"Coil A", 0}, {"Coil B", 2, 3}, {"Coil B", 2}};
 constexpr Measure kL298nMeasures[] = {{"Supply", 0, 1}, {"Motor A", 9, 10}, {"Motor A", 9}, {"Motor B", 11, 12}, {"Motor B", 11}};
@@ -42,6 +44,12 @@ void buildServo(const Part &p, Builder &b) {
   addResistor(p, b, 0, 1, 800);
   addResistor(p, b, 2, 1, kInputOhms);
   if (const Drive d = driveOf(p, 0); d.kind == Kind::Current && !isOpen(p, 0) && !isOpen(p, 1)) b.current(0, 1, d.amperes);
+}
+
+// The battery, its ground, the signal and 5 V for a receiver or a board.
+void buildBrushless(const Part &p, Builder &b) {
+  buildServo(p, b);
+  if (!isOpen(p, 0) && !isOpen(p, 1) && !isOpen(p, 3)) addRegulator(b, 0, 1, 3, 5, 1), b.resistor(3, 1, 1e3);
 }
 
 // Blue, pink, yellow, orange and red, the common wire.
@@ -150,6 +158,7 @@ double currentLoad(const PartResult &r, std::initializer_list<std::uint32_t> pin
   return all;
 }
 double servoLoad(const Part &, const PartResult &r) { return supplyLoad(r, 0, 1, 7.4); }
+double brushlessLoad(const Part &p, const PartResult &r) { return std::max(supplyLoad(r, 0, 1, 13.5), currentLoad(r, {0}, 1.6 * p.values[1] + 3)); }
 double gearedLoad(const Part &p, const PartResult &r) { return currentLoad(r, {0, 1, 2, 3}, 1.6 * p.values[0] / p.values[1]); }
 double bipolarLoad(const Part &p, const PartResult &r) { return currentLoad(r, {0, 2}, 1.3 * p.values[0]); }
 double l298nLoad(const Part &, const PartResult &r) { return std::max(supplyLoad(r, 0, 1, 46), currentLoad(r, {9, 10, 11, 12}, 2)); }
@@ -163,6 +172,8 @@ template <bool Is4988> double stepsLoad(const Part &, const PartResult &r) {
 constexpr PartType kTypes[] = {
     {.id = "sg90", .pins = 3, .parameters = kServo, .build = buildServo, .load = servoLoad, .measures = kServoMeasures, .needsSupply = true},
     {.id = "mg996r", .pins = 3, .parameters = kServo, .build = buildServo, .load = servoLoad, .measures = kServoMeasures, .needsSupply = true},
+    {.id = "fs90r", .pins = 3, .build = buildServo, .load = servoLoad, .measures = kServoMeasures, .needsSupply = true},
+    {.id = "bldc", .pins = 4, .parameters = kBrushless, .build = buildBrushless, .load = brushlessLoad, .measures = kBrushlessMeasures, .needsSupply = true},
     {.id = "byj48", .pins = 5, .parameters = kGeared, .build = buildGeared, .setting = Setting::Slider, .load = gearedLoad, .measures = kGearedMeasures, .quantity = kLoad},
     {.id = "nema17", .pins = 4, .parameters = kBipolar, .build = buildBipolar, .setting = Setting::Slider, .load = bipolarLoad, .measures = kBipolarMeasures, .quantity = kLoad},
     {.id = "l298n", .pins = 13, .build = buildL298n, .load = l298nLoad, .measures = kL298nMeasures, .needsSupply = true},

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Servos, stepper motors and the drivers of motors, with programs and without.
-#include "bench.h"
+#include "station.h"
 #include "sketch.h"
 
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -26,6 +26,7 @@ struct Yard : Bench {
     return text;
   }
   double load(std::size_t p) const { return circuit.analogParts[p].type->load(circuit.analogParts[p], analog.solution().parts.at(p)); }
+  double speed(std::size_t p) const { return boards.speed(circuit.analogItems[p], analog.time()).value_or(-1e9); }
   double rpm(std::size_t p) const { return *circuit.analogParts[p].type->reading(circuit.analogParts[p], analog.solution().parts.at(p)); }
 };
 
@@ -352,4 +353,168 @@ TEST_CASE("Stepper turns a NEMA 17 through an L298N", "[motors]") {
   CHECK_THAT(std::abs(y.turn(motor) - start), WithinAbs(180, 8));
   CHECK(y.load(motor) < 1);
   CHECK(y.problems().empty());
+}
+
+// --- A servo without an end ---
+
+TEST_CASE("the pulse for a servo without an end is its speed", "[motors]") {
+  Yard y;
+  const std::size_t servo = y.part("fs90r", {1, 0, 2});
+  y.program(kServoSketch + "void setup() { s.attach(13); s.writeMicroseconds(1500); delay(500); s.writeMicroseconds(2000); delay(500); s.writeMicroseconds(1750); delay(500); s.write(0); delay(500); s.write(90); delay(500); s.write(180); delay(500); s.detach(); }\nvoid loop() { delay(1000); }", {{-4, 1}, {13, 2}});
+  y.start();
+  const auto after = [&](double seconds) {
+    y.run(seconds);
+    return y.speed(servo);
+  };
+  CHECK(after(0.4) == 0);
+  CHECK(y.amps(servo) < 0.02);
+  const double full = after(0.5);
+  CHECK_THAT(full, WithinRel(80 + (y.volts(1) - 4.8) / 1.2 * 50, 0.01)); // 80 with 4.8 V, 130 with 6 V
+  CHECK(y.amps(servo) > 0.05);
+  const double half = after(0.5);
+  CHECK((half > 0.3 * full && half < 0.7 * full));
+  CHECK_THAT(after(0.5), WithinRel(-full, 0.02)); // write(0) is the other direction
+  CHECK(after(0.5) == 0);                         // write(90) is not quite 1500 µs, but near enough
+  CHECK_THAT(after(0.5), WithinRel(full, 0.02));
+  CHECK(y.trouble(servo).empty());
+  CHECK(after(0.8) == 0);
+  CHECK(y.trouble(servo) == "No pulses arrive at the signal pin");
+}
+
+// --- Brushless motor ---
+
+namespace {
+
+const std::string kEsc = "#include <ESP32Servo.h>\nServo esc;\n";
+struct Drone : Yard {
+  std::size_t motor;
+  Drone(const std::string &setup, const std::string &loop = "delay(1000);") {
+    part("battery", {1, 0}, {11.1, 0.02});
+    motor = part("bldc", {1, 0, 2, 3});
+    program(kEsc + "void setup() { esc.attach(13, 1000, 2000); " + setup + " }\nvoid loop() { " + loop + " }", {{13, 2}});
+    start();
+  }
+};
+
+} // namespace
+
+TEST_CASE("a brushless motor starts after two seconds at standstill, then follows the pulse", "[motors]") {
+  Drone d("esc.writeMicroseconds(1000); delay(2500); esc.writeMicroseconds(1500); delay(1500); esc.writeMicroseconds(2000); delay(1500); esc.writeMicroseconds(1000);");
+  d.run(2.4);
+  CHECK(d.speed(d.motor) == 0);
+  CHECK(d.trouble(d.motor).empty());
+  CHECK_THAT(d.volts(3), WithinAbs(5, 0.05)); // it supplies the board, too
+  d.run(1.5);
+  CHECK_THAT(d.speed(d.motor), WithinRel(0.5 * 1000 * d.volts(1), 0.02)); // 1000 turns in a minute for each volt
+  const double half = d.amps(d.motor);
+  d.run(1.5);
+  CHECK_THAT(d.speed(d.motor), WithinRel(1000 * d.volts(1), 0.02));
+  CHECK_THAT(d.amps(d.motor), WithinAbs(8, 0.6));
+  CHECK(d.amps(d.motor) > 5 * half); // a propeller needs much more for a little more speed
+  d.run(2);
+  CHECK(d.speed(d.motor) < 50);
+}
+
+TEST_CASE("a brushless motor that does not start says why", "[motors]") {
+  Drone early("esc.writeMicroseconds(1600);");
+  early.run(3);
+  CHECK(early.speed(early.motor) == 0);
+  CHECK(early.trouble(early.motor) == "It waits for the pulse of standstill: writeMicroseconds(1000) for two seconds");
+  Drone silent("esc.detach();");
+  silent.run(0.5);
+  CHECK(silent.trouble(silent.motor) == "No pulses arrive at the signal pin");
+  // Without pulses it stops, and wants to be started again.
+  Drone lost("esc.writeMicroseconds(1000); delay(2500); esc.writeMicroseconds(1500); delay(1000); esc.detach(); delay(1000); esc.attach(13, 1000, 2000); esc.writeMicroseconds(1500);");
+  lost.run(3.4);
+  CHECK(lost.speed(lost.motor) > 5000);
+  lost.run(1);
+  CHECK(lost.speed(lost.motor) < 100);
+  lost.run(2);
+  CHECK(lost.speed(lost.motor) < 100);
+  CHECK(lost.trouble(lost.motor).starts_with("It waits for the pulse"));
+}
+
+// --- Sixteen outputs for servos ---
+
+namespace {
+
+constexpr std::uint32_t kOut = 60;
+struct Sixteen : Station {
+  std::size_t chip;
+  Sixteen(const std::string &setup, const std::string &loop, std::uint32_t enable = kOpen, std::vector<std::pair<int, std::uint32_t>> more = {}) {
+    std::vector<std::uint32_t> nets{kPlus, 0, kScl, kSda, enable};
+    for (std::uint32_t i = 0; i < 16; ++i) nets.push_back(kOut + i);
+    chip = add("pca9685", nets);
+    more.insert(more.end(), kBus.begin(), kBus.end());
+    program("#include <Wire.h>\n#include <Adafruit_PWMServoDriver.h>\nAdafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver();", setup, loop, more);
+  }
+  bool isHigh(std::uint32_t channel) const { return volts(kOut + channel) > 1.6; }
+};
+
+} // namespace
+
+TEST_CASE("a PCA9685 moves servos by itself", "[motors]") {
+  Sixteen s("pwm.begin(); pwm.setOscillatorFrequency(25000000); pwm.setPWMFreq(50); pwm.setPWM(0, 0, 307); pwm.writeMicroseconds(15, 2000);", "delay(1000);", kOpen, {{-4, 5}});
+  const std::size_t a = s.part("sg90", {5, 0, kOut}), b = s.part("sg90", {5, 0, kOut + 15});
+  s.start();
+  s.run(1.2);
+  const auto turn = [&](std::size_t p) { return s.boards.turn(s.circuit.analogItems[p], s.analog.time()).value_or(-1); };
+  const double tick = 122 * 0.04; // microseconds; 25 MHz divided by 122 is what comes closest to 50 Hz
+  CHECK_THAT(turn(a), WithinAbs((307 * tick - 544) / (2400 - 544) * 180, 0.3));
+  CHECK_THAT(turn(b), WithinAbs((std::floor(2000 / tick) * tick - 544) / (2400 - 544) * 180, 0.3));
+  CHECK(s.notes() == "");
+}
+
+TEST_CASE("the pulses of a PCA9685 have the right length and place", "[motors]") {
+  Sixteen s("pinMode(34, INPUT); pinMode(35, INPUT); Serial.print(pwm.begin()); pwm.setPWMFreq(200); Serial.println(pwm.readPrescale()); pwm.setPWM(1, 0, 1024); pwm.setPWM(2, 1024, 3072);",
+            "long one = pulseIn(34, HIGH), gap = pulseIn(34, LOW); while (digitalRead(34)); while (!digitalRead(34)); unsigned long t = micros(); while (!digitalRead(35)); long later = micros() - t; long two = pulseIn(35, HIGH);"
+            " Serial.printf(\"%ld %ld %ld %ld %d\\n\", one, gap, later, two, pwm.getPWM(2, true));", kOpen, {{34, kOut + 1}, {35, kOut + 2}});
+  const auto got = s.numbers();
+  CHECK(s.first.starts_with("130\r\n")); // begin() is 1, the divider 30
+  const double tick = 31 * 0.04;
+  REQUIRE(got.size() == 5);
+  CHECK_THAT(got[0], WithinAbs(1024 * tick, 5));
+  CHECK_THAT(got[1], WithinAbs(3072 * tick, 5));
+  CHECK_THAT(got[2], WithinAbs(1024 * tick, 5));
+  CHECK_THAT(got[3], WithinAbs(2048 * tick, 5));
+  CHECK(got[4] == 3072);
+}
+
+TEST_CASE("outputs of a PCA9685 can be on or off all the time", "[motors]") {
+  Sixteen s("pwm.begin(); pwm.setPin(0, 4095); pwm.setPin(1, 0); pwm.setPin(2, 0, true); pwm.setPin(3, 4095, true); pwm.setPWM(4, 4096, 0); pwm.setPWM(5, 0, 4096);", "delay(500); pwm.sleep(); delay(500); pwm.wakeup();");
+  s.run(0.3);
+  for (const std::uint32_t on : {0u, 2u, 4u}) CHECK(s.isHigh(on));
+  for (const std::uint32_t off : {1u, 3u, 5u, 6u, 15u}) CHECK_FALSE(s.isHigh(off));
+  s.run(0.5);
+  CHECK_FALSE(s.isHigh(0)); // it sleeps
+  s.run(0.5);
+  CHECK(s.isHigh(0));
+}
+
+TEST_CASE("OE of a PCA9685 switches all outputs off", "[motors]") {
+  Sixteen s("pinMode(4, OUTPUT); digitalWrite(4, LOW); pwm.begin(); pwm.setPin(7, 4095);", "delay(200); digitalWrite(4, HIGH); delay(200); digitalWrite(4, LOW);", 5, {{4, 5}});
+  const auto trouble = [&] { return s.boards.trouble(s.circuit.analogItems[s.chip], s.analog.time()); };
+  s.run(0.15);
+  CHECK(s.isHigh(7));
+  CHECK(trouble() == "");
+  s.run(0.2);
+  CHECK_FALSE(s.isHigh(7));
+  CHECK(trouble() == "OE is HIGH, so all outputs are off");
+  s.run(0.2);
+  CHECK(s.isHigh(7));
+}
+
+TEST_CASE("two PCA9685 have different addresses", "[motors]") {
+  Station s;
+  std::vector<std::uint32_t> nets{kPlus, 0, kScl, kSda, kOpen};
+  nets.resize(21, kOpen);
+  nets[5] = kOut;
+  s.add("pca9685", nets, {0});
+  nets[5] = kOut + 1;
+  s.add("pca9685", nets, {1});
+  s.program("#include <Adafruit_PWMServoDriver.h>\nAdafruit_PWMServoDriver a(0x40), b(0x41, Wire);", "a.begin(); b.begin(); a.setPin(0, 4095); b.setPin(0, 0);", "Serial.println(1); delay(100);", kBus);
+  s.numbers();
+  CHECK(s.volts(kOut) > 3);
+  CHECK(s.volts(kOut + 1) < 0.1);
+  CHECK(s.notes() == "");
 }

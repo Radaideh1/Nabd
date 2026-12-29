@@ -64,6 +64,7 @@ public:
   std::optional<bool> hasPower(ItemId item) const;
   // How far a servo or a stepper motor has turned, in degrees with the clock.
   std::optional<double> turn(ItemId item, double now) const;
+  std::optional<double> speed(ItemId item, double now) const; // of what turns without end, in turns per minute
   // Why a device has power and does nothing; empty for all others.
   std::string_view trouble(ItemId item, double now) const;
   // What a display shows; empty without power and for all other parts.

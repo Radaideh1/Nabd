@@ -74,6 +74,8 @@ public:
   // the power goes: the next device of this place gets them back.
   virtual std::optional<double> turn(const World &) const { return std::nullopt; }
   virtual void resume(double /*degrees*/) {}
+  // Of what turns without end: turns in a minute, below 0 in the other direction.
+  virtual std::optional<double> speed(const World &) const { return std::nullopt; }
 
   // Why it has power and does nothing; empty if all is well.
   virtual std::string_view trouble(const World &) const { return {}; }

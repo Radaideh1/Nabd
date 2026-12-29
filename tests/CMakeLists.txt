@@ -37,6 +37,7 @@ add_executable(unit_tests
   mcu_errors_test.cpp
   mcu_language_test.cpp
   motors_test.cpp
+  movement_test.cpp
   project_file_test.cpp
   random_test.cpp
   sequential_test.cpp

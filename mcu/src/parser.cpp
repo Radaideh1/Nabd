@@ -128,6 +128,10 @@ private:
         word = it != kSimpleTypes.end() ? it->second : name;
         ++at_;
         while (now().is("::") && types_.contains(word + "::" + now(1).text)) word += "::" + now(1).text, at_ += 2;
+        if (word == "imu::Vector" && now().is("<") && now(2).is(">")) { // of the library for the BNO055
+          if (now(1).text != "3" && now(1).whole != 3) fail(now().line, "In the simulator, an imu::Vector has 3 numbers: imu::Vector<3>");
+          at_ += 3;
+        }
         while (acceptName("const")) result.isConst = true;
         if (const auto alias = aliases_.find(word); alias != aliases_.end()) {
           const bool isConst = result.isConst;
@@ -819,7 +823,7 @@ private:
       return e;
     }
     case TKind::Name:
-      if (startsType() && (now(1).is("(") || now(1).is("{") || kTypeWords.contains(t.text))) { // int(x)
+      if (startsType() && (now(1).is("(") || now(1).is("{") || (now(1).is("::") && (now(3).is("(") || now(3).is("<"))) || kTypeWords.contains(t.text))) { // int(x)
         ExpressionPtr e = make(EKind::Cast, line);
         e->type = type();
         if (now().is("{")) {

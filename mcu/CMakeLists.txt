@@ -3,11 +3,11 @@
 
 # The libraries that programs can include are files of their own in arduino/.
 # They become texts of the program here, so that it needs no files at run time.
-file(GLOB arduino_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/arduino/*.h")
+file(GLOB_RECURSE arduino_files CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/arduino" "${CMAKE_CURRENT_SOURCE_DIR}/arduino/*.h")
 set(entries "")
-foreach(file IN LISTS arduino_files)
+foreach(name IN LISTS arduino_files)
+  set(file "${CMAKE_CURRENT_SOURCE_DIR}/arduino/${name}")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")
-  get_filename_component(name "${file}" NAME)
   file(READ "${file}" text)
   string(REPLACE "\r\n" "\n" text "${text}")
   # A compiler can limit the length of one text, so it is written in parts.

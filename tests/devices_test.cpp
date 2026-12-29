@@ -22,14 +22,14 @@ TEST_CASE("sensors fit together in all layers", "[devices]") {
     CHECK(type.make(1));
     CHECK(type.ground < part->pins);
     CHECK(type.listens >> part->pins == 0);
-    if (type.supply == devices::DeviceType::kNone) { // a motor feels only its coils
+    if (type.supply == devices::DeviceType::kNone) { // a motor feels only its coils, and a contact is moved by something else
       CHECK(type.listens == 0);
-      CHECK(type.turns);
+      CHECK((type.turns || part->sliders() > 0));
       continue;
     }
     CHECK(type.lowest < type.highest);
     CHECK(type.supply < part->pins);
-    CHECK(((type.sda < part->pins) || type.listens != 0)); // I2C, wires of its own, or both
+    CHECK(((type.sda < part->pins) || type.listens != 0 || part->sliders() > 0)); // I2C, wires of its own, or both; or it only speaks
     CHECK((type.sda < part->pins) == (type.scl < part->pins));
     constexpr std::uint32_t kNone = devices::DeviceType::kNone;
     const auto hears = [&](std::uint32_t pin) { return pin < part->pins && (type.listens >> pin & 1) != 0; };

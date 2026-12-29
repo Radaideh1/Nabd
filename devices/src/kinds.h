@@ -4,6 +4,7 @@
 #include "devices/device.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace devices {
@@ -38,11 +39,23 @@ std::unique_ptr<Device> makeDht11(std::uint64_t);
 std::unique_ptr<Device> makeDht22(std::uint64_t);
 std::unique_ptr<Device> makeDs18b20(std::uint64_t);
 std::unique_ptr<Device> makeUltrasonic(std::uint64_t);
+std::unique_ptr<Device> makeVl53l0x(std::uint64_t);
+std::unique_ptr<Device> makeAdxl345(std::uint64_t);
+std::unique_ptr<Device> makeBno055(std::uint64_t);
+std::unique_ptr<Device> makeHmc5883l(std::uint64_t);
+std::unique_ptr<Device> makeHx711(std::uint64_t);
+std::unique_ptr<Device> makeEncoder(std::uint64_t);
+std::unique_ptr<Device> makeFlow(std::uint64_t);
+std::unique_ptr<Device> makeAnemometer(std::uint64_t);
+std::unique_ptr<Device> makeRainGauge(std::uint64_t);
 std::unique_ptr<Device> makeSsd1306(std::uint64_t);
 std::unique_ptr<Device> makeLcd1602(std::uint64_t);
 std::unique_ptr<Device> makeLcd2004(std::uint64_t);
 std::unique_ptr<Device> makeSg90(std::uint64_t);
 std::unique_ptr<Device> makeMg996r(std::uint64_t);
+std::unique_ptr<Device> makeEndless(std::uint64_t);
+std::unique_ptr<Device> makeBrushless(std::uint64_t);
+std::unique_ptr<Device> makePca9685(std::uint64_t);
 std::unique_ptr<Device> makeGeared(std::uint64_t);
 std::unique_ptr<Device> makeBipolar(std::uint64_t);
 std::unique_ptr<Device> makeL298n(std::uint64_t);
@@ -51,6 +64,8 @@ std::unique_ptr<Device> makeTb6612(std::uint64_t);
 std::unique_ptr<Device> makeDrv8833(std::uint64_t);
 std::unique_ptr<Device> makeA4988(std::uint64_t);
 std::unique_ptr<Device> makeDrv8825(std::uint64_t);
+
+using Vector = std::array<double, 3>; // x, y and z
 
 // The number for which a function that always rises comes closest to a value.
 template <typename Function> std::int32_t inverse(double wanted, std::int32_t low, std::int32_t high, Function of) {

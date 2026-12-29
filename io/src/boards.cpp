@@ -132,6 +132,11 @@ std::optional<double> Boards::turn(ItemId item, double now) const {
   return g->type->turns ? std::optional(g->turn) : std::nullopt;
 }
 
+std::optional<double> Boards::speed(ItemId item, double now) const {
+  const Gadget *g = find(item);
+  return g && g->device ? g->device->speed(g->world(now)) : std::nullopt;
+}
+
 std::string_view Boards::trouble(ItemId item, double now) const {
   const Gadget *g = find(item);
   return g && g->device ? g->device->trouble(g->world(now)) : std::string_view();
@@ -433,25 +438,26 @@ mcu::Reply Boards::exchange(const One &one, const mcu::Transfer &transfer, doubl
     reply.note += ".";
     return reply;
   }
-  if (asked.size() > 1) reply.note = std::to_string(asked.size()) + " sensors have the I\u00B2C address " + hex(transfer.address) + ", so their answers mix. Choose another one with the values of the sensor.";
   const bool reads = transfer.in > 0;
-  bool answered = false;
-  for (Gadget *g : asked) answered = g->device->start(g->world(now), reads) || answered;
-  if (!answered) {
+  std::vector<Gadget *> listening;
+  for (Gadget *g : asked)
+    if (g->device->start(g->world(now), reads)) listening.push_back(g);
+  if (listening.size() > 1) reply.note = std::to_string(listening.size()) + " sensors have the I\u00B2C address " + hex(transfer.address) + ", so their answers mix. Choose another one with the values of the sensor.";
+  if (listening.empty()) {
     reply.kind = Kind::NoAnswer;
-    if (reply.note.empty()) reply.note = asked[0]->device->trouble(asked[0]->world(now));
+    reply.note = asked[0]->device->trouble(asked[0]->world(now));
     return reply;
   }
-  if (reply.note.empty()) reply.note = asked[0]->device->trouble(asked[0]->world(now));
+  if (reply.note.empty()) reply.note = listening[0]->device->trouble(listening[0]->world(now));
   for (const std::uint8_t byte : transfer.out) {
     bool taken = false;
-    for (Gadget *g : asked) taken = g->device->write(g->world(now), byte) || taken;
+    for (Gadget *g : listening) taken = g->device->write(g->world(now), byte) || taken;
     if (!taken) return reply.kind = Kind::Refused, reply;
     ++reply.taken;
   }
   for (std::size_t i = 0; i < transfer.in; ++i) {
     std::uint8_t byte = 0xFF; // each of them can only pull the wire LOW
-    for (Gadget *g : asked) byte = static_cast<std::uint8_t>(byte & g->device->read(g->world(now)));
+    for (Gadget *g : listening) byte = static_cast<std::uint8_t>(byte & g->device->read(g->world(now)));
     reply.in.push_back(byte);
   }
   return reply;
