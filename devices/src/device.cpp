@@ -15,6 +15,10 @@ constexpr std::uint32_t kNone = DeviceType::kNone;
 constexpr DeviceType onBus(std::string_view id, std::unique_ptr<Device> (*make)(std::uint64_t), std::uint32_t listens = 0, double lowest = 3.0) {
   return {.id = id, .lowest = lowest, .highest = 5.5, .supply = 0, .ground = 1, .sda = 3, .scl = 2, .listens = listens, .make = make};
 }
+// VCC, GND, DIN, CS and CLK
+constexpr DeviceType onSpi(std::string_view id, std::unique_ptr<Device> (*make)(std::uint64_t)) {
+  return {.id = id, .lowest = 4.0, .highest = 5.5, .supply = 0, .ground = 1, .listens = 0b11100, .make = make, .spi = {4, 2, kNone, 3}};
+}
 constexpr DeviceType withMemory(DeviceType type, DeviceType::Keeps keeps) {
   type.keeps = keeps;
   return type;
@@ -81,6 +85,10 @@ constexpr DeviceType kTypes[] = {
     {"lcd2004", 3.0, 5.5, 0, 1, 3, 2, 0, makeLcd2004},
     {.id = "lcd1602p", .lowest = 3.0, .highest = 5.5, .supply = 1, .ground = 0, .listens = 0x3FF8, .make = makeWired1602},
     {.id = "lcd2004p", .lowest = 3.0, .highest = 5.5, .supply = 1, .ground = 0, .listens = 0x3FF8, .make = makeWired2004},
+    {.id = "tm1637", .lowest = 3.0, .highest = 5.5, .supply = 2, .ground = 3, .listens = 0b11, .make = makeTm1637},
+    onSpi("max7219", makeMatrix),
+    onSpi("max7219x4", makeFourMatrices),
+    onSpi("max7219digits", makeEightDigits),
     {"sg90", 4.0, 6.0, 0, 1, kNone, kNone, 1 << 2, makeSg90, true},
     {"mg996r", 4.5, 7.2, 0, 1, kNone, kNone, 1 << 2, makeMg996r, true},
     {"fs90r", 4.0, 6.5, 0, 1, kNone, kNone, 1 << 2, makeEndless},

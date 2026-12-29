@@ -30,6 +30,10 @@ struct Picture {
   std::vector<std::uint8_t> dots = {};    // line by line: 1 is on
   double on = 1, off = 0;            // how clearly both kinds can be seen
   bool lit = false;                  // there is light behind it
+  // Of digits each dot is a whole one: a bit for each segment A to G and the point,
+  // from the lowest on. In colours `dots` stays empty.
+  enum class Kind : std::uint8_t { Dots, Segments, Colours } kind = Kind::Dots;
+  std::vector<std::uint32_t> colours = {}; // for each dot: 0xRRGGBB
   bool operator==(const Picture &) const = default;
 };
 

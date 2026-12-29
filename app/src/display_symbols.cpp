@@ -144,6 +144,109 @@ template <const Screen &S> void add(std::vector<Symbol> &all, const char *type, 
   all.push_back({type, name, kGroup, keywords, false, pins<S>, body<S>, draw<S>, icon<S>, S.letters && !S.wired ? numberAt<S> : nullptr});
 }
 
+// --- Digits and dots made of LEDs ---
+
+struct Lamps {
+  const char *name;
+  std::span<const char *const> pins;
+  int columns, rows; // digits in one row, or dots
+  bool digits;
+  bool colon = false;
+  constexpr double cellWidth() const { return digits ? 3 : 1; }
+  constexpr double cellHeight() const { return digits ? 4.6 : 1; }
+  constexpr double width() const { return columns * cellWidth() + (colon ? 1 : 0); }
+  constexpr double height() const { return rows * cellHeight(); }
+  constexpr int bodyWidth() const { return static_cast<int>(width() + 5.4); }
+  constexpr double bodyHeight() const { return std::max(height() + 3, 2.0 * static_cast<double>(pins.size()) + 1); }
+  constexpr int left() const { return -bodyWidth() / 2; }
+};
+constexpr const char *kDigitPins[] = {"CLK", "DIO", "VCC", "GND"};
+constexpr const char *kMatrixPins[] = {"VCC", "GND", "DIN", "CS", "CLK"};
+constexpr Lamps kTm1637{"TM1637", kDigitPins, 4, 1, true, true};
+constexpr Lamps kMatrix{"MAX7219", kMatrixPins, 8, 8, false};
+constexpr Lamps kMatrices{"MAX7219 \u00D7 4", kMatrixPins, 32, 8, false};
+constexpr Lamps kEight{"MAX7219", kMatrixPins, 8, 1, true};
+constexpr QColor kDark(24, 20, 22), kUnlit(58, 40, 42), kLit(255, 64, 48);
+
+template <const Lamps &L> int rowOf(std::size_t pin) { return 2 * static_cast<int>(pin) - static_cast<int>(L.pins.size()) + 1; }
+template <const Lamps &L> std::vector<PinShape> lampPins(const Params &) {
+  std::vector<PinShape> all;
+  for (std::size_t i = 0; i < L.pins.size(); ++i) all.push_back({{L.left() - 1, rowOf<L>(i)}, kLeft});
+  return all;
+}
+template <const Lamps &L> QRectF lampBody(const Params &) { return {static_cast<double>(L.left()), -L.bodyHeight() / 2, static_cast<double>(L.bodyWidth()), L.bodyHeight()}; }
+
+// The segments A to G in a field of 2 by 3.6, with a little slant.
+void drawDigit(QPainter &g, QPointF corner, unsigned segments, const QColor &lit, bool point) {
+  static constexpr double kEnds[7][4] = {{0, 0, 1, 0}, {1, 0, 1, 1}, {1, 1, 1, 2}, {0, 2, 1, 2}, {0, 1, 0, 2}, {0, 0, 0, 1}, {0, 1, 1, 1}};
+  const auto place = [&](double x, double y) { return corner + QPointF(0.35 + 1.5 * x + 0.12 * (2 - y), 0.3 + 1.5 * y); };
+  for (unsigned i = 0; i < 7; ++i) {
+    const auto &e = kEnds[i];
+    const QPointF a = place(e[0], e[1]), b = place(e[2], e[3]), gap = 0.17 * (b - a) / 1.5;
+    g.setPen(QPen((segments >> i & 1) != 0 ? lit : kUnlit, 0.36, Qt::SolidLine, Qt::RoundCap));
+    g.drawLine(a + gap, b - gap);
+  }
+  if (!point) return;
+  g.setPen(Qt::NoPen);
+  g.setBrush((segments >> 7 & 1) != 0 ? lit : kUnlit);
+  g.drawEllipse(place(1, 2) + QPointF(0.5, 0.05), 0.2, 0.2);
+}
+template <const Lamps &L> void drawLamps(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
+  g.setBrush(colors.fill);
+  g.drawRoundedRect(lampBody<L>(p), 0.4, 0.4);
+  for (std::size_t i = 0; i < L.pins.size(); ++i) {
+    line(g, L.left() - 1, rowOf<L>(i), L.left(), rowOf<L>(i));
+    drawText(g, L.pins[i], {L.left() + 1.5, static_cast<double>(rowOf<L>(i))}, state.rotation, 10);
+  }
+  const double top = -L.bodyHeight() / 2, x0 = L.left() + 3.4;
+  drawText(g, L.name, {x0 + L.width() / 2, top + 0.95}, along(state), 10);
+  drawPowerLight(g, {L.left() + L.bodyWidth() - 0.9, top + 0.9}, state);
+  const QRectF area(x0, top + 1.8 + (L.bodyHeight() - 3 - L.height()) / 2, L.width(), L.height());
+  g.save();
+  g.setPen(Qt::NoPen);
+  g.setBrush(kDark);
+  g.drawRoundedRect(area.adjusted(-0.3, -0.3, 0.3, 0.3), 0.2, 0.2);
+  const devices::Picture *shown = state.picture;
+  const QColor lit = mix(kUnlit, kLit, shown ? shown->on : 0);
+  const auto at = [&](int i) { return shown ? static_cast<unsigned>(shown->dots[static_cast<std::size_t>(i)]) : 0u; };
+  if (L.digits) {
+    for (int i = 0; i < L.columns; ++i) drawDigit(g, area.topLeft() + QPointF(0.3 + i * L.cellWidth() + (L.colon && i > 1 ? 1 : 0), 0.4), at(i), lit, !L.colon);
+    if (L.colon) { // at the point of the second digit
+      g.setPen(Qt::NoPen);
+      g.setBrush((at(1) >> 7 & 1) != 0 ? lit : kUnlit);
+      for (const double y : {1.6, 3.0}) g.drawEllipse(area.topLeft() + QPointF(2 * L.cellWidth() + 0.35, y), 0.24, 0.24);
+    }
+  } else {
+    for (int i = 0; i < L.columns * L.rows; ++i) {
+      g.setBrush(at(i) != 0 ? lit : kUnlit);
+      g.drawEllipse(area.topLeft() + QPointF(i % L.columns + 0.5, i / L.columns + 0.5), 0.4, 0.4);
+    }
+  }
+  g.restore();
+}
+template <const Lamps &L> void lampsIcon(QPainter &g, const SymbolColors &colors) {
+  g.setBrush(colors.fill);
+  g.drawRoundedRect(QRectF(-3.2, -2.2, 6.4, 4.4), 0.4, 0.4);
+  g.save();
+  g.fillRect(QRectF(-2.7, -1.7, 5.4, 3.4), kDark);
+  if (L.digits) {
+    g.scale(0.7, 0.7);
+    drawDigit(g, {-3, -2.1}, 0x5B, kLit, false);
+    drawDigit(g, {0.4, -2.1}, 0x4F, kLit, false);
+  } else {
+    g.setPen(Qt::NoPen);
+    g.setBrush(kLit);
+    constexpr const char *kFace[] = {".#.#.", ".....", "#...#", ".###."};
+    for (int y = 0; y < 4; ++y)
+      for (int x = 0; x < 5; ++x)
+        if (kFace[y][x] == '#') g.drawEllipse(QPointF((x - 2) * 0.8, (y - 1.5) * 0.8), 0.3, 0.3);
+  }
+  g.restore();
+}
+template <const Lamps &L> void addLamps(std::vector<Symbol> &all, const char *type, const char *name, const char *keywords) {
+  all.push_back({type, name, kGroup, keywords, false, lampPins<L>, lampBody<L>, drawLamps<L>, lampsIcon<L>});
+}
+
 // --- Keys in rows and columns ---
 
 constexpr double kKeyStep = 3.2;
@@ -194,6 +297,10 @@ void addDisplaySymbols(std::vector<Symbol> &all) {
   add<kLcd20>(all, "lcd2004", QT_TRANSLATE_NOOP("Symbols", "LCD 20\u00D74"), "analog iot module i2c display screen text letters liquidcrystal hd44780 2004 pcf8574");
   add<kWired16>(all, "lcd1602p", QT_TRANSLATE_NOOP("Symbols", "LCD 16\u00D72, 16 wires"), "analog iot module parallel display screen text letters liquidcrystal hd44780 1602");
   add<kWired20>(all, "lcd2004p", QT_TRANSLATE_NOOP("Symbols", "LCD 20\u00D74, 16 wires"), "analog iot module parallel display screen text letters liquidcrystal hd44780 2004");
+  addLamps<kTm1637>(all, "tm1637", QT_TRANSLATE_NOOP("Symbols", "Four digits, TM1637"), "analog iot module display 7-segment seven clock number colon led");
+  addLamps<kEight>(all, "max7219digits", QT_TRANSLATE_NOOP("Symbols", "Eight digits, MAX7219"), "analog iot module spi display 7-segment seven number ledcontrol led");
+  addLamps<kMatrix>(all, "max7219", QT_TRANSLATE_NOOP("Symbols", "LED matrix 8\u00D78, MAX7219"), "analog iot module spi display dots ledcontrol led");
+  addLamps<kMatrices>(all, "max7219x4", QT_TRANSLATE_NOOP("Symbols", "LED matrix 32\u00D78, 4 \u00D7 MAX7219"), "analog iot module spi display dots scrolling text parola fc16 led");
   all.push_back({"keypad", QT_TRANSLATE_NOOP("Symbols", "Key pad 4\u00D74"), kGroup, "analog iot input keys keyboard matrix rows columns buttons", false, keysPins, keysBody, drawKeys, keysIcon, keyAt});
 }
 

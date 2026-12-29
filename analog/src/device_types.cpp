@@ -90,6 +90,8 @@ constexpr Measure kFineShunt[] = {{"Supply", 0, 1}, {"VBUS", 6, 1}, {"Through", 
 constexpr Measure kCard[] = {{"Supply", 0, 1}, {"SCK", 2, 1}, {"MISO", 3, 1}, {"MOSI", 4, 1}, {"CS", 5, 1}, {"Current", 0}};
 constexpr Measure kFlash[] = {{"Supply", 0, 1}, {"CLK", 5, 1}, {"DO", 3, 1}, {"DI", 4, 1}, {"CS", 2, 1}, {"Current", 0}};
 constexpr Measure kParallel[] = {{"Supply", 1, 0}, {"V0", 2, 0}, {"RS", 3, 0}, {"E", 5, 0}, {"Light", 14}};
+constexpr Measure kDigits[] = {{"Supply", 2, 3}, {"CLK", 0, 3}, {"DIO", 1, 3}, {"Current", 2}};
+constexpr Measure kShifted[] = {{"Supply", 0, 1}, {"DIN", 2, 1}, {"CS", 3, 1}, {"CLK", 4, 1}, {"Current", 0}};
 constexpr Measure kOnPort[] = {{"Supply", 0, 1}, {"RX", 2, 1}, {"TX", 3, 1}, {"PWM", 4, 1}, {"Current", 0}};
 constexpr Measure kDustPort[] = {{"Supply", 0, 1}, {"RX", 3, 1}, {"TX", 4, 1}, {"Current", 0}};
 constexpr Measure kChannels[] = {{"VDD", 8, 15}, {"VREF", 9, 15}, {"CH0", 0, 15}, {"CH1", 1, 15}, {"CS", 14, 15}};
@@ -268,6 +270,16 @@ double wiredLoad(const Part &, const PartResult &r) {
   if (!r.currents.empty()) most = std::max(most, std::abs(r.currents[14]) / 0.04);
   return most;
 }
+// CLK, DIO, VCC and GND. The module holds both wires at VCC.
+void buildDigits(const Part &p, Builder &b) {
+  addSupply(p, b, 3, 30, 2);
+  if (p.nets[2] == Part::kOpen || p.nets[3] == Part::kOpen) return;
+  for (const std::uint32_t pin : {0u, 1u})
+    if (p.nets[pin] != Part::kOpen) b.resistor(pin, 2, kPullOhms);
+  addDrives(p, b, 3, 2);
+}
+double digitsLoad(const Part &, const PartResult &r) { return r.voltages[2] && r.voltages[3] ? std::abs(*r.voltages[2] - *r.voltages[3]) / kMostSupply : 0; }
+template <int Milliamperes> void buildShifted(const Part &p, Builder &b) { addSupply(p, b, 1, Milliamperes); }
 // Four rows and four columns, with a contact between each two.
 void buildKeys(const Part &p, Builder &b) {
   const auto keys = static_cast<unsigned>(p.setting);
@@ -352,6 +364,10 @@ constexpr PartType kTypes[] = {
     {.id = "lcd2004", .pins = 4, .parameters = kLcdAddress, .build = buildModule<25000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kContrast, .needsSupply = true},
     {.id = "lcd1602p", .pins = 16, .build = buildWiredLcd, .load = wiredLoad, .measures = kParallel, .needsSupply = true},
     {.id = "lcd2004p", .pins = 16, .build = buildWiredLcd, .load = wiredLoad, .measures = kParallel, .needsSupply = true},
+    {.id = "tm1637", .pins = 4, .build = buildDigits, .load = digitsLoad, .measures = kDigits, .needsSupply = true},
+    {.id = "max7219", .pins = 5, .build = buildShifted<60>, .load = voltageLoad<1>, .measures = kShifted, .needsSupply = true},
+    {.id = "max7219x4", .pins = 5, .build = buildShifted<200>, .load = voltageLoad<1>, .measures = kShifted, .needsSupply = true},
+    {.id = "max7219digits", .pins = 5, .build = buildShifted<60>, .load = voltageLoad<1>, .measures = kShifted, .needsSupply = true},
     {.id = "keypad", .pins = 8, .build = buildKeys, .setting = Setting::Keys, .needsSupply = true},
 };
 

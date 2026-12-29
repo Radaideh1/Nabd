@@ -29,7 +29,7 @@ add_executable(unit_tests
   circuits_test.cpp
   devices_test.cpp
   uart_test.cpp
-  displays_test.cpp
+  displays_test.cpp lamps_test.cpp
   gates_test.cpp gauge_test.cpp
   instruments_test.cpp
   logic_test.cpp
