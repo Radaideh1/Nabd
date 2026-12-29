@@ -29,6 +29,7 @@ jobs:
           - platform: linux
             os: ubuntu-24.04
             qt_arch: linux_gcc_64
+            keep_going: -- -k 0 # shows all errors, not only the first ones
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: 4
     steps:
@@ -52,16 +53,20 @@ jobs:
         run: cmake --preset ${{ matrix.platform }} -DWARNINGS_AS_ERRORS=ON
 
       - name: Build
-        run: cmake --build --preset ${{ matrix.platform }}-${{ matrix.config }}
+        shell: bash
+        run: cmake --build --preset ${{ matrix.platform }}-${{ matrix.config }} ${{ matrix.keep_going }} 2>&1 | tee build.log
 
       - name: Test
         run: ctest --preset ${{ matrix.platform }}-${{ matrix.config }}
 
       # The log needs a GitHub account; annotations are visible to everyone.
-      - name: Name the failed tests
+      - name: Name the errors and failed tests
         if: failure()
         shell: bash
         run: |
+          errors=$(grep -E -A 4 'error( [A-Z]+[0-9]+)?:|undefined reference' build.log | tr -d '\r' | head -c 30000 || true)
+          errors=${errors//'%'/'%25'}
+          if [ -n "$errors" ]; then echo "::error title=Build::${errors//$'\n'/'%0A'}"; fi
           cd build/${{ matrix.platform }}/Testing/Temporary || exit 0
           sed 's/^/::error title=Failed test::/' LastTestsFailed*.log || true
           grep -A 4 'FAILED:' LastTest.log | head -40 | tr -d '\r' | paste -sd '|' | sed 's/^/::error title=Details::/' || true
