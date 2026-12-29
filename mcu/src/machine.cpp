@@ -247,8 +247,12 @@ struct Machine::State {
       if (frames[i].back > 0) line = program->lines[frames[i].back - 1];
     return line;
   }
+  Message message(std::string text) const {
+    const int at = line();
+    return {at % kFileStep, std::move(text), at >= kFileStep ? program->files[static_cast<std::size_t>(at / kFileStep) - 1] : std::string()};
+  }
   void note(std::string text) {
-    if (notes.size() < 20 && noted.insert(text).second) notes.push_back({line(), std::move(text)});
+    if (notes.size() < 20 && noted.insert(text).second) notes.push_back(message(std::move(text)));
   }
 
   // --- Memory ---
@@ -878,7 +882,7 @@ struct Machine::State {
         }
       }
     } catch (const Fault &fault) {
-      error = Message{line(), fault.text};
+      error = message(fault.text);
       pinsOff();
       changed = false;
       return Stop::Ended;

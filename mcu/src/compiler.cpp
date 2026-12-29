@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <iterator>
 #include <map>
 #include <numbers>
 #include <memory>
@@ -14,7 +15,7 @@
 
 namespace mcu::translation {
 
-std::shared_ptr<const Program> Compiler::run() {
+std::shared_ptr<Program> Compiler::run() {
   constexpr std::uint32_t kMostFunctions = kFirstAddress; // their numbers must not look like addresses
   program_->memory.assign(8, 0); // the empty text, which nobody can change
   program_->classes.emplace_back();
@@ -302,7 +303,7 @@ void Compiler::announce(const Function &f) {
     return;
   }
   if (old->result != s.result || old->isReference != s.isReference) fail(f.line, "Two functions have the name " + f.name + " and the same parameters, but another result.");
-  if (old->function && s.function) fail(f.line, "The function " + f.name + " is written twice" + (old->line > 0 ? ", first on line " + std::to_string(old->line) : "") + ".");
+  if (old->function && s.function) fail(f.line, "The function " + f.name + " is written twice" + (old->line > 0 ? ", first on line " + std::to_string(old->line % kFileStep) + (old->line / kFileStep != f.line / kFileStep ? " of another file" : "") : "") + ".");
   if (s.function) old->function = s.function, old->line = f.line;
   if (std::any_of(f.parameters.begin(), f.parameters.end(), [](const Variable &p) { return p.start != nullptr; })) old->head = &f;
 }
@@ -432,14 +433,21 @@ void Compiler::starter(const Record &r) {
 
 namespace mcu {
 
-Compiled compile(std::string_view source, const Board &board) {
-  constexpr std::size_t kMaxSource = 1024 * 1024;
+Compiled compile(std::string_view source, const Board &board, const Files &files) {
+  constexpr std::size_t kMaxSource = 1024 * 1024, kMaxFiles = 100;
   try {
-    if (source.size() > kMaxSource) fail(0, "The program is too long.");
-    const std::unique_ptr<Source> parsed = parse(tokenize(source, board));
-    return {translation::Compiler(*parsed, board).run(), {}};
+    std::size_t size = source.size();
+    for (const auto &[name, text] : files) size += text.size();
+    if (size >= kMaxSource || files.size() > kMaxFiles) fail(0, "The program is too long.");
+    const std::unique_ptr<Source> parsed = parse(tokenize(source, board, files));
+    const std::shared_ptr<Program> program = translation::Compiler(*parsed, board).run();
+    for (const auto &[name, text] : files) program->files.push_back(name);
+    return {program, {}};
   } catch (const Mistake &mistake) {
-    return {nullptr, {mistake.message}};
+    Message message = mistake.message;
+    if (const int file = message.line / kFileStep; file > 0) message.file = std::next(files.begin(), file - 1)->first;
+    message.line %= kFileStep;
+    return {nullptr, {message}};
   }
 }
 

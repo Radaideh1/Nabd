@@ -206,13 +206,14 @@ void EditorScene::setValues(io::ItemId component, const std::vector<double> &val
   editor_.apply(tr("Change value"), next);
 }
 
-void EditorScene::setProgram(io::ItemId component, const std::string &code, const std::string &file) {
+void EditorScene::setProgram(io::ItemId component, const std::string &code, const std::string &file, const mcu::Files &more) {
   cancel();
   io::Document next = editor_.document();
   const auto it = next.components.find(component);
   if (it == next.components.end()) return;
   it->second.code = code;
   it->second.codeFile = file;
+  it->second.moreCode = more;
   editor_.apply(tr("Choose program"), next);
 }
 

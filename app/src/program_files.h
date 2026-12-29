@@ -30,6 +30,11 @@ public:
   // Empty and `why` is set if it cannot be a program. The text is valid UTF-8.
   static std::optional<std::string> read(const QString &path, QString *why = nullptr);
 
+  // The other files that the program at `path` consists of: what it includes in
+  // quotes, the .cpp file beside each of those headers, and further tabs of the
+  // Arduino IDE. Only files below its own folder.
+  static mcu::Files readMore(const QString &path, const std::string &text);
+
   // For saving: a file below the folder of the project is written without that
   // folder, so that both can move together. For loading: the other way round.
   static void makeRelative(io::Document &doc, const QString &projectFile);
@@ -62,7 +67,12 @@ private:
   Simulation &simulation_;
   QFileSystemWatcher watcher_;
   QTimer soon_; // an editor writes a file in several parts
-  std::map<io::ItemId, std::pair<std::string, std::string>> known_; // file and text of each board in the document
+  struct Known {
+    std::string file, text;
+    mcu::Files more;
+    bool operator==(const Known &) const = default;
+  };
+  std::map<io::ItemId, Known> known_; // of each board in the document
   std::set<io::ItemId> missing_;
 };
 

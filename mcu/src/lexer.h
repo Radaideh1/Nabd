@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "code.h"
 #include "mcu/board.h"
 #include "mcu/program.h"
 
@@ -32,6 +33,6 @@ struct Token {
 };
 
 // Splits the source and does what lines with # say. Ends with an End token.
-std::vector<Token> tokenize(std::string_view source, const Board &board);
+std::vector<Token> tokenize(std::string_view source, const Board &board, const Files &files);
 
 } // namespace mcu

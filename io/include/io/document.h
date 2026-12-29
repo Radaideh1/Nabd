@@ -36,6 +36,7 @@ struct Component {
   // too, so that it runs where the file is missing. UTF-8.
   std::string code = {};
   std::string codeFile = {}; // empty if there is none
+  std::map<std::string, std::string> moreCode = {}; // its other files by their names, see isCodeName()
   bool operator==(const Component &) const = default;
 };
 

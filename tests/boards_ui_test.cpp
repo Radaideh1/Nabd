@@ -317,3 +317,56 @@ TEST_CASE("each board can be placed and shows its LED", "[boards-ui]") {
   w.screenshot("boards_all");
   CHECK(w.sim.problem() == Problem::None);
 }
+
+TEST_CASE("a program with several files is watched and saved with the project", "[boards-ui]") {
+  Lab w;
+  const ItemId board = w.drop("esp32", {0, 0});
+  w.key(Qt::Key_Escape);
+  REQUIRE(QDir(w.folder.path()).mkpath("lab/src"));
+  w.write("lab/pins.h", "#define WORD \"one \"\n");
+  w.write("lab/src/show.h", "#include \"../../secret.h\"\n#include \"more.h\"\nvoid show(const char *s);\n");
+  w.write("lab/src/show.cpp", "#include \"show.h\"\nvoid show(const char *s) { Serial.print(s); }\n");
+  w.write("lab/src/more.h", "\n");
+  w.write("lab/other.h", "this is not used");
+  w.write("secret.h", "outside of the folder");
+  const QString path = w.write("lab/main.ino", "#include \"pins.h\"\n#include \"src/show.h\"\nvoid setup() { Serial.begin(115200); show(WORD); }\nvoid loop() { }");
+  REQUIRE(w.window.useProgram(board, path));
+  const auto names = [&] {
+    std::string all;
+    for (const auto &[name, text] : w.sim.program(board)->more) all += name + " ";
+    return all;
+  };
+  CHECK(names() == "pins.h src/more.h src/show.cpp src/show.h ");
+  CHECK(w.says("../../secret.h was not found"));
+  CHECK(w.says("src/show.h, line 1"));
+
+  w.write("lab/src/show.h", "#include \"more.h\"\nvoid show(const char *s);\n");
+  w.window.programFiles().readAll();
+  w.run(0.1);
+  CHECK(w.monitor() == "one ");
+
+  // A change of any of them starts it again.
+  w.write("lab/pins.h", "#define WORD \"two \"\n");
+  REQUIRE(QTest::qWaitFor([&] { return w.sim.program(board)->more.at("pins.h").find("two") != std::string::npos; }, 10000));
+  w.run(0.1);
+  CHECK(w.monitor() == "two ");
+
+  // The project has all of them, so it runs without the folder.
+  const QString project = w.folder.filePath("lab.circuit");
+  REQUIRE(w.window.saveFile(project));
+  REQUIRE(QDir(w.folder.filePath("lab")).removeRecursively());
+  REQUIRE(w.window.openFile(project));
+  w.sim.setRunning(false);
+  w.run(0.1);
+  CHECK(w.monitor() == "two ");
+  CHECK(names() == "pins.h src/more.h src/show.cpp src/show.h ");
+}
+
+TEST_CASE("the tabs of the Arduino IDE belong to a program in a folder of its name", "[boards-ui]") {
+  Lab w;
+  REQUIRE(QDir(w.folder.path()).mkpath("car"));
+  const std::string main = "void setup() { drive(); }\nvoid loop() { }";
+  w.write("car/motor.ino", "void drive() { }");
+  CHECK(ProgramFiles::readMore(w.write("car/car.ino", main.c_str()), main).contains("motor.ino"));
+  CHECK(ProgramFiles::readMore(w.write("car/test.ino", main.c_str()), main).empty()); // another program beside it
+}

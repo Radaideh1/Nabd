@@ -71,7 +71,7 @@ private:
   const io::Component *selectionWithData() const;
   void chooseProgram(io::ItemId board);
   // Opens its file in Visual Studio Code, and makes one first if there is none.
-  void openProgram(io::ItemId board, int line);
+  void openProgram(io::ItemId board, int line, const QString &file = {}); // `file`: another one of the program
   void showBoard(io::ItemId board);
   void showProblem(Simulation::Problem problem);
   // `name` is shown while there is no file yet.

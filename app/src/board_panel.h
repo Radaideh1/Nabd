@@ -30,7 +30,7 @@ public:
 
 signals:
   void chooseRequested(io::ItemId board);
-  void openRequested(io::ItemId board, int line);
+  void openRequested(io::ItemId board, int line, const QString &file = {});
 
 private:
   void updateBoards();

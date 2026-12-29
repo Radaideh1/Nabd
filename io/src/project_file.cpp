@@ -129,6 +129,19 @@ Component componentFrom(const Json &value, const core::Registry &registry, const
     *text = textField(value, key, where);
     if (text->size() > longest) fail(where, std::string("\"") + key + "\" is too long");
   }
+  if (value.contains("moreCode")) {
+    if (!findBoard(c.type)) fail(where, "only a board can have a program");
+    const Json &files = value["moreCode"];
+    if (!files.is_object()) fail(where, "\"moreCode\" is not an object");
+    if (files.size() > kMaxMoreCode) fail(where, "the program has too many files");
+    std::size_t size = c.code.size();
+    for (const auto &[file, text] : files.items()) {
+      if (!isCodeName(file)) fail(where, "a file of the program has an unusable name");
+      if (!text.is_string()) fail(where, "a file of the program is not a text");
+      c.moreCode[file] = text.get<std::string>();
+      if (size += c.moreCode[file].size(); size > kMaxCodeBytes) fail(where, "the program is too long");
+    }
+  }
   // Before anything relies on the number of pins.
   if (analogType) {
     checkAnalog(c, *analogType, value, where);
@@ -178,10 +191,23 @@ Document documentFrom(const Json &root, const core::Registry &registry) {
 
 } // namespace
 
+bool isCodeName(std::string_view name) {
+  constexpr std::string_view kEndings[] = {".h", ".hpp", ".c", ".cpp", ".ino"};
+  if (name.size() > 200 || std::none_of(std::begin(kEndings), std::end(kEndings), [&](std::string_view e) { return name.ends_with(e); })) return false;
+  if (std::any_of(name.begin(), name.end(), [](char c) { return static_cast<unsigned char>(c) < 0x20 || std::string_view(":\\*?\"<>|").find(c) != std::string_view::npos; })) return false;
+  for (std::size_t at = 0; at <= name.size();) {
+    const std::size_t end = std::min(name.find('/', at), name.size());
+    if (end == at || name[at] == '.' || name[end - 1] == ' ') return false; // also ".." and hidden files
+    at = end + 1;
+  }
+  return true;
+}
+
 std::string toJson(const Document &doc) {
   Json root;
   root["format"] = kFormat;
-  root["formatVersion"] = kFormatVersion;
+  const bool several = std::any_of(doc.components.begin(), doc.components.end(), [](const auto &c) { return !c.second.moreCode.empty(); });
+  root["formatVersion"] = several ? kFormatVersion : 2;
   root["nextId"] = doc.nextId;
   Json &components = root["components"] = Json::array();
   for (const auto &[id, c] : doc.components) {
@@ -199,6 +225,7 @@ std::string toJson(const Document &doc) {
     if (!c.label.empty()) components.back()["label"] = c.label;
     if (!c.code.empty()) components.back()["code"] = c.code;
     if (!c.codeFile.empty()) components.back()["codeFile"] = c.codeFile;
+    if (!c.moreCode.empty()) components.back()["moreCode"] = c.moreCode;
   }
   Json &junctions = root["junctions"] = Json::array();
   for (const auto &[id, j] : doc.junctions) junctions.push_back({{"id", id}, {"position", pointToJson(j.position)}});

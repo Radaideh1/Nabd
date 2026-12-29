@@ -16,8 +16,8 @@ std::string content(const std::filesystem::path &path) {
 }
 
 // Empty if it is translated and runs for a second without a mistake.
-std::string mistakeIn(const std::string &source) {
-  const mcu::Compiled compiled = mcu::compile(source, mcu::esp32());
+std::string mistakeIn(const std::string &source, const mcu::Files &files) {
+  const mcu::Compiled compiled = mcu::compile(source, mcu::esp32(), files);
   if (!compiled.errors.empty()) return compiled.errors[0].text;
   mcu::Machine machine(compiled.program, mcu::esp32());
   for (;;) {
@@ -34,10 +34,11 @@ std::string mistakeIn(const std::string &source) {
 } // namespace
 
 TEST_CASE("the programs of the gauge that were accepted stay accepted", "[mcu][gauge]") {
-  const std::set<int> accepted{1, 2, 3, 4, 5, 6, 7, 8, 22, 29, 31, 33, 34, 43, 44};
+  const std::set<int> accepted{1, 2, 3, 4, 5, 6, 7, 8, 22, 29, 31, 33, 34, 42, 43, 44};
   for (int number = 1; number <= 44; ++number) {
     const std::string name = (number < 10 ? "0" : "") + std::to_string(number) + ".ino";
-    const std::string mistake = mistakeIn(content(std::filesystem::path(SKETCHES) / name));
+    const std::filesystem::path folder(SKETCHES);
+    const std::string mistake = mistakeIn(content(folder / name), number == 42 ? mcu::Files{{"pins.h", content(folder / "pins.h")}} : mcu::Files{});
     INFO(name << ": " << mistake);
     CHECK(mistake.empty() == accepted.contains(number)); // one more is a reason to add it here
   }

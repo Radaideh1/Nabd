@@ -100,9 +100,13 @@ union Cell {
   double real;
 };
 
+// The number of a line also says in which file it is: 0 is the main one.
+constexpr int kFileStep = 1 << 20;
+
 struct Program {
   std::vector<Instruction> code = {};
-  std::vector<int> lines = {}; // for each instruction
+  std::vector<int> lines = {}; // for each instruction, see kFileStep
+  std::vector<std::string> files = {}; // names of the files after the main one
   std::vector<Cell> constants = {};
   std::vector<Procedure> procedures = {}; // number 0 is where it begins
   std::vector<std::uint8_t> memory = {};  // from kFirstAddress on, at the start

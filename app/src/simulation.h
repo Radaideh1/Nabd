@@ -84,6 +84,7 @@ public:
   // --- Boards with a program ---
   struct Program {
     std::string text = {}, file = {};             // the file only has its name here, see ProgramFiles
+    mcu::Files more = {};                         // its other files
     std::shared_ptr<const mcu::Program> translated = {}; // null if it is empty or has mistakes
     std::vector<mcu::Message> errors = {};   // of the translation
     std::string output = {};                 // sent with Serial, the last part of it
@@ -99,7 +100,7 @@ public:
   std::optional<mcu::Message> programError(io::ItemId board) const;
   std::vector<mcu::Message> programNotes(io::ItemId board) const;
   // Another version of the program. It starts at once, the circuit goes on.
-  void setProgramText(io::ItemId board, const std::string &text);
+  void setProgramText(io::ItemId board, const std::string &text, const mcu::Files &more = {});
   void sendToProgram(io::ItemId board, const std::string &text); // for Serial.read()
 
   // Where a switch, button or pulser stands; empty for other components.
@@ -152,7 +153,7 @@ signals:
 private:
   void setInput(io::ItemId component, core::Logic value);
   void takePrograms(const io::Document &doc);
-  void translate(Program &program, const std::string &type, const std::string &text);
+  void translate(Program &program, const std::string &type, const std::string &text, const mcu::Files &more);
   void takeOutput();
   void clearOutput();
   // Both engines depend on each other, or on a program.

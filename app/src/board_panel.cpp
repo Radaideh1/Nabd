@@ -130,8 +130,8 @@ BoardPanel::BoardPanel(Editor &editor, Simulation &simulation, ProgramFiles &fil
 
   connect(boards_, &QComboBox::activated, this, [this] { showBoard(boards_->currentData().toUInt()); });
   connect(choose_, &QPushButton::clicked, this, [this] { emit chooseRequested(board_); });
-  connect(open_, &QPushButton::clicked, this, [this] { emit openRequested(board_, 0); });
-  connect(message_, &QLabel::linkActivated, this, [this](const QString &line) { emit openRequested(board_, line.toInt()); });
+  connect(open_, &QPushButton::clicked, this, [this] { emit openRequested(board_, 0, {}); });
+  connect(message_, &QLabel::linkActivated, this, [this](const QString &link) { emit openRequested(board_, link.section(' ', 0, 0).toInt(), link.section(' ', 1)); }); // line and file
   connect(input_, &QLineEdit::returnPressed, this, &BoardPanel::send);
   connect(send_, &QPushButton::clicked, this, &BoardPanel::send);
   connect(clear, &QPushButton::clicked, this, [this] {
@@ -210,7 +210,10 @@ void BoardPanel::updateState() {
 
   const auto lineOf = [&](const mcu::Message &m) {
     const QString text = QString::fromStdString(m.text).toHtmlEscaped();
-    return m.line > 0 ? QString("<a href='%1' style='color: #0B4F9E'>%2</a>: %3").arg(m.line).arg(tr("Line %1").arg(m.line), text) : text;
+    if (m.line <= 0) return text;
+    const QString file = QString::fromStdString(m.file).toHtmlEscaped();
+    const QString place = file.isEmpty() ? tr("Line %1").arg(m.line) : tr("%1, line %2").arg(file).arg(m.line);
+    return "<a href='" + QString::number(m.line) + (file.isEmpty() ? QString() : ' ' + file) + "' style='color: #0B4F9E'>" + place + "</a>: " + text;
   };
   if (const auto error = simulation_.programError(board_)) {
     const bool stopped = program->errors.empty();

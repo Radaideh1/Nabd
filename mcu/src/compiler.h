@@ -195,7 +195,7 @@ class Compiler {
 public:
   Compiler(Source &source, const Board &board) : source_(source), tree_(source.tree), board_(board), program_(std::make_shared<Program>()) {}
 
-  std::shared_ptr<const Program> run();
+  std::shared_ptr<Program> run();
 
 private:
   using Arguments = std::vector<const Expression *>;

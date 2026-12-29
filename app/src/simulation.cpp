@@ -123,28 +123,28 @@ void Simulation::takePrograms(const io::Document &doc) {
   for (const auto &[id, component] : doc.components) {
     if (!io::findBoard(component.type)) continue;
     io::Component &origin = programOrigins_[id];
-    if (programs_.contains(id) && origin.type == component.type && origin.code == component.code && origin.codeFile == component.codeFile) continue;
+    if (programs_.contains(id) && origin.type == component.type && origin.code == component.code && origin.codeFile == component.codeFile && origin.moreCode == component.moreCode) continue;
     origin = component;
     Program &program = programs_[id];
     program.file = component.codeFile;
-    translate(program, component.type, component.code);
+    translate(program, component.type, component.code, component.moreCode);
   }
 }
 
-void Simulation::translate(Program &program, const std::string &type, const std::string &text) {
-  if (program.text == text) return;
+void Simulation::translate(Program &program, const std::string &type, const std::string &text, const mcu::Files &more) {
+  if (program.text == text && program.more == more) return;
   const std::string file = program.file;
-  program = {.text = text, .file = file};
+  program = {.text = text, .file = file, .more = more};
   if (text.find_first_not_of(" \t\r\n") == std::string::npos) return;
-  mcu::Compiled result = mcu::compile(text, io::findBoard(type)->board);
+  mcu::Compiled result = mcu::compile(text, io::findBoard(type)->board, more);
   program.translated = std::move(result.program);
   program.errors = std::move(result.errors);
 }
 
-void Simulation::setProgramText(io::ItemId board, const std::string &text) {
+void Simulation::setProgramText(io::ItemId board, const std::string &text, const mcu::Files &more) {
   const auto it = programs_.find(board);
-  if (it == programs_.end() || it->second.text == text) return;
-  translate(it->second, programOrigins_.at(board).type, text);
+  if (it == programs_.end() || (it->second.text == text && it->second.more == more)) return;
+  translate(it->second, programOrigins_.at(board).type, text, more);
   updateAnalog();
   emit valuesChanged();
 }
@@ -366,7 +366,7 @@ void Simulation::describe(io::ItemId component, std::string &chosen, bool &moved
   const analog::Part *part = analogPart(component);
   if (!part) return;
   if (const Program *p = program(component)) {
-    if (const auto error = programError(component)) chosen = error->line > 0 ? tr("error, line %1").arg(error->line).toStdString() : tr("error").toStdString();
+    if (const auto error = programError(component)) chosen = !error->file.empty() ? tr("error in %1").arg(QString::fromStdString(error->file)).toStdString() : error->line > 0 ? tr("error, line %1").arg(error->line).toStdString() : tr("error").toStdString();
     else if (!p->translated) chosen = tr("no program").toStdString();
     else chosen = p->file.empty() ? tr("program").toStdString() : p->file.substr(p->file.find_last_of('/') + 1);
   }
@@ -437,7 +437,7 @@ io::Document Simulation::withSwitchPositions(io::Document doc) const {
       component.params.data.resize(std::max(component.params.data.size(), it->first.second + 1));
       component.params.data[it->first.second] = static_cast<std::uint8_t>(it->second);
     }
-    if (const Program *p = program(id)) component.code = p->text;
+    if (const Program *p = program(id)) component.code = p->text, component.moreCode = p->more;
   }
   return doc;
 }

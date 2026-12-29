@@ -215,7 +215,7 @@ bool MainWindow::useProgram(io::ItemId board, const QString &path) {
     QMessageBox::critical(this, tr("Cannot use the program"), tr("%1 could not be used.\n\n%2").arg(QDir::toNativeSeparators(path), why));
     return false;
   }
-  scene_->setProgram(board, *text, QDir::cleanPath(path).toStdString());
+  scene_->setProgram(board, *text, QDir::cleanPath(path).toStdString(), ProgramFiles::readMore(path, *text));
   showBoard(board);
   return true;
 }
@@ -228,7 +228,7 @@ void MainWindow::chooseProgram(io::ItemId board) {
   if (!path.isEmpty()) useProgram(board, path);
 }
 
-void MainWindow::openProgram(io::ItemId board, int line) {
+void MainWindow::openProgram(io::ItemId board, int line, const QString &file) {
   const Simulation::Program *program = simulation_.program(board);
   if (!program) return;
   QString path = QString::fromStdString(program->file);
@@ -244,13 +244,31 @@ void MainWindow::openProgram(io::ItemId board, int line) {
     std::string text = program->text;
     if (text.empty())
       text = "void setup() {\n  pinMode(LED_BUILTIN, OUTPUT);\n}\n\nvoid loop() {\n  digitalWrite(LED_BUILTIN, HIGH);\n  delay(500);\n  digitalWrite(LED_BUILTIN, LOW);\n  delay(500);\n}\n";
-    QSaveFile file(path);
-    if (!ProgramFiles::usable(path) || !file.open(QIODevice::WriteOnly) || file.write(text.data(), static_cast<qint64>(text.size())) < 0 || !file.commit()) {
+    const auto write = [](const QString &to, const std::string &content) {
+      QSaveFile saved(to);
+      return saved.open(QIODevice::WriteOnly) && saved.write(content.data(), static_cast<qint64>(content.size())) >= 0 && saved.commit();
+    };
+    // Its other files go beside it, but never over one that says something else.
+    const QDir folder = QFileInfo(path).absoluteDir();
+    const mcu::Files more = program->more;
+    for (const auto &[name, content] : more) {
+      const QString to = folder.filePath(QString::fromStdString(name));
+      if (!QFileInfo::exists(to) || ProgramFiles::read(to) == content) continue;
+      QMessageBox::critical(this, tr("Cannot save the program"), tr("The program has several files, and this folder has another %1 already. Choose an empty folder.").arg(QString::fromStdString(name)));
+      return;
+    }
+    const bool saved = ProgramFiles::usable(path) && write(path, text) && std::all_of(more.begin(), more.end(), [&](const auto &one) {
+      const QString to = folder.filePath(QString::fromStdString(one.first));
+      return QFileInfo::exists(to) || (QDir().mkpath(QFileInfo(to).absolutePath()) && write(to, one.second));
+    });
+    if (!saved) {
       QMessageBox::critical(this, tr("Cannot save the program"), tr("%1 could not be saved. Its name must end with .ino.").arg(QDir::toNativeSeparators(path)));
       return;
     }
     if (!useProgram(board, path)) return;
   }
+  if (!file.isEmpty())
+    if (const QString other = QFileInfo(path).absoluteDir().filePath(file); QFileInfo(other).isFile()) path = other;
   if (!files_->openInEditor(path, line))
     QMessageBox::information(this, tr("Open the program"), tr("Visual Studio Code was not found. Open this file in any editor:\n\n%1\n\nThe board takes over each change when you save.").arg(QDir::toNativeSeparators(path)));
 }

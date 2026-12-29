@@ -28,7 +28,7 @@ Document example() {
   doc.components[15] = {.type = "potentiometer", .position = {60, 0}, .rotation = 0, .params = {.data = {37}}, .values = {1e6}};
   doc.wires[16] = {WireEnd::ofPin(13, 1), WireEnd::ofPin(14, 0), {{41, 9}}};
   doc.components[2].label = "مدخل \"A\" \\ é";
-  doc.components[17] = {.type = "esp32", .position = {90, 0}, .code = "void setup() { }\n\tvoid loop() { } // \"é\" \\", .codeFile = "programs/مثال.ino"};
+  doc.components[17] = {.type = "esp32", .position = {90, 0}, .code = "void setup() { }\n\tvoid loop() { } // \"é\" \\", .codeFile = "programs/مثال.ino", .moreCode = {{"pins.h", "#define LED 2\n"}, {"src/motor.cpp", "\t\"é\""}}};
   doc.nextId = 40;
   return doc;
 }
@@ -109,8 +109,8 @@ TEST_CASE("invalid files are refused with a reason") {
     CHECK_THAT(errorOf(other), ContainsSubstring("not a circuit project"));
 
   const auto after = [&](const std::string &from, const std::string &to) { return errorOf(replaced(good, from, to)); };
-  CHECK_THAT(after("\"formatVersion\": 2", "\"formatVersion\": 3"), ContainsSubstring("newer version"));
-  CHECK_THAT(after("\"formatVersion\": 2", "\"formatVersion\": \"2\""), ContainsSubstring("whole number"));
+  CHECK_THAT(after("\"formatVersion\": 3", "\"formatVersion\": 4"), ContainsSubstring("newer version"));
+  CHECK_THAT(after("\"formatVersion\": 3", "\"formatVersion\": \"3\""), ContainsSubstring("whole number"));
   CHECK_THAT(after("\"type\": \"nand\"", "\"type\": \"magic\""), ContainsSubstring("unknown component type"));
   CHECK_THAT(after("\"inputs\": 8", "\"inputs\": 9"), ContainsSubstring("2 to 8 inputs"));
   CHECK_THAT(after("\"inputs\": 8", "\"inputs\": 4000000000"), ContainsSubstring("out of range"));
@@ -138,4 +138,24 @@ TEST_CASE("invalid files are refused with a reason") {
   CHECK_THAT(after("\"code\": \"void", "\"code\": \"" + std::string(600'000, 'x')), ContainsSubstring("too long"));
   // The message says which entry is wrong.
   CHECK_THAT(after("\"type\": \"nand\"", "\"type\": \"magic\""), ContainsSubstring("Component 2"));
+}
+
+TEST_CASE("a program with several files is version 3, all others stay version 2") {
+  const std::string text = R"({"format": "logic-circuit", "formatVersion": 3, "nextId": 2,
+    "components": [
+      {"id": 1, "type": "esp32", "position": [0, 0], "rotation": 0, "inputs": 2, "delay": 0, "halfPeriod": 500, "initial": "0", "code": "main", "moreCode": {"a.h": "one", "b/c.cpp": "two"}}],
+    "junctions": [], "wires": []})";
+  Document doc;
+  doc.components[1] = {.type = "esp32", .position = {0, 0}, .code = "main", .moreCode = {{"a.h", "one"}, {"b/c.cpp", "two"}}};
+  doc.nextId = 2;
+  CHECK((io::fromJson(text, registry()) == doc));
+  CHECK_THAT(io::toJson(doc), ContainsSubstring("\"formatVersion\": 3"));
+  doc.components[1].moreCode.clear();
+  CHECK_THAT(io::toJson(doc), ContainsSubstring("\"formatVersion\": 2"));
+  // They can be written to a folder later, so no name may lead out of it.
+  for (const char *name : {"../a.h", "/a.h", "a/../b.h", "C:/a.h", "a.exe", "", "a//b.h", "a\\\\b.h", ".h", "a/", "a.h\\u0000"})
+    CHECK_THAT(errorOf(replaced(text, "\"a.h\"", std::string("\"") + name + "\"")), ContainsSubstring("unusable name"));
+  CHECK_THAT(errorOf(replaced(text, "\"one\"", "1")), ContainsSubstring("not a text"));
+  CHECK_THAT(errorOf(replaced(text, "\"esp32\"", "\"led\"")), ContainsSubstring("only a board"));
+  CHECK_THAT(errorOf(replaced(text, "{\"a.h\": \"one\", \"b/c.cpp\": \"two\"}", "[]")), ContainsSubstring("not an object"));
 }

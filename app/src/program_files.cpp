@@ -48,7 +48,7 @@ ProgramFiles::ProgramFiles(Editor &editor, Simulation &simulation, QObject *pare
 QString ProgramFiles::filter() { return tr("Arduino programs (*.ino *.cpp *.c *.h)"); }
 
 bool ProgramFiles::usable(const QString &path) {
-  static const QStringList kEndings{"ino", "cpp", "c", "h"};
+  static const QStringList kEndings{"ino", "cpp", "c", "h", "hpp"};
   return !onNetwork(path) && QDir::isAbsolutePath(path) && kEndings.contains(QFileInfo(path).suffix().toLower());
 }
 
@@ -69,6 +69,47 @@ std::optional<std::string> ProgramFiles::read(const QString &path, QString *why)
   std::string text = QString::fromUtf8(bytes).toStdString();
   if (text.size() > io::kMaxCodeBytes) return fail(tr("The file is too large to be a program."));
   return text;
+}
+
+mcu::Files ProgramFiles::readMore(const QString &path, const std::string &text) {
+  const QFileInfo main(path);
+  const QDir folder = main.absoluteDir();
+  const QString root = folder.canonicalPath() + '/';
+  mcu::Files files;
+  std::size_t size = text.size();
+  // False if there is no such file.
+  const auto take = [&](const std::string &name) {
+    if (files.contains(name)) return true;
+    if (files.size() >= io::kMaxMoreCode || !io::isCodeName(name)) return false;
+    const QFileInfo info(folder.filePath(QString::fromStdString(name)));
+    // Also not through a link that leads out of the folder.
+    if (!info.isFile() || info == main || !info.canonicalFilePath().startsWith(root)) return false;
+    auto content = read(info.absoluteFilePath());
+    if (!content || size + content->size() > io::kMaxCodeBytes) return false;
+    size += content->size();
+    files.emplace(name, std::move(*content));
+    return true;
+  };
+  std::vector<std::pair<std::string, std::string>> left{{"", text}}; // folder and text
+  while (!left.empty()) {
+    const auto [from, content] = std::move(left.back());
+    left.pop_back();
+    for (const std::string &written : mcu::includedFiles(content)) {
+      for (const std::string &name : {from + written, written}) {
+        if (files.contains(name)) break;
+        if (!take(name)) continue;
+        const std::string inside = name.substr(0, name.rfind('/') + 1), stem = name.substr(0, name.rfind('.'));
+        left.emplace_back(inside, files.at(name));
+        for (const char *ending : {".cpp", ".c"})
+          if (!files.contains(stem + ending) && take(stem + ending)) left.emplace_back(inside, files.at(stem + ending));
+        break;
+      }
+    }
+    if (from.empty() && files.size() < io::kMaxMoreCode && folder.dirName() == main.completeBaseName() && main.suffix().toLower() == "ino")
+      for (const QString &tab : folder.entryList({"*.ino"}, QDir::Files, QDir::Name))
+        if (const std::string name = tab.toStdString(); !files.contains(name) && take(name)) left.emplace_back("", files.at(name));
+  }
+  return files;
 }
 
 void ProgramFiles::makeRelative(io::Document &doc, const QString &projectFile) {
@@ -93,7 +134,7 @@ void ProgramFiles::makeAbsolute(io::Document &doc, const QString &projectFile) {
 void ProgramFiles::documentChanged() {
   decltype(known_) files;
   for (const auto &[id, component] : editor_.document().components)
-    if (!component.codeFile.empty()) files[id] = {component.codeFile, component.code};
+    if (!component.codeFile.empty()) files[id] = {component.codeFile, component.code, component.moreCode};
   if (files == known_) return;
   known_ = std::move(files);
   watch();
@@ -103,10 +144,15 @@ void ProgramFiles::documentChanged() {
 void ProgramFiles::watch() {
   QStringList wanted;
   for (const auto &[id, known] : known_) {
-    const QString path = QString::fromStdString(known.first);
+    const QString path = QString::fromStdString(known.file);
     if (!usable(path)) continue;
-    if (QFileInfo::exists(path)) wanted << path;
-    if (const QString folder = QFileInfo(path).absolutePath(); QFileInfo::exists(folder)) wanted << folder;
+    QStringList all{path};
+    if (const Simulation::Program *program = simulation_.program(id))
+      for (const auto &[name, text] : program->more) all << QFileInfo(path).absoluteDir().filePath(QString::fromStdString(name));
+    for (const QString &file : all) {
+      if (QFileInfo::exists(file)) wanted << file;
+      if (const QString folder = QFileInfo(file).absolutePath(); QFileInfo::exists(folder)) wanted << folder;
+    }
   }
   wanted.removeDuplicates();
   const QStringList now = watcher_.files() + watcher_.directories();
@@ -123,14 +169,17 @@ void ProgramFiles::readAll() {
   watch(); // a file that was replaced is not watched any more
   missing_.clear();
   for (const auto &[id, known] : std::map(known_)) {
-    const auto text = read(QString::fromStdString(known.first));
+    const QString path = QString::fromStdString(known.file);
+    const auto text = read(path);
     if (!text) {
       missing_.insert(id);
       continue;
     }
     const Simulation::Program *program = simulation_.program(id);
-    if (!program || program->text == *text) continue;
-    simulation_.setProgramText(id, *text);
+    const mcu::Files more = readMore(path, *text);
+    if (!program || (program->text == *text && program->more == more)) continue;
+    simulation_.setProgramText(id, *text, more);
+    watch(); // perhaps with more files now
     emit reloaded(id);
   }
 }

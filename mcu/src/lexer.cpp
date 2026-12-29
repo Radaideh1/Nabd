@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <iterator>
 #include <map>
 #include <set>
 #include <utility>
@@ -42,7 +43,7 @@ struct Macro {
 
 class Lexer {
 public:
-  explicit Lexer(std::string_view source) : s_(source) {}
+  explicit Lexer(std::string_view source, int line = 1) : s_(source), line_(line) {}
 
   // One line at a time, because of the lines with #. A comment or a \ can join them.
   bool atEnd() const { return at_ >= s_.size(); }
@@ -219,7 +220,8 @@ private:
 
 class Preprocessor {
 public:
-  Preprocessor(std::string_view source, const Board &board) : source_(source) {
+  Preprocessor(std::string_view source, const Board &board, const Files &files) : source_(source), all_(source), files_(files) {
+    for (const auto &[name, text] : files) all_ += "\n" + text;
     Token one;
     one.kind = Kind::Whole;
     one.whole = 1;
@@ -238,11 +240,14 @@ public:
       if (mentions(word)) library("__text.h");
     if (mentions("Print") && mentions("Serial")) library("HardwareSerial.h"); // so that Serial is an object that can be a Print &
     for (const std::string_view word : {"std::sort", "std::swap", "std::reverse", "std::fill", "std::find", "std::count", "std::min_element", "std::max_element"})
-      if (source_.find(word) != std::string_view::npos) library("std/algorithm.h");
+      if (all_.find(word) != std::string_view::npos) library("std/algorithm.h");
     for (const std::string_view word : {"std::pair", "std::make_pair"})
-      if (source_.find(word) != std::string_view::npos) library("std/utility.h");
+      if (all_.find(word) != std::string_view::npos) library("std/utility.h");
     Lexer lexer(source_);
     read(lexer, false);
+    for (const std::string_view ending : {".ino", ".cpp", ".c"})
+      for (const auto &[name, text] : files_)
+        if (name.ends_with(ending)) file(name);
     Token end;
     end.line = out_.empty() || out_.back().line == 0 ? lexer.line() : out_.back().line;
     out_.push_back(end);
@@ -253,14 +258,25 @@ private:
   // Whether the program has this word, also if only in a comment. Not if it makes one of its own with this name.
   bool mentions(std::string_view word) const {
     bool found = false;
-    for (std::size_t at = source_.find(word); at != std::string_view::npos; at = source_.find(word, at + word.size())) {
+    for (std::size_t at = all_.find(word); at != std::string_view::npos; at = all_.find(word, at + word.size())) {
       const std::size_t end = at + word.size();
-      if ((at > 0 && isWord(source_[at - 1])) || (end < source_.size() && isWord(source_[end]))) continue;
+      if ((at > 0 && isWord(all_[at - 1])) || (end < all_.size() && isWord(all_[end]))) continue;
       for (const std::string_view before : {"class ", "struct ", "void ", "byte ", "uint8_t "})
-        if (source_.substr(0, at).ends_with(before)) return false;
+        if (std::string_view(all_).substr(0, at).ends_with(before)) return false;
       found = true;
     }
     return found;
+  }
+  // One of the program, once.
+  bool file(const std::string &name) {
+    const auto it = files_.find(name);
+    if (it == files_.end()) return false;
+    if (!included_.insert("/" + name).second) return true;
+    const std::string folder = std::exchange(folder_, name.substr(0, name.rfind('/') + 1));
+    Lexer lexer(it->second, static_cast<int>(std::distance(files_.begin(), it) + 1) * kFileStep + 1);
+    read(lexer, false);
+    folder_ = folder;
+    return true;
   }
   bool library(std::string_view name) {
     const std::optional<std::string_view> source = arduinoSource(name);
@@ -337,9 +353,10 @@ private:
     if (line.size() >= 3 && line[2].kind == Kind::Text) name = line[2].text;
     else
       for (std::size_t i = 3; i < line.size() && !line[i].is(">"); ++i) name += line[i].text;
+    if (line.size() >= 3 && line[2].kind == Kind::Text && (file(folder_ + name) || file(name))) return;
     if (library(name) || library("std/" + name + ".h")) return;
     if (std::find(std::begin(kHeaders), std::end(kHeaders), name) != std::end(kHeaders)) return;
-    if (line.size() >= 3 && line[2].kind == Kind::Text && name.ends_with(".h") && !name.starts_with("Adafruit")) fail(line[0].line, "The file " + name + " is not available in the simulator. A program must be in one file.");
+    if (line.size() >= 3 && line[2].kind == Kind::Text && name.ends_with(".h") && !name.starts_with("Adafruit")) fail(line[0].line, "The file " + name + " was not found. It must be in the folder of the program.");
     if (name == "Servo.h") fail(line[0].line, "Servo.h does not work with an ESP32. Write #include <ESP32Servo.h>, the rest stays the same.");
     fail(line[0].line, "The library " + name + " is not available in the simulator yet.");
   }
@@ -465,6 +482,9 @@ private:
   }
 
   std::string_view source_;
+  std::string all_; // with the other files, to look for words
+  const Files &files_;
+  std::string folder_ = {}; // of the file that is read, with its /
   std::set<std::string, std::less<>> included_;
   std::map<std::string, Macro> macros_;
   std::vector<Condition> conditions_;
@@ -473,6 +493,23 @@ private:
 
 } // namespace
 
-std::vector<Token> tokenize(std::string_view source, const Board &board) { return Preprocessor(source, board).run(); }
+std::vector<Token> tokenize(std::string_view source, const Board &board, const Files &files) { return Preprocessor(source, board, files).run(); }
+
+std::vector<std::string> includedFiles(std::string_view source) {
+  std::vector<std::string> names;
+  while (!source.empty()) {
+    std::string_view line = source.substr(0, source.find('\n'));
+    source.remove_prefix(std::min(source.size(), line.size() + 1));
+    const auto skip = [&](std::string_view word) {
+      line.remove_prefix(std::min(line.size(), line.find_first_not_of(" \t")));
+      const bool is = line.starts_with(word);
+      if (is) line.remove_prefix(word.size());
+      return is;
+    };
+    if (!skip("#") || !skip("include") || !skip("\"")) continue;
+    if (const std::size_t end = line.find('"'); end != std::string_view::npos && end > 0) names.emplace_back(line.substr(0, end));
+  }
+  return names;
+}
 
 } // namespace mcu
