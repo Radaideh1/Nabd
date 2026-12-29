@@ -608,6 +608,10 @@ std::optional<Frame> Network::frame(HostId id) {
   h->frames.pop_front();
   return first;
 }
+bool Network::frameWaits(HostId id) const {
+  const Host *h = host(id);
+  return h && !h->frames.empty();
+}
 std::optional<std::pair<Mac, bool>> Network::delivered(HostId id) {
   Host *h = host(id);
   if (!h || h->results.empty()) return std::nullopt;
@@ -633,14 +637,16 @@ bool Network::knowsTime(HostId id) const {
 
 std::string Network::nameOf(HostId id) const {
   const Host *h = host(id);
-  return h ? h->name : "?";
+  return h ? h->name : id == 0 ? "Dashboard" : "?";
 }
 void Network::note(HostId id, std::string text) {
-  if (Host *h = host(id); h && !h->service && h->told.insert(text).second) h->notes.push_back(std::move(text));
+  if (Host *h = host(id); h && !h->service && h->told.insert(text).second) h->notes.push_back(std::move(text)), hasNotes_ = true;
 }
 std::vector<std::string> Network::takeNotes(HostId id) {
   Host *h = host(id);
-  return h ? std::exchange(h->notes, {}) : std::vector<std::string>();
+  std::vector<std::string> all = h ? std::exchange(h->notes, {}) : std::vector<std::string>();
+  hasNotes_ = std::any_of(hosts_.begin(), hosts_.end(), [](const auto &o) { return !o.second.notes.empty(); });
+  return all;
 }
 void Network::log(HostId from, HostId to, std::string text, bool good) {
   log_.push_back({now_, nameOf(from), to == 0 ? "" : nameOf(to), std::move(text), good});

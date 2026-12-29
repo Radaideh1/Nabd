@@ -37,7 +37,7 @@ add_executable(unit_tests
   mcu_errors_test.cpp mcu_files_test.cpp mcu_tasks_test.cpp
   mcu_language_test.cpp
   mcu_values_test.cpp memory_test.cpp clocks_test.cpp storage_test.cpp
-  motors_test.cpp net_test.cpp
+  motors_test.cpp net_test.cpp net_servers_test.cpp
   movement_test.cpp
   project_file_test.cpp
   random_test.cpp

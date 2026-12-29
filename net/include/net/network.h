@@ -95,6 +95,7 @@ public:
   void remove(HostId id, Time now);
   bool has(HostId id) const { return hosts_.contains(id); }
   Service *service(HostId id);
+  const Service *service(HostId id) const { return const_cast<Network *>(this)->service(id); }
   // A board began anew: it knows nothing any more.
   void reset(HostId id, Time now);
   // Everything begins anew at time 0.
@@ -142,6 +143,7 @@ public:
   void hear(HostId id, bool on);
   bool shout(HostId id, Mac to, std::string bytes, Time now); // false if too much waits
   std::optional<Frame> frame(HostId id);         // the next one that arrived
+  bool frameWaits(HostId id) const;
   std::optional<std::pair<Mac, bool>> delivered(HostId id); // of the next one that was sent
 
   // --- Time server ---
@@ -149,8 +151,9 @@ public:
   bool knowsTime(HostId id) const;
 
   // --- For the user ---
-  std::string nameOf(HostId id) const; // or its address
+  std::string nameOf(HostId id) const; // 0 is the dashboard
   void note(HostId id, std::string text); // once for each text
+  bool hasNotes() const { return hasNotes_; }
   std::vector<std::string> takeNotes(HostId id);
   void log(HostId from, HostId to, std::string text, bool good = true);
   static constexpr std::size_t kLog = 2000;
@@ -233,6 +236,7 @@ private:
   Time now_ = 0;
   std::deque<Message> log_;
   std::uint64_t logged_ = 0;
+  bool hasNotes_ = false; // some that were not taken
 };
 
 } // namespace net
