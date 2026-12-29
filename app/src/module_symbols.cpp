@@ -20,6 +20,7 @@ struct Module {
   std::span<const char *const> right = {};
   std::span<const char *const> addresses = {}; // chosen with the first value
   std::span<const std::uint8_t> order = {};    // the pin at each name, if they do not follow each other
+  bool light = true;                           // it shows whether it has its supply
   constexpr int leftRows() const { return static_cast<int>(left.size()); }
   constexpr int rightRows() const { return static_cast<int>(right.size()); }
   constexpr double height() const { return std::max({static_cast<double>(leftRows()), static_cast<double>(rightRows()), 1.2 * sliders}); }
@@ -30,6 +31,7 @@ struct Module {
 constexpr const char *kBus[] = {"VCC", "GND", "SCL", "SDA"};
 constexpr const char *kBusWake[] = {"VCC", "GND", "SCL", "SDA", "WAK"};
 constexpr const char *kBusTells[] = {"VCC", "GND", "SCL", "SDA", "INT"};
+constexpr const char *kBusSleeps[] = {"VCC", "GND", "SCL", "SDA", "XSH"};
 constexpr const char *kWire[] = {"VCC", "DATA", "GND"};
 constexpr const char *kProbe[] = {"VDD", "DQ", "GND"};
 constexpr const char *kSound[] = {"VCC", "TRIG", "ECHO", "GND"};
@@ -43,11 +45,16 @@ constexpr const char *kOutput[] = {"OUT"};
 constexpr const char *kShunt[] = {"V+", "V\u2212"};
 constexpr const char *kFineShunt[] = {"IN+", "IN\u2212", "VBUS"};
 constexpr const char *kHallPins[] = {"VCC", "OUT", "GND"};
+constexpr const char *kScalePins[] = {"VCC", "GND", "DT", "SCK"};
+constexpr const char *kBridges[] = {"E+", "E\u2212", "A+", "A\u2212", "B+", "B\u2212"};
 constexpr const char *kThrough[] = {"IP+", "IP\u2212"};
 constexpr const char *kEight[] = {"P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7"};
 constexpr const char *kPortB[] = {"VCC", "GND", "SCL", "SDA", "PB0", "PB1", "PB2", "PB3", "PB4", "PB5", "PB6", "PB7"};
 constexpr const char *kPortA[] = {"RST", "INTA", "INTB", nullptr, "PA0", "PA1", "PA2", "PA3", "PA4", "PA5", "PA6", "PA7"};
 constexpr std::uint8_t kSixteen[] = {0, 1, 2, 3, 15, 16, 17, 18, 19, 20, 21, 22, 4, 5, 6, 0, 7, 8, 9, 10, 11, 12, 13, 14};
+constexpr const char *kLastOutputs[] = {"VCC", "GND", "SCL", "SDA", "OE", "8", "9", "10", "11", "12", "13", "14", "15"};
+constexpr const char *kFirstOutputs[] = {"0", "1", "2", "3", "4", "5", "6", "7"};
+constexpr std::uint8_t kSixteenOutputs[] = {0, 1, 2, 3, 4, 13, 14, 15, 16, 17, 18, 19, 20, 5, 6, 7, 8, 9, 10, 11, 12};
 constexpr const char *kFirstWays[] = {"VIN", "GND", "SCL", "SDA", "RST", "SD0", "SC0", "SD1", "SC1", "SD2", "SC2"};
 constexpr const char *kOtherWays[] = {"SD3", "SC3", "SD4", "SC4", "SD5", "SC5", "SD6", "SC6", "SD7", "SC7"};
 
@@ -56,6 +63,10 @@ constexpr const char *kSht[] = {"0x44", "0x45"};
 constexpr const char *kAht[] = {"0x38"};
 constexpr const char *kLight[] = {"0x23", "0x5C"};
 constexpr const char *kMotion[] = {"0x68", "0x69"};
+constexpr const char *kTilts[] = {"0x53", "0x1D"};
+constexpr const char *kPositions[] = {"0x28", "0x29"};
+constexpr const char *kCompass[] = {"0x1E"};
+constexpr const char *kLaser[] = {"0x29"};
 constexpr const char *kAdc[] = {"0x48", "0x49", "0x4A", "0x4B"};
 constexpr const char *kMeter[] = {"0x40", "0x41", "0x44", "0x45"};
 constexpr const char *kFine[] = {"0x40", "0x41", "0x42", "0x43", "0x44", "0x45", "0x46", "0x47", "0x48", "0x49", "0x4A", "0x4B", "0x4C", "0x4D", "0x4E", "0x4F"};
@@ -89,7 +100,14 @@ constexpr Module kMhz19{"MH-Z19B", "CO\u2082", kPortPins, 2};
 constexpr Module kPms5003{"PMS5003", "dust", kDustPins, 1};
 
 constexpr Module kUltrasonic{"HC-SR04", "cm", kSound, 1};
+constexpr Module kVl53l0x{"VL53L0X", "mm", kBusSleeps, 1, {}, kLaser};
+constexpr Module kSharp{"GP2Y0A21", "cm", kHallPins, 1, {}, {}, {}, false};
 constexpr Module kMpu6050{"MPU6050", "g", kBus, 3, {}, kMotion};
+constexpr Module kAdxl345{"ADXL345", "g", kBus, 2, {}, kTilts};
+constexpr Module kBno055{"BNO055", "x y z", kBus, 3, {}, kPositions};
+constexpr Module kHmc5883l{"HMC5883L", "N", kBus, 1, {}, kCompass};
+constexpr Module kHx711{"HX711", "24 bit", kScalePins, 0, kBridges};
+constexpr Module kFlow{"YF-S201", "L/min", kHallPins, 1};
 constexpr Module kApds9960{"APDS-9960", "hand", kBus, 3, {}, kGesture};
 constexpr Module kBh1750{"BH1750", "lx", kBus, 1, {}, kLight};
 constexpr Module kVeml7700{"VEML7700", "lx", kBus, 1, {}, kVeml};
@@ -101,9 +119,10 @@ constexpr Module kMcp3008{"MCP3008", "V", kChannels, 0, kConverterPins};
 constexpr Module kMcp4725{"MCP4725", "V", kBus, 0, kOutput, kDac};
 constexpr Module kIna219{"INA219", "A", kBus, 0, kShunt, kMeter};
 constexpr Module kIna226{"INA226", "A", kBus, 0, kFineShunt, kFine};
-constexpr Module kAcs712{"ACS712", "A", kHallPins, 0, kThrough, kRanges};
+constexpr Module kAcs712{"ACS712", "A", kHallPins, 0, kThrough, kRanges, {}, false};
 constexpr Module kPcf8574{"PCF8574", "8 pins", kBusTells, 0, kEight, kExpander};
 constexpr Module kMcp23017{"MCP23017", "16 pins", kPortB, 0, kPortA, kExpander, kSixteen};
+constexpr Module kPca9685{"PCA9685", "16 PWM", kLastOutputs, 0, kFirstOutputs, kFine, kSixteenOutputs};
 constexpr Module kTca9548a{"TCA9548A", "8 I\u00B2C", kFirstWays, 0, kOtherWays, kSwitch};
 constexpr Module kMpr121{"MPR121", "touch", kBusTells, 0, {}, kTouch};
 
@@ -151,7 +170,7 @@ template <const Module &M> void draw(QPainter &g, const Params &p, const SymbolC
     name += QStringLiteral("  ") + QString::fromLatin1(M.addresses[static_cast<std::size_t>(std::clamp(chosen, 0.0, static_cast<double>(M.addresses.size() - 1)))]);
   }
   drawText(g, name.toUtf8().constData(), {-0.4, M.top() + 0.95}, along(state), 11);
-  drawPowerLight(g, {3.3, M.top() + 0.75}, state);
+  if (M.light) drawPowerLight(g, {3.3, M.top() + 0.75}, state);
   for (int i = 0; i < M.sliders; ++i) drawSlider(g, p, colors, state, sliderCenter<M>(i), static_cast<std::size_t>(i));
 }
 
@@ -220,15 +239,34 @@ void addModuleSymbols(std::vector<Symbol> &all) {
       symbol<kPms5003>(air, "pms5003", QT_TRANSLATE_NOOP("Symbols", "PMS5003 dust"), "analog iot sensor module uart serial air quality pm2.5 pm10 particles smoke"),
   });
 
-  static const char *const light = QT_TRANSLATE_NOOP("Symbols", "Light, motion and distance");
+  static const char *const light = QT_TRANSLATE_NOOP("Symbols", "Light, colour and gestures");
   append({
-      symbol<kUltrasonic>(light, "hcsr04", QT_TRANSLATE_NOOP("Symbols", "HC-SR04 distance"), "analog iot sensor module ultrasonic sound echo robot level"),
-      symbol<kMpu6050>(light, "mpu6050", QT_TRANSLATE_NOOP("Symbols", "MPU6050 motion"), "analog iot sensor module i2c acceleration gyroscope tilt imu gy-521"),
       symbol<kApds9960>(light, "apds9960", QT_TRANSLATE_NOOP("Symbols", "APDS-9960 gestures"), "analog iot sensor module i2c hand proximity distance colour color light"),
       symbol<kBh1750>(light, "bh1750", QT_TRANSLATE_NOOP("Symbols", "BH1750 light"), "analog iot sensor module i2c lux brightness"),
       symbol<kVeml7700>(light, "veml7700", QT_TRANSLATE_NOOP("Symbols", "VEML7700 light"), "analog iot sensor module i2c lux brightness"),
       symbol<kTsl2561>(light, "tsl2561", QT_TRANSLATE_NOOP("Symbols", "TSL2561 light"), "analog iot sensor module i2c lux brightness infrared"),
       symbol<kTcs34725>(light, "tcs34725", QT_TRANSLATE_NOOP("Symbols", "TCS34725 colour"), "analog iot sensor module i2c color rgb red green blue"),
+  });
+
+  static const char *const motion = QT_TRANSLATE_NOOP("Symbols", "Distance, position and motion");
+  append({
+      symbol<kUltrasonic>(motion, "hcsr04", QT_TRANSLATE_NOOP("Symbols", "HC-SR04 distance"), "analog iot sensor module ultrasonic sound echo robot level"),
+      symbol<kVl53l0x>(motion, "vl53l0x", QT_TRANSLATE_NOOP("Symbols", "VL53L0X distance, laser"), "analog iot sensor module i2c tof time of flight millimetre robot"),
+      symbol<kSharp>(motion, "sharpir", QT_TRANSLATE_NOOP("Symbols", "GP2Y0A21 distance, infrared"), "analog iot sensor module sharp voltage robot"),
+      symbol<kMpu6050>(motion, "mpu6050", QT_TRANSLATE_NOOP("Symbols", "MPU6050 motion"), "analog iot sensor module i2c acceleration gyroscope tilt imu gy-521"),
+      symbol<kAdxl345>(motion, "adxl345", QT_TRANSLATE_NOOP("Symbols", "ADXL345 acceleration"), "analog iot sensor module i2c tilt gravity accelerometer gy-291"),
+      symbol<kBno055>(motion, "bno055", QT_TRANSLATE_NOOP("Symbols", "BNO055 position in space"), "analog iot sensor module i2c orientation euler angle imu compass quaternion"),
+      symbol<kHmc5883l>(motion, "hmc5883l", QT_TRANSLATE_NOOP("Symbols", "HMC5883L compass"), "analog iot sensor module i2c magnetometer north heading gy-271"),
+  });
+
+  static const char *const counts = QT_TRANSLATE_NOOP("Symbols", "Weight, turning, flow, wind, rain");
+  append({
+      loadCellSymbol(counts),
+      symbol<kHx711>(counts, "hx711", QT_TRANSLATE_NOOP("Symbols", "HX711 for a load cell"), "analog iot module scale weight kg gram adc 24 bit amplifier"),
+      encoderSymbol(counts),
+      symbol<kFlow>(counts, "flowsensor", QT_TRANSLATE_NOOP("Symbols", "YF-S201 water flow"), "analog iot sensor pulses litre liter pipe pump hall"),
+      anemometerSymbol(counts),
+      rainGaugeSymbol(counts),
   });
 
   static const char *const more = QT_TRANSLATE_NOOP("Symbols", "Converters, meters, more pins");
@@ -241,6 +279,7 @@ void addModuleSymbols(std::vector<Symbol> &all) {
       symbol<kAcs712>(more, "acs712", QT_TRANSLATE_NOOP("Symbols", "ACS712 current"), "analog iot sensor module hall ampere power"),
       symbol<kPcf8574>(more, "pcf8574", QT_TRANSLATE_NOOP("Symbols", "PCF8574 eight pins"), "analog iot chip i2c expander gpio inputs outputs"),
       symbol<kMcp23017>(more, "mcp23017", QT_TRANSLATE_NOOP("Symbols", "MCP23017 sixteen pins"), "analog iot chip i2c expander gpio inputs outputs"),
+      symbol<kPca9685>(more, "pca9685", QT_TRANSLATE_NOOP("Symbols", "PCA9685 sixteen servos"), "analog iot chip i2c pwm servo motor driver led outputs robot arm"),
       symbol<kTca9548a>(more, "tca9548a", QT_TRANSLATE_NOOP("Symbols", "TCA9548A bus switch"), "analog iot chip i2c multiplexer same address"),
       {"mpr121", QT_TRANSLATE_NOOP("Symbols", "MPR121 touch keys"), more, "analog iot sensor module i2c capacitive finger keyboard", false, pins<kMpr121>, body<kMpr121>, drawTouchKeys, icon<kMpr121>, touchAt},
   });

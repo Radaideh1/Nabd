@@ -1918,6 +1918,320 @@ void loop() {
   return d.doc;
 }
 
+Document robotArm() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Three joints of a robot arm. The PCA9685 makes the pulses for up to 16 servos.
+#include <Wire.h>
+#include <Adafruit_PWMServoDriver.h>
+
+Adafruit_PWMServoDriver servos;
+float now[3] = {90, 90, 90};  // degrees
+
+void turn(int joint, float degrees) {
+  now[joint] = degrees;
+  servos.writeMicroseconds(joint, 544 + degrees * (2400 - 544) / 180);
+}
+
+// All three arrive at the same time.
+void moveTo(float base, float shoulder, float hand) {
+  float to[] = {base, shoulder, hand}, from[] = {now[0], now[1], now[2]};
+  for (int step = 1; step <= 40; step++) {
+    for (int joint = 0; joint < 3; joint++) turn(joint, from[joint] + (to[joint] - from[joint]) * step / 40);
+    delay(20);
+  }
+  delay(400);
+}
+
+void setup() {
+  servos.begin();
+  servos.setPWMFreq(50);  // servos want 50 pulses in a second
+}
+
+void loop() {
+  moveTo(30, 60, 90);
+  moveTo(30, 60, 150);   // the hand closes
+  moveTo(150, 120, 150);
+  moveTo(150, 120, 90);  // and opens
+}
+)");
+  const ItemId chip = addOnBus(d, board, "pca9685", 0), battery = d.addAnalog("battery", {43, 16}, 0, {5, 0}, "Servos");
+  const ItemId base = d.addAnalog("sg90", {52, -14}, 0, {}, "Base"), shoulder = d.addAnalog("sg90", {52, -4}, 0, {}, "Shoulder"), hand = d.addAnalog("sg90", {52, 6}, 0, {}, "Hand");
+  path(d, chip, 5, base, 2, {{38, -7}, {38, -12}});
+  path(d, chip, 6, shoulder, 2, {{40, -5}, {40, -2}});
+  path(d, chip, 7, hand, 2, {{38, -3}, {38, 8}});
+  path(d, battery, 0, hand, 0, {{43, 4}});
+  path(d, battery, 0, shoulder, 0, {{43, -6}});
+  path(d, battery, 0, base, 0, {{43, -16}});
+  path(d, battery, 1, hand, 1, {{45, 19}, {45, 6}});
+  path(d, battery, 1, shoulder, 1, {{45, 19}, {45, -4}});
+  path(d, battery, 1, base, 1, {{45, 19}, {45, -14}});
+  path(d, board, kGroundPin, battery, 1, {{11, 12}, {11, 19}});
+  return d.doc;
+}
+
+Document wheelsAndWalls() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// A small robot that avoids walls. Its wheels are servos that turn without end:
+// the pulse is their speed, and 1500 microseconds are standstill.
+#include <ESP32Servo.h>
+
+const int eye = 34;
+Servo left, right;
+
+void drive(int leftSpeed, int rightSpeed) {  // -100 to 100
+  left.writeMicroseconds(1500 + 5 * leftSpeed);
+  right.writeMicroseconds(1500 - 5 * rightSpeed);  // it sits the other way around
+}
+
+void setup() {
+  Serial.begin(115200);
+  left.attach(18);
+  right.attach(15);
+}
+
+void loop() {
+  float volts = analogReadMilliVolts(eye) / 1000.0;
+  float cm = 27.86 * pow(max(volts, 0.3f), -1.15);  // the curve of the GP2Y0A21
+  if (cm > 25) {
+    drive(100, 100);
+    Serial.printf("%.0f cm, straight on\n", cm);
+  } else {
+    drive(60, -60);
+    Serial.printf("%.0f cm, a wall! It turns.\n", cm);
+  }
+  delay(200);
+}
+)");
+  const ItemId eye = d.addAnalog("sharpir", {-24, -8}, 2), left = d.addAnalog("fs90r", {26, -4}, 0, {}, "Left"), right = d.addAnalog("fs90r", {26, 8}, 0, {}, "Right");
+  path(d, eye, 1, board, kPin34, {});
+  path(d, board, kFiveVoltPin, eye, 0, {{-13, 14}, {-13, -6}});
+  path(d, board, kFiveVoltPin, left, 0, {{-13, 14}, {-13, 20}, {14, 20}, {14, -6}});
+  path(d, board, kFiveVoltPin, right, 0, {{-13, 14}, {-13, 20}, {14, 20}, {14, 6}});
+  path(d, board, kPin18, left, 2, {});
+  path(d, board, kPin15, right, 2, {});
+  path(d, board, kGroundPin, left, 1, {{17, 12}, {17, -4}});
+  path(d, board, kGroundPin, right, 1, {{17, 12}, {17, 8}});
+  const ItemId ground = d.addAnalog("ground", {-16, 0});
+  path(d, eye, 2, ground, 0, {{-16, -10}});
+  return d.doc;
+}
+
+Document brushlessAndKnob() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// The controller of a brushless motor listens to the same pulses as a servo:
+// 1000 microseconds are standstill, 2000 the full speed.
+#include <ESP32Servo.h>
+
+const int knob = 34;
+Servo motor;
+
+void setup() {
+  Serial.begin(115200);
+  motor.attach(18, 1000, 2000);
+  motor.writeMicroseconds(1000);  // it starts only after it has seen standstill
+  Serial.println("Wait...");
+  delay(2500);
+  Serial.println("Ready");
+}
+
+void loop() {
+  int pulse = map(analogRead(knob), 0, 4095, 1000, 2000);
+  motor.writeMicroseconds(pulse);
+  Serial.printf("%d us\n", pulse);
+  delay(200);
+}
+)");
+  const ItemId motor = d.addAnalog("bldc", {30, -3}), battery = d.addAnalog("battery", {16, -14}, 0, {11.1, 0.02});
+  path(d, battery, 0, motor, 0, {{25, -17}, {25, -6}});
+  path(d, battery, 1, motor, 1, {{16, -4}});
+  path(d, board, kPin18, motor, 2, {});
+  path(d, board, kGroundPin, motor, 1, {{11, 12}, {11, -4}});
+  addKnob(d, board);
+  return d.doc;
+}
+
+// --- Movement, weight and weather with a program ---
+
+Document kitchenScale() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// A scale. It has to be empty when it starts: tare() makes that 0 g.
+#include <HX711.h>
+
+HX711 scale;
+
+void setup() {
+  Serial.begin(115200);
+  scale.begin(17, 16);     // DT, SCK
+  scale.set_scale(429.5);  // what one gram is; on a real one you find it with a known weight
+  scale.tare();
+  Serial.println("Ready");
+}
+
+void loop() {
+  float grams = scale.get_units(2);  // the average of two values
+  if (abs(grams) < 0.5) grams = 0;
+  Serial.printf("%.0f g\n", grams);
+}
+)");
+  const ItemId chip = d.addAnalog("hx711", {30, 1}), cell = d.addAnalog("loadcell", {47, -1});
+  path(d, board, kSupplyPin, chip, 0, {{20, 14}, {20, -2}});
+  path(d, board, kGroundPin, chip, 1, {{17, 12}, {17, 0}});
+  path(d, board, kPin17, chip, 2, {});
+  path(d, board, kPin16, chip, 3, {});
+  for (std::uint32_t i = 0; i < 4; ++i) path(d, chip, 4 + i, cell, i, {});
+  return d.doc;
+}
+
+Document laserDistance() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// A guard: the LED of the board goes on when something is closer than 30 cm.
+#include <Wire.h>
+#include <Adafruit_VL53L0X.h>
+
+const int led = 2;
+Adafruit_VL53L0X laser;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(led, OUTPUT);
+  if (!laser.begin()) Serial.println("No VL53L0X at 0x29. Check its wires!");
+}
+
+void loop() {
+  VL53L0X_RangingMeasurementData_t measured;
+  laser.rangingTest(&measured);
+
+  bool isThere = measured.RangeStatus != 4;  // 4: too far away
+  if (isThere) Serial.printf("%d mm\n", measured.RangeMilliMeter);
+  else Serial.println("nothing within 1.2 m");
+  digitalWrite(led, isThere && measured.RangeMilliMeter < 300);
+  delay(100);
+}
+)");
+  addOnBus(d, board, "vl53l0x", -9);
+  return d.doc;
+}
+
+Document compassOnOled() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// A compass: the needle on the display always points to the north.
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include <Adafruit_HMC5883_U.h>
+
+Adafruit_SSD1306 display(128, 64, &Wire, -1);
+Adafruit_HMC5883_Unified compass(1);
+const char *names[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+
+void setup() {
+  Serial.begin(115200);
+  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+  display.setTextColor(SSD1306_WHITE);
+  if (!compass.begin()) Serial.println("No HMC5883L. Check its wires!");
+}
+
+void loop() {
+  sensors_event_t event;
+  compass.getEvent(&event);
+  float angle = atan2(event.magnetic.y, event.magnetic.x);  // radians
+  if (angle < 0) angle += 2 * PI;
+  int degrees = round(angle * 180 / PI);
+  const char *name = names[(degrees + 22) / 45 % 8];
+  Serial.printf("%d degrees, %s\n", degrees, name);
+
+  display.clearDisplay();
+  display.drawCircle(32, 32, 30, SSD1306_WHITE);
+  int x = 32 - 26 * sin(angle), y = 32 - 26 * cos(angle);
+  display.drawLine(32, 32, x, y, SSD1306_WHITE);
+  display.fillCircle(x, y, 3, SSD1306_WHITE);
+  display.setTextSize(3);
+  display.setCursor(76, 8);
+  display.print(name);
+  display.setTextSize(1);
+  display.setCursor(76, 44);
+  display.print(degrees);
+  display.print((char)247);  // the degree sign
+  display.display();
+  delay(100);
+}
+)");
+  addOnBus(d, board, "ssd1306", -9);
+  addOnBus(d, board, "hmc5883l", 7);
+  return d.doc;
+}
+
+Document knobWithSteps() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// The knob sets how bright the LED is. Pressing it switches the LED off.
+#include <ESP32Encoder.h>
+
+const int button = 17, led = 2;
+ESP32Encoder knob;
+int brightness = 50;  // percent
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(button, INPUT_PULLUP);  // the module has no resistor for the button
+  pinMode(led, OUTPUT);
+  knob.attachHalfQuad(5, 18);     // DT, CLK
+}
+
+void loop() {
+  int steps = knob.getCount() / 2;  // this library counts twice for each step
+  if (steps != 0) {
+    knob.clearCount();
+    brightness = constrain(brightness + 5 * steps, 0, 100);
+    Serial.printf("%d %%\n", brightness);
+  }
+  bool pressed = digitalRead(button) == LOW;
+  analogWrite(led, pressed ? 0 : brightness * 255 / 100);
+  delay(20);
+}
+)");
+  const ItemId knob = d.addAnalog("encoder", {30, 2});
+  path(d, board, kPin18, knob, 0, {});
+  path(d, board, kPin5, knob, 1, {});
+  path(d, board, kPin17, knob, 2, {});
+  path(d, board, kSupplyPin, knob, 3, {{20, 14}, {20, 4}});
+  path(d, board, kGroundPin, knob, 4, {{17, 12}, {17, 6}});
+  return d.doc;
+}
+
+Document windAndRain() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Both sensors close a contact. Interrupts count how often, whatever loop() does.
+const int windPin = 18, rainPin = 5;
+volatile int turns = 0, tips = 0;
+
+void IRAM_ATTR windTurned() { turns++; }
+void IRAM_ATTR rainTipped() { tips++; }
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(windPin, INPUT_PULLUP);
+  pinMode(rainPin, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(windPin), windTurned, FALLING);
+  attachInterrupt(digitalPinToInterrupt(rainPin), rainTipped, FALLING);
+}
+
+void loop() {
+  turns = 0;
+  delay(2000);
+  float wind = turns / 2.0 * 2.4;  // one turn in a second is 2.4 km/h
+  float rain = tips * 0.2794;      // mm, the bucket tips when so much has fallen
+  Serial.printf("wind %.0f km/h, rain %.1f mm since the start\n", wind, rain);
+}
+)");
+  const ItemId wind = d.addAnalog("anemometer", {28, -2}), rain = d.addAnalog("raingauge", {28, 10}), ground = d.addAnalog("ground", {36, 22});
+  path(d, board, kPin18, wind, 0, {});
+  path(d, board, kPin5, rain, 0, {{16, 0}, {16, 10}});
+  path(d, wind, 1, ground, 0, {{36, -2}});
+  path(d, rain, 1, ground, 0, {{36, 10}});
+  path(d, board, kGroundPin, ground, 0, {{11, 12}, {11, 20}});
+  return d.doc;
+}
+
 const std::vector<Example> &examples() {
   static const char *const gates = QT_TRANSLATE_NOOP("Examples", "Gates");
   static const char *const memory = QT_TRANSLATE_NOOP("Examples", "Memory");
@@ -1927,6 +2241,7 @@ const std::vector<Example> &examples() {
   static const char *const sensors = QT_TRANSLATE_NOOP("Examples", "Sensors and outputs");
   static const char *const boards = QT_TRANSLATE_NOOP("Examples", "Boards with a program");
   static const char *const modules = QT_TRANSLATE_NOOP("Examples", "Sensors with a program");
+  static const char *const movement = QT_TRANSLATE_NOOP("Examples", "Movement, weight and weather with a program");
   static const char *const wires = QT_TRANSLATE_NOOP("Examples", "Serial ports, SPI and more pins");
   static const char *const displays = QT_TRANSLATE_NOOP("Examples", "Displays with a program");
   static const char *const motors = QT_TRANSLATE_NOOP("Examples", "Motors with a program");
@@ -2041,6 +2356,16 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Click along Roll and Pitch. The program finds both angles from the direction of gravity."), spiritLevel},
       {modules, QT_TRANSLATE_NOOP("Examples", "Energy meter"),
        QT_TRANSLATE_NOOP("Examples", "Click the switch. The INA219 measures voltage and current of the lamp, and the program adds up the energy."), energyMeter},
+      {movement, QT_TRANSLATE_NOOP("Examples", "Kitchen scale"),
+       QT_TRANSLATE_NOOP("Examples", "Wait for \"Ready\", then click along the slider of the load cell. The HX711 measures a voltage of a few millivolts."), kitchenScale},
+      {movement, QT_TRANSLATE_NOOP("Examples", "Distance with a laser"),
+       QT_TRANSLATE_NOOP("Examples", "Click along the slider of the VL53L0X. Closer than 30 cm the LED of the board goes on."), laserDistance},
+      {movement, QT_TRANSLATE_NOOP("Examples", "Compass on an OLED"),
+       QT_TRANSLATE_NOOP("Examples", "Turn the HMC5883L with its slider: the needle on the display still points to the north."), compassOnOled},
+      {movement, QT_TRANSLATE_NOOP("Examples", "Rotary encoder"),
+       QT_TRANSLATE_NOOP("Examples", "Click the arrows below the knob: each click is one step. A click on the knob itself presses its button, another one lets it go."), knobWithSteps},
+      {movement, QT_TRANSLATE_NOOP("Examples", "Wind and rain"),
+       QT_TRANSLATE_NOOP("Examples", "Click along both sliders. The program counts how often the contacts close."), windAndRain},
       {wires, QT_TRANSLATE_NOOP("Examples", "Air quality"),
        QT_TRANSLATE_NOOP("Examples", "Two sensors with a serial port each. Click their sliders. \"Messages on the wires\" below shows every byte."), airQuality},
       {wires, QT_TRANSLATE_NOOP("Examples", "Two boards talk"),
@@ -2067,6 +2392,12 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Click along the knob: the servo goes to the same angle. It gets 5 V, because 3.3 V are too little for it."), servoAndKnob},
       {motors, QT_TRANSLATE_NOOP("Examples", "Servo shows a distance"),
        QT_TRANSLATE_NOOP("Examples", "Move the slider of the HC-SR04: the servo points to the distance that the program measures."), servoAndDistance},
+      {motors, QT_TRANSLATE_NOOP("Examples", "Robot arm with a PCA9685"),
+       QT_TRANSLATE_NOOP("Examples", "Two wires are enough for up to 16 servos. They have a battery of their own, and its minus is connected to the GND of the board."), robotArm},
+      {motors, QT_TRANSLATE_NOOP("Examples", "Robot that avoids walls"),
+       QT_TRANSLATE_NOOP("Examples", "Move the slider of the distance sensor below 25 cm: one of the wheels turns back."), wheelsAndWalls},
+      {motors, QT_TRANSLATE_NOOP("Examples", "Brushless motor with a knob"),
+       QT_TRANSLATE_NOOP("Examples", "Wait for \"Ready\", then click along the knob. Without two seconds of standstill first, the motor does not start."), brushlessAndKnob},
       {motors, QT_TRANSLATE_NOOP("Examples", "Motor forwards and backwards"),
        QT_TRANSLATE_NOOP("Examples", "Click along the knob: the middle is stop, the ends are full speed in both directions. The slider of the motor is its load."), motorWithDriver},
       {motors, QT_TRANSLATE_NOOP("Examples", "Stepper motor 28BYJ-48"),

@@ -3,6 +3,8 @@
 // of motors: boxes with the names of the pins.
 #include "symbol_drawing.h"
 
+#include <QPainterPath>
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -118,6 +120,81 @@ void servoIcon(QPainter &g, const SymbolColors &colors) {
   g.drawEllipse(QPointF(1.2, 0.4), 0.3, 0.3);
 }
 
+// The same without an end: a wheel instead of the horn.
+void drawEndless(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
+  g.setBrush(colors.fill);
+  g.drawRoundedRect(servoBody(p), 0.4, 0.4);
+  for (int row = 0; row < 3; ++row) {
+    line(g, -5, 2 * row - 2, -4, 2 * row - 2);
+    drawText(g, kServoPins[row], {-2.8, 2.0 * row - 2}, state.rotation, 10);
+  }
+  drawText(g, "FS90R", {1.1, -3.2}, along(state), 11);
+  drawPowerLight(g, {5.6, -3.2}, state);
+  g.save();
+  QPen pen = g.pen();
+  pen.setWidthF(kThin);
+  g.setPen(pen);
+  g.translate(2.2, -0.2);
+  g.rotate(-state.turn);
+  g.drawEllipse(QPointF(0, 0), 2.1, 2.1);
+  g.drawEllipse(QPointF(0, 0), 1.7, 1.7);
+  for (int spoke = 0; spoke < 5; ++spoke) {
+    g.drawLine(QPointF(0, -0.4), QPointF(0, -1.7));
+    g.rotate(72);
+  }
+  g.setBrush(colors.line);
+  g.drawEllipse(QPointF(0, -1.1), 0.3, 0.3); // a mark, so that one can see it turn
+  g.drawEllipse(QPointF(0, 0), 0.4, 0.4);
+  g.restore();
+  drawText(g, state.reading.c_str(), {2.2, 2.6}, along(state), 12);
+}
+
+// --- Brushless motor ---
+
+constexpr const char *kBrushlessPins[] = {"V+", "GND", "SIG", "5V"};
+std::vector<PinShape> brushlessPins(const Params &) { return {{{-5, -3}, kLeft}, {{-5, -1}, kLeft}, {{-5, 1}, kLeft}, {{-5, 3}, kLeft}}; }
+QRectF brushlessBody(const Params &) { return {-4, -5, 11, 9.6}; }
+void drawPropeller(QPainter &g, const SymbolColors &colors, double turn, double radius) {
+  g.save();
+  g.rotate(turn);
+  for (int blade = 0; blade < 2; ++blade) {
+    QPainterPath path({0, 0});
+    path.cubicTo({0.5 * radius, -0.3 * radius}, {0.45 * radius, -0.9 * radius}, {0.1 * radius, -radius});
+    path.cubicTo({-0.1 * radius, -0.8 * radius}, {-0.05 * radius, -0.4 * radius}, {0, 0});
+    g.setBrush(blade == 0 ? colors.line : colors.fill);
+    g.drawPath(path);
+    g.rotate(180);
+  }
+  g.setBrush(colors.line);
+  g.drawEllipse(QPointF(0, 0), 0.12 * radius, 0.12 * radius);
+  g.restore();
+}
+void drawBrushless(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
+  g.setBrush(colors.fill);
+  g.drawRoundedRect(brushlessBody(p), 0.4, 0.4);
+  for (int row = 0; row < 4; ++row) {
+    line(g, -5, 2 * row - 3, -4, 2 * row - 3);
+    drawText(g, kBrushlessPins[row], {-2.9, 2.0 * row - 3}, state.rotation, 10);
+  }
+  drawText(g, "ESC + BLDC", {1, -4.1}, along(state), 11);
+  drawPowerLight(g, {6.2, -4.1}, state);
+  g.save();
+  QPen pen = g.pen();
+  pen.setWidthF(kThin);
+  g.setPen(pen);
+  g.drawEllipse(QPointF(3, 0), 3, 3);
+  g.drawEllipse(QPointF(3, 0), 1, 1);
+  g.translate(3, 0);
+  drawPropeller(g, colors, state.turn, 2.9);
+  g.restore();
+  drawText(g, state.reading.c_str(), {3, 3.8}, along(state), 12);
+}
+void brushlessIcon(QPainter &g, const SymbolColors &colors) {
+  g.setBrush(colors.fill);
+  g.drawEllipse(QPointF(0, 0), 1, 1);
+  drawPropeller(g, colors, 60, 2.8);
+}
+
 // --- Stepper motors ---
 
 struct Turner {
@@ -180,6 +257,8 @@ void addMotorSymbols(std::vector<Symbol> &all) {
   const auto servo = [&](const char *type, const char *name, auto draw) { all.push_back({type, name, motors, "analog iot servo angle robot arm pwm motor sg90 mg996r", false, servoPins, servoBody, draw, servoIcon}); };
   servo("sg90", QT_TRANSLATE_NOOP("Symbols", "SG90 servo"), drawServo<false>);
   servo("mg996r", QT_TRANSLATE_NOOP("Symbols", "MG996R servo, strong"), drawServo<true>);
+  all.push_back({"fs90r", QT_TRANSLATE_NOOP("Symbols", "FS90R servo, turns without end"), motors, "analog iot continuous rotation wheel robot car pwm motor 360", false, servoPins, servoBody, drawEndless});
+  all.push_back({"bldc", QT_TRANSLATE_NOOP("Symbols", "Brushless motor with ESC"), motors, "analog iot bldc drone propeller controller pwm servo quadcopter", false, brushlessPins, brushlessBody, drawBrushless, brushlessIcon});
   all.push_back({"byj48", QT_TRANSLATE_NOOP("Symbols", "28BYJ-48 stepper motor"), motors, "analog iot step unipolar gear uln2003 5 v", false, turnerPins<kByj48>, turnerBody, drawTurner<kByj48>, turnerIcon<kByj48>, loadAt});
   all.push_back({"nema17", QT_TRANSLATE_NOOP("Symbols", "NEMA 17 stepper motor"), motors, "analog iot step bipolar 3d printer cnc", false, turnerPins<kNema17>, turnerBody, drawTurner<kNema17>, turnerIcon<kNema17>, loadAt});
   const auto driver = [&]<const Driver &D>(const char *type, const char *name, const char *keywords) {

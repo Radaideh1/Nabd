@@ -47,6 +47,7 @@ struct Choice {
   unsigned number = 0;
   std::size_t slider = 0;
   bool again = false; // chosen once more, it goes back to 0
+  int by = 0;         // not a place, but so much on from where it stands, around and around
 };
 
 struct PinShape {

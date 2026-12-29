@@ -349,6 +349,11 @@ void Simulation::turnMotors(double seconds) {
   constexpr double kFastest = 3; // turns in a second that the eye can follow
   for (std::size_t i = 0; i < circuit_.analogParts.size(); ++i) {
     const analog::Part &part = analog_.parts()[i];
+    if (const auto speed = boards_.speed(circuit_.analogItems[i], analog_.time())) {
+      double &turn = turns_[circuit_.analogItems[i]];
+      turn = std::fmod(turn + 360 * seconds * std::clamp(*speed / 60, -kFastest, kFastest), 360);
+      continue;
+    }
     if (std::string_view(part.type->readingUnit) != "rpm" && std::string_view(part.type->readingUnit) != "L/min") continue;
     const double speed = part.type->reading(part, analog_.solution().parts[i]).value_or(0);
     const double full = part.values[1]; // the speed at the rated voltage
@@ -472,6 +477,10 @@ std::string Simulation::reading(io::ItemId component) const {
     const bool servo = hasPower(component).has_value();
     const double shown = servo ? std::round(*turn) : std::round(*turn * 10) / 10;
     return QString::number(shown == 0 ? 0 : shown, 'f', servo ? 0 : 1).toStdString() + "\u00B0";
+  }
+  if (const auto speed = boards_.speed(component, analog_.time())) {
+    const double shown = std::round(*speed);
+    return QString::number(shown == 0 ? 0 : shown, 'f', 0).toStdString() + " rpm";
   }
   if (!part || !part->type->reading) return {};
   const auto value = part->type->reading(*part, analog_.solution().parts.at(*circuit_.analogPartOf(component)));
@@ -601,6 +610,14 @@ void Simulation::chooseNumber(io::ItemId component, unsigned number, std::size_t
   if (const auto part = circuit_.partOf(component); part && simulator_) simulator_->setNumber(core::ComponentId{*part}, number);
   else updateAnalog();
   emit valuesChanged();
+}
+
+void Simulation::choose(io::ItemId component, const Choice &choice) {
+  const auto now = numbers(component);
+  if (choice.slider >= now.size()) return;
+  const int before = static_cast<int>(now[choice.slider]), end = static_cast<int>(kSliderEnd);
+  if (choice.by != 0) return chooseNumber(component, static_cast<unsigned>(((before + choice.by) % end + end) % end), choice.slider);
+  chooseNumber(component, choice.again && now[choice.slider] == choice.number ? 0 : choice.number, choice.slider);
 }
 
 // From the last one back to 0.

@@ -159,15 +159,16 @@ TEST_CASE("every module can be looked at", "[buses-ui]") {
   int column = 0, row = 0;
   for (const Symbol &symbol : symbols()) {
     const std::string group = symbol.category;
-    if (group != "Climate and air sensors" && group != "Light, motion and distance" && group != "Converters, meters, more pins") continue;
+    const bool high = group == "Converters, meters, more pins";
+    if (group != "Climate and air sensors" && group != "Light, colour and gestures" && group != "Distance, position and motion" && group != "Weight, turning, flow, wind, rain" && !high) continue;
     CAPTURE(symbol.type);
     CHECK(analog::findPartType(symbol.type));
     const auto pins = symbol.pins({});
     CHECK(pins.size() == analog::findPartType(symbol.type)->pins);
     for (std::size_t i = 0; i < pins.size(); ++i)
       for (std::size_t k = 0; k < i; ++k) CHECK(pins[i].position != pins[k].position);
-    if (group[1] == 'o' && row < 100) column = 0, row = 100; // the third group is higher
-    w.drop(symbol.type, {14 * column, row == 100 ? 47 : 14 * row});
+    if (high && row < 100) column = 0, row = 100;
+    w.drop(symbol.type, {14 * column, row == 100 ? 55 : 14 * row});
     if (++column == 11) column = 0, ++row;
   }
   w.trigger("Fit circuit");

@@ -34,6 +34,11 @@ void addSwitchSymbols(std::vector<Symbol> &all, const char *category);
 void addAnalogChipSymbols(std::vector<Symbol> &all);
 void addBoardSymbols(std::vector<Symbol> &all);
 void addModuleSymbols(std::vector<Symbol> &all);
+// In the group that the modules of their kind are in.
+Symbol loadCellSymbol(const char *group);
+Symbol encoderSymbol(const char *group);
+Symbol anemometerSymbol(const char *group);
+Symbol rainGaugeSymbol(const char *group);
 void addDisplaySymbols(std::vector<Symbol> &all);
 void addMotorSymbols(std::vector<Symbol> &all);
 void addSensorSymbols(std::vector<Symbol> &all);

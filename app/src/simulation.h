@@ -8,6 +8,7 @@
 #include "io/bridge.h"
 #include "io/circuit.h"
 #include "signal_log.h"
+#include "symbols.h"
 
 #include <QElapsedTimer>
 #include <QColor>
@@ -138,6 +139,7 @@ public slots:
   void pressButton(io::ItemId component);   // buttons and pulsers only
   void releaseButton(io::ItemId component);
   void chooseNumber(io::ItemId component, unsigned number, std::size_t slider = 0); // key pads and sliders only
+  void choose(io::ItemId component, const Choice &choice); // what a click on its symbol means
   void nextNumber(io::ItemId component);
 
 signals:
