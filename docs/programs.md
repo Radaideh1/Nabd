@@ -51,8 +51,8 @@ functions, several functions with one name, `if`, `for`, `while`, `do`, `switch`
 - **classes:** constructors, a class from another one (`class Lamp : public Device`), `virtual`, `override`, `= 0`, operators such as `+`, `==`, `[]`,
 - **templates** of functions and classes, `std::vector`, `std::array`, `std::pair`, `std::sort` and its neighbours.
 
-Does not work yet, and gives a message with the line: event groups of FreeRTOS, a destructor that does something, two classes before one, templates inside of a class,
-`[n = 0]` and `auto` as a parameter of a function without a name, `#` and `##` in a macro, `sscanf`, and libraries such as `WiFi.h`.
+Does not work yet, and gives a message with the line: event groups of FreeRTOS, a destructor that does something, two classes before one, a class template inside of a class,
+`[n = 0]` and `auto` as a parameter of a function without a name, `#` and `##` in a macro, `sscanf`.
 The libraries come with the parts they belong to, see [iot.md](iot.md).
 
 ## Several files
@@ -119,6 +119,13 @@ the same program runs on a real board after installing those in the Arduino soft
 | `SD.h`, `FS.h` | files on an SD card | SPI, CS at any pin |
 | `SPIMemory.h` | flash memory W25Q80 | SPI, CS at any pin |
 | `Keypad.h` | key pad 4×4 | any eight |
+| `WiFi.h`, `WiFiClient.h`, `WiFiClientSecure.h`, `ESPmDNS.h` | joining a router, an access point of its own, connections, names | |
+| `HTTPClient.h` | asks a web server | |
+| `WebServer.h` | pages that the board gives | |
+| `PubSubClient.h` | MQTT | |
+| `ArduinoJson.h` | reads and writes JSON, versions 6 and 7 | |
+| `time.h` | the time from the network, with `configTime()` | |
+| `esp_now.h` | messages from board to board without a router | |
 | `Ticker.h` | calls a function again and again | |
 | `PID_v1.h` | a controller, for example for a heater | |
 | `SPI.h` | SPI | `SPI.begin()` takes the usual pins, `SPI.begin(sck, miso, mosi, ss)` any others |
@@ -234,6 +241,24 @@ Motors:
   2 V for itself; a TB6612 or DRV8833 keeps nearly nothing.
 - A TB6612 needs STBY at 3.3 V, a DRV8833 needs EEP at 3.3 V or open.
 - Point at a driver or motor that does nothing: it says why.
+
+Network:
+
+- Everything stays inside NabdCircuit: nothing reaches the real network or the internet, and no address of it can be reached.
+- Place a Wi-Fi router and double-click it for its name and password, at first `lab` and `secret123`. The project holds the password as plain text, so do not use a real one. Its slider is the strength of the signal at all boards.
+- An MQTT broker and a web server are reached by their names: `mqtt.setServer("broker", 1883)`, `http.begin("http://server/data")`. A click switches them off, to see
+  what the program does then. A board can also be asked: give it a name with `MDNS.begin("lamp")`, then it is `lamp.local`.
+- `WiFi.status()` says why it did not work: 1 the name is unknown, 4 the password is wrong. The Board panel says it in words.
+- `WebServer`: `handleClient()` belongs into `loop()`, and a long `delay()` makes the page slow. Open the page in the tab "Browser" of the Network panel (N). It shows text, links and forms,
+  but no CSS and no JavaScript, so a page that loads its values with `fetch()` stays as it came.
+- `PubSubClient`: `loop()` belongs into `loop()`. A message with its topic may have 256 bytes, or more after `setBufferSize()`. It sends with QoS 0 only, as the original does.
+- The dashboard needs an MQTT broker. Each of its parts has a topic: value, gauge and curve show what was sent there, switch and slider send. What they send is retained, so a board that starts later gets it too.
+- `time()` begins at 1 January 1970 until `configTime()` has asked. The simulation always begins on 1 January 2027 at 12:00 UTC, so results can be repeated.
+  The router can be without internet; then the time does not come.
+- ESP-NOW: both boards need `WiFi.mode(WIFI_STA)`. The address of a board is printed by `WiFi.macAddress()`; `FF:FF:FF:FF:FF:FF` reaches all.
+- The tab "Messages in the network" of the Network panel lists everything that was sent and what went wrong.
+- Not there: `ESPAsyncWebServer`, `WiFiUDP`, `NTPClient`, WebSockets, updates over the network. `WiFiClientSecure` works, but nothing is encrypted and no certificate is checked.
+- `server.authenticate()` lets everybody in, because the browser here cannot log in. The Board panel says so. A real board asks for the password.
 
 ## What is different from a real board
 

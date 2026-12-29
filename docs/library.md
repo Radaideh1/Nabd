@@ -27,6 +27,7 @@ Pins, symbols and texts are our own work.
 | Converters, meters, more pins, for programs | ADS1115, MCP3008, MCP4725, INA219, INA226, ACS712, PCF8574, MCP23017, PCA9685, TCA9548A, MPR121 |
 | Clocks and memory, for programs | DS1307, DS3231, AT24C32, W25Q80, SD card |
 | Displays and keys for programs | OLED 128×64 (SSD1306, SH1106), colour displays ST7735, ST7789 and ILI9341, four digits with TM1637, eight digits, an 8×8 and a 32×8 LED matrix with MAX7219, LCD 16×2 and 20×4 over I²C and with sixteen wires, key pad 4×4, LED strip with 8 and LED ring with 16 WS2812B |
+| Network and dashboard | Wi-Fi router, MQTT broker, web server; value, gauge, switch, slider and curve that show or send an MQTT topic |
 | Motors and drivers | servos SG90 and MG996R, FS90R that turns without end, brushless motor with controller, stepper motors 28BYJ-48 and NEMA 17; drivers L298N, L293D, TB6612, DRV8833, A4988, DRV8825 |
 | Lamps, motors and sound | lamp, RGB LED, buzzer, DC motor, fan, water pump, solenoid |
 | Analog diodes | diode, Schottky diode, Zener diode, LED with two pins, bridge rectifier |

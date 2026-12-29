@@ -869,3 +869,23 @@ General teaching models. What they leave out:
 - `FILE_WRITE` begins a file anew, as on a real ESP32 and other than on an Arduino UNO.
 - Tests that were adapted: the counts of parts; `devices_test.cpp` allows chips on SPI without an output, because displays have none; `edit_test.cpp` treats the keys of the key pad like sliders;
   two lines of `project_file_test.cpp` and `version_test.cpp` name the newest version of the file.
+
+## 89. A network inside the simulator
+
+- `net/` is a library of its own that knows no other. It opens no socket of the operating system, and the app does not link Qt Network. `mcu` knows only the interface `mcu::Radio`; `io/wireless.h` joins both.
+- MQTT 3.1.1 and HTTP/1.1 go over the simulated connections byte by byte. So a program that writes a request by hand with `WiFiClient` works too, and a mistake in one looks like on a real board.
+- What a board does reaches another one after at least 1 ms, and no board runs past an event that is not done. So the result does not depend on the slices of time.
+- Boards still stay 5 µs apart. The road map wanted 1 ms for boards that share no wire. Measured with four boards that never wait, that saves a third, but
+  pins would change up to 1 ms too early or too late for the rest of the circuit.
+- The time from the network begins on 1 January 2027 at 12:00 UTC and never comes from the computer, like the clocks of entry 88.
+- What switches and sliders of the dashboard send is retained. Otherwise a board that starts after a click would not know the state that the user sees.
+- The browser shows text, links and forms with the text widget of Qt. A real one with JavaScript would need Qt WebEngine, more than 100 MB, and could reach the internet.
+- `server.authenticate()` lets everybody in and says so, because the browser has no window to log in.
+- `ArduinoJson.h`, `PubSubClient.h`, `HTTPClient.h` and `WebServer.h` are written anew from their descriptions: the same functions, not their text.
+
+## 90. Texts of parts, and parts without pins
+
+- A name, password, topic or page lies in `Component::texts`. Projects that hold some are written with `formatVersion` 5, all others as before. A password is written as it is, because it opens nothing real. Do not use one of your own there.
+- Routers and the dashboard have no pins and take no part in the solver.
+- Tests that were adapted: the counts of parts; `edit_test.cpp`, `file_test.cpp` and `analog_parts_test.cpp` choose only parts with pins where they draw wires or measure;
+  `project_file_test.cpp` and `version_test.cpp` name the newest version of the file; `mcu_errors_test.cpp` uses `BluetoothSerial.h` as the library that is missing, because `WiFi.h` is there now.

@@ -16,7 +16,7 @@ and has a test.
 | I5 | Buses (UART, I²C, SPI, 1-Wire) and the sensors on them | **Done:** a weather station prints temperature, humidity and pressure |
 | I6 | Displays, clocks and memory | **Done:** the weather station shows its values and writes them to an SD card with the time |
 | I7 | Movement: motors, drivers, distance and motion sensors | **Done:** a servo points to the measured distance |
-| I8 | Network inside the simulator: Wi-Fi, HTTP, MQTT, dashboard | Two boards exchange values through an MQTT broker, and a dashboard shows them |
+| I8 | Network inside the simulator: Wi-Fi, HTTP, MQTT, dashboard | **Done:** two boards exchange values through an MQTT broker, and a dashboard shows them and switches a lamp |
 | I9 | LoRa, BLE, RFID, GNSS, RS-485 with Modbus, CAN | A sensor node reaches a gateway through LoRa |
 | I10 | Power: batteries, chargers, sleep, power budget | The simulator tells how long a node runs on its battery |
 
@@ -51,8 +51,10 @@ AT24C32, W25Q80, SD card; `Preferences` and `EEPROM` of the board.
 drivers L293D, L298N, TB6612, DRV8833, A4988, DRV8825; PCA9685 for sixteen servos. Distance: HC-SR04 (of step I5), VL53L0X, Sharp GP2Y0A21.
 Position: ADXL345, BNO055, HMC5883L. Load cell with HX711, rotary encoder, water flow sensor YF-S201, anemometer, rain gauge.
 
-**I8 and I9, network.** Wi-Fi with access points and failures, HTTP, MQTT with topics, retained messages and
-quality of service, dashboard; LoRa (SX1276, SX1262), BLE, RFID (MFRC522), GNSS (NEO-6M) with a position
+**I8, network inside the simulator (done).** Router, MQTT broker, web server; dashboard with value, gauge, switch, slider and curve; a small browser.
+Joining with failures, connections, HTTP, MQTT with retained messages, last will and quality of service, ESP-NOW, time ([programs.md](programs.md)).
+
+**I9, radio and industrial links.** LoRa (SX1276, SX1262), BLE, RFID (MFRC522), GNSS (NEO-6M) with a position
 to choose, RS-485 with Modbus, CAN (MCP2515), Ethernet (W5500).
 
 **I10, power.** Li-ion and other batteries that run empty, TP4056, buck and boost converters, solar cell,

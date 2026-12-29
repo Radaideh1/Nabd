@@ -15,25 +15,26 @@
 ## How it works
 
 - **Time.** What a board does reaches another one after at least 1 ms (`net::kLeast`). `Boards::run` lets no board pass an event of the network that is not
-  done yet. So boards without a shared wire may run up to 1 ms apart; those that share one stay at 5 µs.
+  done yet. Boards stay 5 µs apart, whether they share a wire or not. Measured: four boards that never wait take 230 ms for each second, and 148 ms
+  if they may be 1 ms apart. That third is not worth pins that change up to 1 ms too early or too late for the rest of the circuit.
 - **`net::Network`** has routers, hosts (a board, a server, the computer with the dashboard and the browser), connections with bytes in order, ESP-NOW
   frames, and events in the order of time, host and number. A server is a `net::Service` that gets the bytes at the time they arrive.
 - **Real protocols.** MQTT 3.1.1 and HTTP/1.1 go over the connections byte by byte. The Arduino libraries of our own write them, `net::Broker` and
   `net::WebServer` read them.
 - **Parts** without pins: router (name, password, slider for the signal, internet for the time), MQTT broker and web server (name, switch), and for the
   dashboard value, gauge, switch, slider and curve, each with its topic. Texts lie in `Component::texts`, `formatVersion` 5.
-- **App.** A dialog for the texts, a tab "Network" in the Board panel with all that was sent, and a dock with a small browser.
+- **App.** A dialog for the texts, a Network panel with all that was sent and a small browser.
 
 ## Tasks
 
-- [ ] **1. `net/`**: routers, joining (wrong password, unknown name, weak signal, router gone), addresses, connections, names, own access point, ESP-NOW, time server.
-- [ ] **2. Interpreter:** `mcu::Radio`, texts `R"x(...)x"`, `Serial.print` of an address and of a time; `WiFi.h`, `time.h`, `esp_now.h`, `ESPmDNS.h`.
-- [ ] **3. `io`:** `Component::texts`, the parts, boards with the network, looser time without shared wires.
-- [ ] **4. HTTP:** `net::WebServer`, `HTTPClient.h`, `WebServer.h`, `ArduinoJson.h`.
-- [ ] **5. MQTT:** `net::Broker` with retained messages, QoS 0 and 1, last will, wildcards; `PubSubClient.h`; dashboard.
-- [ ] **6. App:** symbols, dialog, network tab, browser.
-- [ ] **7. Examples, speed, documents.** Gauge at 38.
-- [ ] **8. End.** All tests in Release and Debug.
+- [x] **1. `net/`**: routers, joining (wrong password, unknown name, weak signal, router gone), addresses, connections, names, own access point, ESP-NOW, time server.
+- [x] **2. Interpreter:** `mcu::Radio`, texts `R"x(...)x"`, `Serial.print` of an address and of a time; `WiFi.h`, `time.h`, `esp_now.h`, `ESPmDNS.h`.
+- [x] **3. `io`:** `Component::texts`, the parts, boards with the network.
+- [x] **4. HTTP:** `net::WebServer`, `HTTPClient.h`, `WebServer.h`, `ArduinoJson.h`.
+- [x] **5. MQTT:** `net::Broker` with retained messages, QoS 0 and 1, last will, wildcards; `PubSubClient.h`; dashboard.
+- [x] **6. App:** symbols, dialog, network tab, browser.
+- [x] **7. Examples, speed, documents.** Gauge at 38.
+- [x] **8. End.** All tests in Release and Debug.
 
 ## Review focus
 

@@ -58,6 +58,9 @@ To start with a finished circuit, open one under File > Examples.
   Try File > Examples > Clocks and storage with a program.
 - Servos and stepper motors show where they stand, and motors that turn without end show their speed; the slider of a stepper motor is its load. Drivers such as L298N or A4988 join them to a
   board. Point at one that does nothing to see why. Try File > Examples > Motors with a program.
+- Boards talk to each other over Wi-Fi, MQTT, HTTP and ESP-NOW inside the program; nothing reaches the real internet. Place a router, and an MQTT broker or a web server, and
+  double-click them for names and passwords. The parts of the dashboard show what arrives and send values. The Network panel lists all messages and has a small
+  browser for the pages of a board. Try File > Examples > Boards in a network.
 - Press F2 to name the selected component. The right mouse button opens a menu.
 - Gates with 3, 4, 6 and 8 inputs are at the end of the list.
 
@@ -77,6 +80,7 @@ driven) dotted, `X` (unknown or conflict) dashed.
 | F7 | Reset |
 | Enter | Use the selected switches, buttons, key pads and potentiometers |
 | T, G, B | Timing diagram, curves of voltage and current, board with its serial monitor |
+| N | Network panel: messages and browser |
 | Shift+T | Show the selected wire or part there |
 | W | Wire tool: also start a wire on another wire |
 | R, Shift+R | Rotate |

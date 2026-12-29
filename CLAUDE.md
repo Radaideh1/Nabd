@@ -41,9 +41,10 @@ core/    simulation engine. Pure C++ standard library. NO Qt.
 analog/  analog engine (voltages and currents). Pure C++ standard library. NO Qt, does not know core.
 mcu/     interpreter for Arduino programs. Pure C++ standard library. NO Qt, does not know core or analog.
 devices/ sensors and chips that talk to a program (I²C, 1-Wire). Pure C++ standard library. NO Qt, does not know core, analog or mcu.
-io/      document model, netlist builder, boards, load/save project files. Depends on core, analog, mcu and devices. NO Qt.
-app/     Qt user interface. Depends on core, analog, mcu, devices and io.
-tests/   unit tests for core, analog, mcu, devices and io, and tests that drive the real window.
+net/     the network inside the simulator: Wi-Fi, connections, HTTP, MQTT, ESP-NOW, time. Pure C++ standard library. NO Qt, knows none of the others, never opens a real connection.
+io/      document model, netlist builder, boards, load/save project files. Depends on core, analog, mcu, devices and net. NO Qt.
+app/     Qt user interface. Depends on core, analog, mcu, devices, net and io.
+tests/   unit tests for core, analog, mcu, devices, net and io, and tests that drive the real window.
 bench/   engine benchmark, results in docs/performance.md.
 docs/    design notes and decisions.
 ```
@@ -56,6 +57,7 @@ Rules:
 - Analog parts are described in `analog/src/part_types.cpp` with ideal elements. Adding one must not require editing the solver.
 - Boards: electrical side in `analog/src/board_types.cpp`, pins and names in `mcu/src/board.cpp`, which pin is which in `io/src/boards.cpp`, symbol in `app/src/board_symbols.cpp`.
 - Sensors for programs: electrical side and sliders in `analog/src/device_types.cpp`, what they answer in `devices/src/`, symbol in `app/src/module_symbols.cpp` (displays: `display_symbols.cpp`, what moves: `movement_symbols.cpp`), Arduino library of our own in `mcu/arduino/`. What a chip keeps is said by `keeps` in its `DeviceType`, and lies in `Component::memory` (`devices/src/clocks.cpp`, `storage.cpp`). Chips on SPI and serial ports begin with `devices/src/spi.h` and `serial.h`, chips on I²C with registers of one byte with `registers.h`.
+- Network: `mcu` knows only `mcu::Radio`, `io/src/wireless.cpp` joins it with `net`. Router, broker, web server and dashboard have no pins: `analog/src/network_types.cpp`, their names and topics in `Component::texts`, symbol in `app/src/network_symbols.cpp`.
 - Motors that a program steers and their drivers: electrical side in `analog/src/motor_types.cpp`, logic and movement in `devices/src/motors.cpp` and `drivers.cpp`, symbol in `app/src/motor_symbols.cpp`.
 - Components may hold internal state (needed for flip-flops, memory and later an MCU).
 
@@ -131,7 +133,7 @@ Feedback loops are legal (latches, ring oscillators). The engine must never hang
 
 Do them in order. Each one ends with a working, tested, committed state.
 
-**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. Analog steps A1 to A5 are done. IoT steps I1 to I7 are done: I²C, SPI, 1-Wire and serial ports with their sensors and chips, and a view of the messages on them. I6 has OLEDs, LCDs, colour displays, digits, LED matrices and strips, a key pad, clocks, an SD card and memory that stays after a reset. I7 has servos, stepper motors, a brushless motor, their drivers, the PCA9685, and sensors for distance, position, weight, turning, flow, wind and rain. `docs/library.md` lists what exists and what is missing. `docs/roadmap.md` has the agreed order of what comes next (2026-12-29): its phases 0 to 2 are done (phase 1: tasks, classes, templates and several files in programs; phase 2: the rest of I6).
+**Status:** M0 to M5 done. From the backlog: latches and flip-flops (SR and D latch; D, JK and T flip-flop), 4-bit register and counter, multiplexers, decoders and 7-segment displays, 117 chips of the 74 series and 67 of the CMOS 4000 series, ROM and RAM, open-collector outputs and pull resistors, lab instruments (hex key pad, pulser, data sequencer, ASCII display) and the timing diagram implemented. Analog steps A1 to A5 are done. IoT steps I1 to I8 are done: I²C, SPI, 1-Wire and serial ports with their sensors and chips, and a view of the messages on them. I6 has OLEDs, LCDs, colour displays, digits, LED matrices and strips, a key pad, clocks, an SD card and memory that stays after a reset. I7 has servos, stepper motors, a brushless motor, their drivers, the PCA9685, and sensors for distance, position, weight, turning, flow, wind and rain. I8 has routers, an MQTT broker, web servers, a dashboard, a small browser and the libraries for them. `docs/library.md` lists what exists and what is missing. `docs/roadmap.md` has the agreed order of what comes next (2026-12-29): its phases 0 to 3 are done (phase 1: tasks, classes, templates and several files in programs; phase 2: the rest of I6; phase 3: I8).
 
 | # | Goal | Done when |
 |---|------|-----------|

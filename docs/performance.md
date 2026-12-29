@@ -106,6 +106,8 @@ An ESP32 board with a program (`board_bench`). The time is what one second of th
 | ILI9341: fills the screen and writes, again and again | 38 ms |
 | Adds a line to a file on an SD card all the time | 450 ms |
 | Text that moves on four matrices with MAX7219 | 125 ms |
+| Sends an MQTT message and gets it back, all the time | 200 ms |
+| Asks a web server and reads its JSON, all the time | 10 ms |
 | Three servos at a PCA9685, 50 Hz | 3 ms |
 | Sixteen LEDs at a PCA9685, each with another brightness, 1000 Hz | 1230 ms |
 | Stepper motor behind an A4988, 1000 steps in a second | 120 ms |
@@ -113,6 +115,19 @@ An ESP32 board with a program (`board_bench`). The time is what one second of th
 
 Measured again after phase 1 (tasks, classes, templates): the programs above are as fast as before.
 Measured again after phase 2 (displays, clocks, memory): as fast as before. A line on the SD card takes the same time after ten seconds as at the beginning, so a longer file does not slow it down.
+
+Measured again after phase 3 (network): the serial port and the MCP3008 took 420 to 490 ms and 1040 to 1060 ms. That is more than in the table, but the version before phase 3, run in turn with it on the same day, took 410 to 460 ms and 1040 to 1160 ms. So the computer was slower that day, not the program.
+
+Several boards in one circuit, for each second (they stay 5 µs apart, see entry 89 in [decisions.md](decisions.md)):
+
+| Boards | that only count | that ask a pin all the time |
+|---|---|---|
+| 1 | 36 ms | 71 ms |
+| 2 | 122 ms | 175 ms |
+| 4 | 230 ms | 358 ms |
+| 6 | 333 ms | 490 ms |
+
+Boards that wait with `delay()`, as most do, take about 1 ms.
 
 So most programs that never wait leave about 80 % of the time free or more. What costs time is each real change of a level in the circuit:
 

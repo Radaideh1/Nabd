@@ -2,7 +2,7 @@
 
 **Agreed on 2026-12-29 after the answers of the project owner: Linux first, everything for downloading with
 version 1.0, no Arabic interface for now, new name NabdCircuit, the tools of phase 7 small and simple.**
-Phases 0 to 2 are done, phase 3 is next and waits for the owner. An Arabic version to read is [roadmap.ar.html](roadmap.ar.html);
+Phases 0 to 3 are done, phase 4 is next and waits for the owner. An Arabic version to read is [roadmap.ar.html](roadmap.ar.html);
 if they differ, this file counts.
 
 This file says what comes in which order, and why. The parts of each step are in [iot.md](iot.md) and
@@ -16,18 +16,18 @@ because each phase changes what the following one can build on. The first one is
 |---|---|
 | Milestones M0 to M5 | Done |
 | Analog steps A1 to A5 | Done |
-| IoT steps I1 to I7 | Done |
-| IoT steps I8, I9, I10 | Not begun |
-| Entries in the list of parts | 378 |
-| Examples | 95 |
+| IoT steps I1 to I8 | Done |
+| IoT steps I9, I10 | Not begun |
+| Entries in the list of parts | 386 |
+| Examples | 100 |
 | Boards | 6 of the ESP32 family |
-| Automatic tests | 531, all pass on Windows, Debug and Release (2026-12-29). The state after phase 1, 487 tests, also passed on Linux (`c1bded6`) |
+| Automatic tests | 579, all pass on Windows, Debug and Release (2026-12-29). The state after phase 1, 487 tests, also passed on Linux (`c1bded6`) |
 
 Two facts matter more than the list of parts:
 
 1. **No student can use the program yet.** There is no package to download. A copy of the program folder does not start on a computer
    without the Visual C++ runtime. There is also no icon, and a crash loses everything since the last save.
-2. **A third of the programs from tutorials are refused,** mostly because the network is missing. Of 44 short programs in the style of usual ESP32 tutorials, 31 are accepted, 9 before phase 1 and 21 after it
+2. **Some programs from tutorials are refused,** mostly because radio parts are missing. Of 44 short programs in the style of usual ESP32 tutorials, 38 are accepted, 9 before phase 1, 21 after it and 31 after phase 2
    ([the list](superpowers/plans/2026-12-29-program-gauge.md)). They were chosen by hand to find gaps, so this is a gauge for
    progress and not a statistic. "Accepted" means translated and run for a second, not that every result was compared.
 
@@ -41,7 +41,7 @@ which the owner tries it. All phases and batches together are 33 to 37 steps, ro
 | **0** | Linux: everything built and tested on both systems; the new name | done | 9 of 44 |
 | **1** | Programs from tutorials run | done | 21 |
 | **2** | Rest of I6: displays, clocks, memory | done | 31 |
-| **3** | I8: network inside the simulator | 4 to 5 | 38 |
+| **3** | I8: network inside the simulator | done | 38 |
 | **4** | I9: radio and industrial links | 4 | 43 |
 | **5** | I10: batteries, sleep, power budget | 3 | 44 |
 | **6** | Analog, second round | 5 to 6 | |
@@ -109,6 +109,7 @@ Done when: a weather station shows its values, writes them to an SD card with th
 
 Design: several boards run at most 5 us apart today, which costs time with each board. A message needs at least a millisecond, so boards that share no wire can run that far
 apart. Four boards that never wait are measured before anything else is built.
+Measured and decided otherwise: boards stay 5 us apart, see entry 89 in [decisions.md](decisions.md).
 
 Done when: two boards exchange values through the broker, and the dashboard shows them and sends one back. Nothing leaves the computer.
 

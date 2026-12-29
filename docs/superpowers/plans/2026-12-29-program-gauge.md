@@ -6,7 +6,7 @@ the share says nothing about programs in general. It shows progress: after each 
 "Accepted" means that `mcu::compile()` translated it for the ESP32 and `mcu::Machine` ran it for one second without a mistake. It does not mean that every
 result was compared, and not that the part it talks to exists.
 
-**Now: 31 of 44.** It began with 9, phase 1 made 21 and phase 2 made 31. Phase 3 makes 38, phase 4 makes 43, phase 5 makes 44.
+**Now: 38 of 44.** It began with 9, phase 1 made 21, phase 2 made 31 and phase 3 made 38. Phase 4 makes 43, phase 5 makes 44.
 
 They are in `tests/sketches/`, one file each, and `tests/gauge_test.cpp` counts them.
 
@@ -25,10 +25,10 @@ They are in `tests/sketches/`, one file each, and `tests/gauge_test.cpp` counts 
 | 11 | Hardware timer | accepted (phase 1) |
 | 12 | Preferences | accepted |
 | 13 | EEPROM | accepted |
-| 14 | Joins a Wi-Fi | phase 3 |
-| 15 | Web server | phase 3 |
-| 16 | MQTT | phase 3 |
-| 17 | JSON | phase 3 |
+| 14 | Joins a Wi-Fi | accepted (phase 3) |
+| 15 | Web server | accepted (phase 3) |
+| 16 | MQTT | accepted (phase 3) |
+| 17 | JSON | accepted (phase 3) |
 | 18 | Clock | accepted |
 | 19 | SD card | accepted |
 | 20 | LCD with parallel wires | accepted |
@@ -39,7 +39,7 @@ They are in `tests/sketches/`, one file each, and `tests/gauge_test.cpp` counts 
 | 25 | RFID | phase 4 |
 | 26 | LoRa | phase 4 |
 | 27 | GNSS | phase 4 |
-| 28 | Time from the network | phase 3 |
+| 28 | Time from the network | accepted (phase 3) |
 | 29 | Lists of lists and of structs | accepted |
 | 30 | `F()`, `PROGMEM` | accepted (phase 1) |
 | 31 | `serialEvent()` | accepted |
@@ -47,8 +47,8 @@ They are in `tests/sketches/`, one file each, and `tests/gauge_test.cpp` counts 
 | 33 | Operator of a struct | accepted (phase 1) |
 | 34 | `millis()` without `delay()` | accepted |
 | 35 | BLE | phase 4 |
-| 36 | HTTP client | phase 3 |
-| 37 | ESP-NOW | phase 3 |
+| 36 | HTTP client | accepted (phase 3) |
+| 37 | ESP-NOW | accepted (phase 3) |
 | 38 | PID | accepted (phase 1) |
 | 39 | Infrared | phase 4 |
 | 40 | TM1637 | accepted |
