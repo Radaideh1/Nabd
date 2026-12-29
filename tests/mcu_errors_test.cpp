@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sketch.h"
 
+#include <catch2/catch_template_test_macros.hpp>
 #include <random>
 
 namespace {
@@ -66,7 +67,8 @@ TEST_CASE("mistakes while a program runs stop it with their line", "[mcu]") {
   CHECK(whileRunning("pinMode(2, OUTPUT); int x = 1; digitalWrite(2, HIGH);") == "");
 }
 
-TEST_CASE("no text makes the translation hang or crash", "[mcu]") {
+// Four tests that run side by side, each with every fourth of the same 9000 texts.
+TEMPLATE_TEST_CASE_SIG("no text makes the translation hang or crash", "[mcu]", ((int Share), Share), 0, 1, 2, 3) {
   const std::string sources[] = {
       "#define N 5\nstruct P { int x; String s; };\nP all[N] = {{1, \"a\"}};\nint sum(int *a, int n = 3) { int s = 0; for (int i = 0; i < n; i++) s += a[i]; return s; }\nvoid setup() { Serial.begin(9600); int v[] = {1, 2, 3}; Serial.println(sum(v) ? \"yes\" : \"no\"); }\nvoid loop() { static byte b = 0; switch (b++) { case 1: delay(1); break; default: tone(4, 440, 5); } all[1].s += String(b); }",
       "enum class M { A, B = 4 };\nM m = M::B;\nfloat f(float x) { return x * x - 1.5e-3f; }\nvoid setup() { do { m = M::A; } while (m == M::B); char t[8]; sprintf(t, \"%d\", 5); Serial.printf(\"%s %f\", t, f(2)); }\nvoid loop() { analogWrite(5, analogRead(34) / 16); if (digitalRead(4) == LOW && millis() > 5) ESP.restart(); }",
@@ -90,6 +92,7 @@ TEST_CASE("no text makes the translation hang or crash", "[mcu]") {
         else if (const std::size_t sign = text.find_first_of("+-*/%<>&|", at); sign != std::string::npos) text[sign] = "+-*/%<>&|"[random() % 9];
       }
     }
+    if (n % 4 != Share) continue;
     const mcu::Compiled result = mcu::compile(text, mcu::esp32());
     CHECK((result.program != nullptr) != !result.errors.empty());
     if (!result.program) continue;
@@ -102,8 +105,10 @@ TEST_CASE("no text makes the translation hang or crash", "[mcu]") {
       machine.setLevel(4, i % 2 != 0);
     }
   }
-  CHECK(good > 200);
+  CHECK(good > 50);
+}
 
+TEST_CASE("deep and long texts do not make the translation hang or crash", "[mcu]") {
   for (const char *deep : {"(", "{", "[", "-", "f(", "if (1) ", "x = ", "1 ? 1 : ", "1 + (", "{ {", "#if 1\n", "!"}) {
     std::string text = "int x; int f(int a) { return a; }\nvoid loop() { }\nvoid setup() { ";
     for (int i = 0; i < 20000; ++i) text += deep;

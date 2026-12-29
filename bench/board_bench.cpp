@@ -88,11 +88,14 @@ constexpr Case kCases[] = {
 
 } // namespace
 
-int main() {
+// Without arguments all cases; `board_bench 2 6` does the third of six shares of them.
+int main(int argc, char **argv) {
+  const std::size_t share = argc > 2 ? std::strtoul(argv[1], nullptr, 10) : 0, shares = argc > 2 ? std::max(1ul, std::strtoul(argv[2], nullptr, 10)) : 1;
   constexpr std::uint32_t kOpen = io::Circuit::kOpen;
   const core::Registry registry;
   bool good = true;
-  for (const Case &test : kCases) {
+  for (std::size_t n = share; n < std::size(kCases); n += shares) {
+    const Case &test = kCases[n];
     const io::BoardType *type = io::findBoard("esp32");
     const mcu::Compiled compiled = mcu::compile(test.program, type->board);
     io::Circuit c;

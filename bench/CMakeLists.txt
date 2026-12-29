@@ -18,4 +18,7 @@ add_test(NAME mixed_bench COMMAND mixed_bench)
 add_executable(board_bench board_bench.cpp)
 target_link_libraries(board_bench PRIVATE io)
 enable_warnings(board_bench)
-add_test(NAME board_bench COMMAND board_bench)
+foreach(share RANGE 7) # side by side, because a Debug build needs minutes for all
+  add_test(NAME board_bench_${share} COMMAND board_bench ${share} 8)
+  set_tests_properties(board_bench_${share} PROPERTIES TIMEOUT 300) # one case alone needs 80 s there
+endforeach()
