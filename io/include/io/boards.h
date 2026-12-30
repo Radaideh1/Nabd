@@ -132,6 +132,13 @@ private:
   std::vector<One> boards_;
   std::vector<Gadget> devices_;
   net::Air air_;
+  struct Wired { // a frame on a bus, until its last bit
+    std::int64_t end;
+    ItemId from;
+    devices::Waves waves;
+  };
+  std::vector<Wired> frames_;
+  std::int64_t nextRadio() const; // when something arrives, through the air or a bus
   void sendOut(Gadget &gadget, double now); // what it began to send by radio
   bool deliver(double now);                 // what has arrived
   std::map<ItemId, std::vector<std::uint8_t>> memories_; // of all that has no power now

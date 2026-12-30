@@ -149,6 +149,15 @@ constexpr Module kMfrc522{"MFRC522", "RFID", kReaderPins, 1};
 constexpr Module kNeo6m{"NEO-6M", "GPS", kPositionPins, 1};
 constexpr Module kIrReceiver{"IR remote", "IR", kLightPins, 1};
 
+constexpr const char *kDriverPins[] = {"VCC", "GND", "DI", "DE", "RE", "RO"};
+constexpr const char *kPairPins[] = {"A", "B"};
+constexpr const char *kPowerPins[] = {"VCC", "GND"};
+constexpr const char *kCanPins[] = {"VCC", "GND", "SCK", "MISO", "MOSI", "CS", "INT"};
+constexpr const char *kCanWires[] = {"CANH", "CANL"};
+constexpr Module kMax485{"MAX485", "485", kDriverPins, 0, kPairPins};
+constexpr Module kModbusSensor{"Modbus", "T/H", kPowerPins, 2, kPairPins};
+constexpr Module kMcp2515{"MCP2515", "CAN", kCanPins, 0, kCanWires};
+
 constexpr double kWide = 4; // half of it
 constexpr int rowY(int row, int rows) { return 2 * row - (rows - 1); }
 
@@ -309,6 +318,9 @@ void addModuleSymbols(std::vector<Symbol> &all) {
       symbol<kMfrc522>(more, "mfrc522", QT_TRANSLATE_NOOP("Symbols", "MFRC522 RFID reader"), "analog iot module spi card tag nfc rc522"),
       symbol<kNeo6m>(more, "neo6m", QT_TRANSLATE_NOOP("Symbols", "NEO-6M GPS receiver"), "analog iot module uart serial gnss position satellite location"),
       symbol<kIrReceiver>(more, "irreceiver", QT_TRANSLATE_NOOP("Symbols", "Infrared receiver and remote"), "analog iot sensor ir remote control vs1838b nec"),
+      symbol<kMax485>(more, "max485", QT_TRANSLATE_NOOP("Symbols", "MAX485 driver for RS-485"), "analog iot module uart serial rs485 modbus differential"),
+      symbol<kModbusSensor>(more, "modbussensor", QT_TRANSLATE_NOOP("Symbols", "Temperature sensor with Modbus"), "analog iot sensor rs485 rtu industrial humidity"),
+      symbol<kMcp2515>(more, "mcp2515", QT_TRANSLATE_NOOP("Symbols", "MCP2515 CAN controller"), "analog iot module spi can bus car tja1050"),
       symbol<kMcp3008>(more, "mcp3008", QT_TRANSLATE_NOOP("Symbols", "MCP3008 voltage inputs"), "analog iot chip spi adc converter analog 10 bit"),
       symbol<kMcp4725>(more, "mcp4725", QT_TRANSLATE_NOOP("Symbols", "MCP4725 voltage output"), "analog iot module i2c dac converter analog 12 bit"),
       symbol<kIna219>(more, "ina219", QT_TRANSLATE_NOOP("Symbols", "INA219 current and voltage"), "analog iot sensor module i2c power battery"),

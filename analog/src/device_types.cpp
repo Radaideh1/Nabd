@@ -34,6 +34,8 @@ constexpr Quantity kRfidCard{"Card", "", 0, 3, false, 0};
 constexpr Quantity kSatellites{"Satellites", "", 0, 12, false, 70};
 constexpr Parameter kPlaceNow[] = {{"Latitude", "°", 31.9539, -90, 90, false, "North of the equator."}, {"Longitude", "°", 35.9106, -180, 180, false, "East of Greenwich."}, {"Altitude", "m", 800, -400, 9000, false, ""}};
 
+constexpr Parameter kModbusAddress[] = {{"Modbus address", "", 1, 1, 247, false, "As in node.begin(address, Serial2)"}};
+
 constexpr Quantity kContrast{"Contrast", "%", 0, 100, false, 50, true};
 
 constexpr Quantity kBrightness{"Light", "lx", 1, 1e5, true, 50};
@@ -100,6 +102,9 @@ constexpr Measure kRadio1262[] = {{"Supply", 0, 1}, {"SCK", 2, 1}, {"NSS", 5, 1}
 constexpr Measure kReader[] = {{"Supply", 0, 1}, {"SCK", 3, 1}, {"SDA", 6, 1}, {"Current", 0}};
 constexpr Measure kPositioned[] = {{"Supply", 0, 1}, {"RX", 2, 1}, {"TX", 3, 1}, {"Current", 0}};
 constexpr Measure kRemote[] = {{"Supply", 0, 1}, {"OUT", 2, 1}, {"Current", 0}};
+constexpr Measure kTransceiver[] = {{"Supply", 0, 1}, {"RO", 5, 1}, {"DI", 2, 1}, {"A", 6, 1}, {"B", 7, 1}, {"Current", 0}};
+constexpr Measure kFieldSensor[] = {{"Supply", 0, 1}, {"A", 2, 1}, {"B", 3, 1}, {"Current", 0}};
+constexpr Measure kCan[] = {{"Supply", 0, 1}, {"CS", 5, 1}, {"CANH", 7, 1}, {"CANL", 8, 1}, {"Current", 0}};
 constexpr Measure kParallel[] = {{"Supply", 1, 0}, {"V0", 2, 0}, {"RS", 3, 0}, {"E", 5, 0}, {"Light", 14}};
 constexpr Measure kDigits[] = {{"Supply", 2, 3}, {"CLK", 0, 3}, {"DIO", 1, 3}, {"Current", 2}};
 constexpr Measure kStrip[] = {{"Supply", 0, 1}, {"Current", 0}};
@@ -240,6 +245,14 @@ void buildRadio(const Part &p, Builder &b) {
 template <int Milliamperes> void buildDriving(const Part &p, Builder &b) {
   addSupply(p, b, 1, Milliamperes);
   if (p.nets[0] != Part::kOpen && p.nets[1] != Part::kOpen) addDrives(p, b, 1);
+}
+// VCC GND DI DE RE RO A B: weak resistors hold a free bus at rest
+void buildRs485(const Part &p, Builder &b) {
+  addSupply(p, b, 1, 1);
+  if (p.nets[0] == Part::kOpen || p.nets[1] == Part::kOpen) return;
+  addDrives(p, b, 1);
+  if (p.nets[6] != Part::kOpen) b.resistor(6, 0, 47e3);
+  if (p.nets[7] != Part::kOpen) b.resistor(7, 1, 47e3);
 }
 void buildMcp3008(const Part &p, Builder &b) {
   addSupply(p, b, 15, 0.4, 8);
@@ -401,6 +414,9 @@ constexpr PartType kTypes[] = {
     {.id = "mfrc522", .pins = 7, .build = buildDriving<20>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kReader, .quantity = kRfidCard, .needsSupply = true},
     {.id = "neo6m", .pins = 4, .parameters = kPlaceNow, .build = buildDriving<45>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kPositioned, .quantity = kSatellites, .needsSupply = true},
     {.id = "irreceiver", .pins = 3, .build = buildDriving<1>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kRemote, .quantity = kKey, .needsSupply = true},
+    {.id = "max485", .pins = 8, .build = buildRs485, .load = voltageLoad<1>, .measures = kTransceiver, .needsSupply = true},
+    {.id = "modbussensor", .pins = 4, .parameters = kModbusAddress, .build = buildDriving<10>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kFieldSensor, .quantity = kWarmth, .more = kMoreHumidity, .needsSupply = true},
+    {.id = "mcp2515", .pins = 9, .build = buildDriving<10>, .load = voltageLoad<1>, .measures = kCan, .needsSupply = true},
     {.id = "ssd1306", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "sh1106", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "st7735", .pins = 8, .build = buildColourful<165000>, .load = voltageLoad<1>, .measures = kColourful, .needsSupply = true},

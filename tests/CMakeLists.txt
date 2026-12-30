@@ -44,7 +44,7 @@ add_executable(unit_tests
   sequential_test.cpp
   timing_test.cpp
   version_test.cpp
-  lora_test.cpp radio_inputs_test.cpp ble_test.cpp)
+  lora_test.cpp radio_inputs_test.cpp ble_test.cpp field_bus_test.cpp)
 target_link_libraries(unit_tests PRIVATE analog core io mcu Catch2::Catch2WithMain)
 target_compile_definitions(unit_tests PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}" SKETCHES="${CMAKE_CURRENT_SOURCE_DIR}/sketches" LANGUAGE="${CMAKE_CURRENT_SOURCE_DIR}/language")
 enable_warnings(unit_tests)

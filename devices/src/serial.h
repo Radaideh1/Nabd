@@ -36,6 +36,7 @@ protected:
     if (sendAt_ == kNever) sent_ = 10, begun_ = w.now - time(10), sendAt_ = w.now;
   }
   void hush() { waiting_.clear(); }
+  bool busy() const { return sendAt_ != kNever; } // it sends
   Nanoseconds timer_ = kNever;
 
 private:

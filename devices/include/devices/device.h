@@ -45,6 +45,7 @@ struct Waves {
   double dbm = 0;
   Nanoseconds airtime = 0;
   std::string bytes = {};
+  bool wired = false; // on two wires instead of through the air; `hertz` is the bit rate
 };
 
 // The inner life of a chip that has power. It is made when the power comes and
@@ -70,6 +71,10 @@ public:
   // --- Radio through the air ---
   virtual std::optional<Waves> sent() { return std::nullopt; } // what it began to send since the last call
   virtual void hear(const World &, const Waves &, double /*rssi*/, double /*snr*/) {}
+
+  // Of a bus: whether it takes part with this bit rate, and whether what it sent reached someone.
+  virtual bool hearsBus(double /*rate*/) const { return false; }
+  virtual void delivered(const World &, bool /*anyone*/) {}
 
   // Of a switch for I2C: a bit for each of its ways that is open now.
   virtual std::uint32_t openWays() const { return 0; }
@@ -141,6 +146,7 @@ struct DeviceType {
   LightPins lights = {};
   std::uint32_t ways = kNone; // of a switch for I2C: the first of its pins SD0, SC0, SD1, SC1 ...
   std::uint32_t wayCount = 0;
+  std::uint32_t bus = kNone; // the first of the two pins of a wired bus
 };
 
 std::span<const DeviceType> deviceTypes();

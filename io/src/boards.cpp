@@ -136,6 +136,7 @@ void Boards::set(const Circuit &circuit, const Programs &programs, double now) {
 
 void Boards::restart(double now) {
   air_.clear();
+  frames_.clear();
   wireless_->restart();
   for (One &one : boards_) begin(one, now);
   for (Gadget &g : devices_) {
@@ -238,11 +239,41 @@ void Boards::drive(std::vector<analog::Part> &parts) const {
 }
 
 void Boards::sendOut(Gadget &g, double now) {
-  if (const auto w = g.device->sent()) air_.send(g.item, {w->hertz, w->bandwidth, w->spreading, w->sync, w->dbm, w->airtime, w->bytes}, nanosecondsAt(now));
+  auto w = g.device->sent();
+  if (!w) return;
+  if (w->wired) frames_.push_back({nanosecondsAt(now) + w->airtime, g.item, std::move(*w)});
+  else air_.send(g.item, {w->hertz, w->bandwidth, w->spreading, w->sync, w->dbm, w->airtime, w->bytes}, nanosecondsAt(now));
+}
+
+std::int64_t Boards::nextRadio() const {
+  std::int64_t first = air_.next();
+  for (const Wired &f : frames_) first = std::min(first, f.end);
+  return first;
 }
 
 bool Boards::deliver(double now) {
-  if (air_.next() > nanosecondsAt(now)) return false;
+  if (nextRadio() > nanosecondsAt(now)) return false;
+  const auto busOf = [](const Gadget &g) {
+    const std::uint32_t at = g.type->bus;
+    return at == devices::DeviceType::kNone || g.nets[at] == Circuit::kOpen || g.nets[at + 1] == Circuit::kOpen ? std::pair(Circuit::kOpen, Circuit::kOpen) : std::pair(g.nets[at], g.nets[at + 1]);
+  };
+  for (std::size_t i = 0; i < frames_.size();) {
+    if (frames_[i].end > nanosecondsAt(now)) {
+      ++i;
+      continue;
+    }
+    const Wired frame = std::move(frames_[i]);
+    frames_.erase(frames_.begin() + static_cast<std::ptrdiff_t>(i));
+    const auto sender = std::find_if(devices_.begin(), devices_.end(), [&](const Gadget &g) { return g.item == frame.from; });
+    if (sender == devices_.end() || !sender->device) continue;
+    bool anyone = false;
+    for (Gadget &g : devices_)
+      if (&g != &*sender && g.device && busOf(g).first != Circuit::kOpen && busOf(g) == busOf(*sender) && g.device->hearsBus(frame.waves.hertz)) {
+        g.device->hear(g.world(now), frame.waves, 0, 0);
+        anyone = true;
+      }
+    sender->device->delivered(sender->world(now), anyone);
+  }
   // Who has power and a radio, and where it stands: its slider, in metres.
   std::map<std::uint64_t, double> places;
   for (const Gadget &g : devices_)
@@ -374,7 +405,7 @@ double Boards::run(double until, const std::function<bool()> &goOn) {
   };
   for (const Gadget &g : devices_)
     if (g.device && g.device->next() != devices::kNever) until = std::min(until, static_cast<double>(g.device->next()) * 1e-9);
-  if (air_.next() != net::kNever) until = std::min(until, static_cast<double>(air_.next()) * 1e-9);
+  if (nextRadio() != net::kNever) until = std::min(until, static_cast<double>(nextRadio()) * 1e-9);
   double done = -std::numeric_limits<double>::infinity();
   net::Network &network = wireless_->network();
   for (;;) {
