@@ -98,6 +98,23 @@ public:
       return next ? static_cast<std::int64_t>(next->first | (next->second ? std::uint64_t{1} << 48 : 0)) : -1;
     }
     case What::Waiting: return n_.frameWaits(id_) ? 1 : 0;
+    case What::BleProperties: n_.bluetooth().setProperties(id_, static_cast<int>(a), static_cast<int>(b)); return 0;
+    case What::BleAdvertise: n_.bluetooth().advertise(id_, a != 0); return 0;
+    case What::BleScan: return static_cast<std::int64_t>(n_.bluetooth().advertising().size());
+    case What::BleFound: {
+      const auto all = n_.bluetooth().advertising();
+      return a >= 0 && a < static_cast<std::int64_t>(all.size()) ? all[static_cast<std::size_t>(a)] : 0;
+    }
+    case What::BleConnect: return n_.bluetooth().connect(id_, static_cast<net::HostId>(a), at) ? 1 : 0;
+    case What::BleDisconnect: n_.bluetooth().disconnect(id_, at); return 0;
+    case What::BleConnected: return n_.bluetooth().peer(id_) != 0 ? 1 : 0;
+    case What::BleEvent: {
+      net::Bluetooth::Event next = n_.bluetooth().take(id_, at);
+      came_ = std::move(next.bytes);
+      return static_cast<int>(next.kind) + 256 * next.index;
+    }
+    case What::BleNotify: n_.bluetooth().notify(id_, static_cast<int>(a), at); return 0;
+    case What::BleBegin: case What::BleAdd: case What::BleFind: case What::BleName: case What::BleBytes: case What::BleOwn: case What::BlePeer: case What::BleServices:
     case What::Join: case What::Open: case What::LocalName: case What::Find: case What::ScanName: break; // those with texts
     }
     return 0;
@@ -107,13 +124,45 @@ public:
     if (what == What::Join) return n_.join(id_, s, t, at), 1;
     if (what == What::Open) return n_.open(id_, s, t, at) ? 1 : 0;
     if (what == What::LocalName) return n_.setLocalName(id_, s), 1;
+    if (what == What::BleBegin) return n_.bluetooth().begin(id_, s), 1;
+    if (what == What::BleAdd) return n_.bluetooth().add(id_, s, t);
+    if (what == What::BleFind) {
+      if (const auto *other = n_.bluetooth().server(n_.bluetooth().peer(id_)))
+        for (std::size_t i = 0; i < other->values.size(); ++i)
+          if (other->values[i].service == s && other->values[i].uuid == t) return static_cast<std::int64_t>(i);
+      return -1;
+    }
     return what == What::Find ? n_.find(id_, s) : 0;
   }
   std::string text(Time, What what, std::int64_t a) override {
+    const net::Bluetooth &ble = n_.bluetooth();
+    const auto valueOf = [&](net::HostId id) {
+      const auto *server = ble.server(id);
+      return server && a >= 0 && a < static_cast<std::int64_t>(server->values.size()) ? server->values[static_cast<std::size_t>(a)].bytes : std::string();
+    };
+    switch (what) {
+    case What::BleBytes: return came_;
+    case What::BleOwn: return valueOf(id_);
+    case What::BlePeer: return valueOf(ble.peer(id_));
+    case What::BleName:
+    case What::BleServices: {
+      const auto *server = ble.server(static_cast<net::HostId>(a));
+      if (!server) return {};
+      if (what == What::BleName) return server->name;
+      std::string all;
+      for (const auto &v : server->values) all += v.service + ";";
+      return all;
+    }
+    default: break;
+    }
     const std::vector<net::Router> all = n_.heard(id_);
     return what == What::ScanName && a >= 0 && a < static_cast<std::int64_t>(all.size()) ? all[static_cast<std::size_t>(a)].name : std::string();
   }
-  std::size_t send(Time now, int socket, std::string_view bytes) override { return n_.send(id_, socket, bytes, start + now); }
+  std::size_t send(Time now, int socket, std::string_view bytes) override {
+    if (socket >= kBlePeerValue) return n_.bluetooth().write(id_, socket - kBlePeerValue, std::string(bytes), start + now) ? bytes.size() : 0;
+    if (socket >= kBleOwn) return n_.bluetooth().set(id_, socket - kBleOwn, std::string(bytes)), bytes.size();
+    return n_.send(id_, socket, bytes, start + now);
+  }
   std::string read(Time now, int socket, std::size_t most, bool keep) override { return n_.read(id_, socket, most, keep, start + now); }
   bool shout(Time now, std::uint64_t to, std::string bytes) override { return n_.shout(id_, to, std::move(bytes), start + now); }
   std::optional<Frame> frame(Time) override {
@@ -124,6 +173,7 @@ public:
 private:
   net::Network &n_;
   ItemId id_;
+  std::string came_; // with the last event of Bluetooth
 };
 
 Wireless::Wireless() : network_(std::make_unique<net::Network>()) { network_->addService(kComputer, "Computer", {}, std::make_unique<net::Browser>(), 0); }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "net/bluetooth.h"
+
 #include <cstdint>
 #include <deque>
 #include <limits>
@@ -147,6 +149,9 @@ public:
   std::optional<std::pair<Mac, bool>> delivered(HostId id); // of the next one that was sent
 
   // --- Time server ---
+  Bluetooth &bluetooth() { return bluetooth_; }
+  const Bluetooth &bluetooth() const { return bluetooth_; }
+
   void askTime(HostId id, Time now);
   bool knowsTime(HostId id) const;
 
@@ -231,6 +236,7 @@ private:
   Address freeAddress(int first) const;
 
   std::vector<Router> routers_;
+  Bluetooth bluetooth_;
   std::map<HostId, Host> hosts_;
   std::map<Key, Event> events_;
   Time now_ = 0;

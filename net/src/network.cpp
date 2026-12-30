@@ -122,6 +122,7 @@ void Network::reset(HostId id, Time now) {
   Host *h = host(id);
   if (!h) return;
   dropAll(id, *h, now);
+  bluetooth_.reset(id, now);
   Host fresh;
   fresh.name = h->name;
   fresh.address = h->address;

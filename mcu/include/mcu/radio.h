@@ -34,11 +34,32 @@ public:
     AskTime = 27, UnixTime = 28, // seconds since 1970, or -1
     Mac = 29, Delivered = 30, // -1 without one, else the address and 2^48 if it arrived
     Waiting = 31, // whether one of ESP-NOW waits
+    // Bluetooth Low Energy. A value is read with text(), and set with send() to
+    // socket kBleOwn + its number, or written to the other side with kBlePeer + number.
+    BleBegin = 32, // text: name
+    BleAdd = 33,   // texts: service, value; gives its number
+    BleProperties = 34, // number a, b
+    BleAdvertise = 35,  // a: on
+    BleScan = 36,       // how many offer themselves
+    BleFound = 37,      // of number a: its id
+    BleName = 38,       // text, of id a
+    BleConnect = 39,    // to id a
+    BleDisconnect = 40,
+    BleConnected = 41,
+    BleFind = 42,   // texts: service, value of the other side; gives its number or -1
+    BleEvent = 43,  // the next one: kind, and 256 times the number of the value
+    BleBytes = 44,  // text: what came with it
+    BleOwn = 45,    // text: own value a
+    BlePeer = 46,   // text: value a of the other side
+    BleNotify = 47, // value a
+    BleServices = 48, // text: services that id a offers
   };
   struct Frame {
     std::uint64_t from = 0, to = 0;
     std::string bytes = {};
   };
+
+  static constexpr int kBleOwn = 0x100000, kBlePeerValue = 0x200000;
 
   virtual ~Radio() = default;
   virtual std::int64_t number(Time now, What what, std::int64_t a, std::int64_t b) = 0;
