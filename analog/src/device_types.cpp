@@ -30,6 +30,10 @@ constexpr Quantity kMoreMotion[] = {{"Pitch", "°", -90, 90, false, 50, true}, {
 
 constexpr Quantity kAway{"Distance", "m", 0, 10000, false, 0};
 
+constexpr Quantity kRfidCard{"Card", "", 0, 3, false, 0};
+constexpr Quantity kSatellites{"Satellites", "", 0, 12, false, 70};
+constexpr Parameter kPlaceNow[] = {{"Latitude", "°", 31.9539, -90, 90, false, "North of the equator."}, {"Longitude", "°", 35.9106, -180, 180, false, "East of Greenwich."}, {"Altitude", "m", 800, -400, 9000, false, ""}};
+
 constexpr Quantity kContrast{"Contrast", "%", 0, 100, false, 50, true};
 
 constexpr Quantity kBrightness{"Light", "lx", 1, 1e5, true, 50};
@@ -93,6 +97,9 @@ constexpr Measure kCard[] = {{"Supply", 0, 1}, {"SCK", 2, 1}, {"MISO", 3, 1}, {"
 constexpr Measure kFlash[] = {{"Supply", 0, 1}, {"CLK", 5, 1}, {"DO", 3, 1}, {"DI", 4, 1}, {"CS", 2, 1}, {"Current", 0}};
 constexpr Measure kRadio[] = {{"Supply", 0, 1}, {"SCK", 2, 1}, {"NSS", 5, 1}, {"DIO0", 7, 1}, {"Current", 0}};
 constexpr Measure kRadio1262[] = {{"Supply", 0, 1}, {"SCK", 2, 1}, {"NSS", 5, 1}, {"DIO1", 8, 1}, {"Current", 0}};
+constexpr Measure kReader[] = {{"Supply", 0, 1}, {"SCK", 3, 1}, {"SDA", 6, 1}, {"Current", 0}};
+constexpr Measure kPositioned[] = {{"Supply", 0, 1}, {"RX", 2, 1}, {"TX", 3, 1}, {"Current", 0}};
+constexpr Measure kRemote[] = {{"Supply", 0, 1}, {"OUT", 2, 1}, {"Current", 0}};
 constexpr Measure kParallel[] = {{"Supply", 1, 0}, {"V0", 2, 0}, {"RS", 3, 0}, {"E", 5, 0}, {"Light", 14}};
 constexpr Measure kDigits[] = {{"Supply", 2, 3}, {"CLK", 0, 3}, {"DIO", 1, 3}, {"Current", 2}};
 constexpr Measure kStrip[] = {{"Supply", 0, 1}, {"Current", 0}};
@@ -227,6 +234,11 @@ void buildFlash(const Part &p, Builder &b) {
 // VCC GND SCK MISO MOSI NSS RST DIO0
 void buildRadio(const Part &p, Builder &b) {
   addSupply(p, b, 1, 12);
+  if (p.nets[0] != Part::kOpen && p.nets[1] != Part::kOpen) addDrives(p, b, 1);
+}
+// VCC GND ...: a module that drives some of its pins
+template <int Milliamperes> void buildDriving(const Part &p, Builder &b) {
+  addSupply(p, b, 1, Milliamperes);
   if (p.nets[0] != Part::kOpen && p.nets[1] != Part::kOpen) addDrives(p, b, 1);
 }
 void buildMcp3008(const Part &p, Builder &b) {
@@ -386,6 +398,9 @@ constexpr PartType kTypes[] = {
     {.id = "w25q80", .pins = 6, .build = buildFlash, .load = flashLoad, .measures = kFlash, .needsSupply = true},
     {.id = "sx1276", .pins = 8, .build = buildRadio, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kRadio, .quantity = kAway, .needsSupply = true},
     {.id = "sx1262", .pins = 9, .build = buildRadio, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kRadio1262, .quantity = kAway, .needsSupply = true},
+    {.id = "mfrc522", .pins = 7, .build = buildDriving<20>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kReader, .quantity = kRfidCard, .needsSupply = true},
+    {.id = "neo6m", .pins = 4, .parameters = kPlaceNow, .build = buildDriving<45>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kPositioned, .quantity = kSatellites, .needsSupply = true},
+    {.id = "irreceiver", .pins = 3, .build = buildDriving<1>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kRemote, .quantity = kKey, .needsSupply = true},
     {.id = "ssd1306", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "sh1106", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "st7735", .pins = 8, .build = buildColourful<165000>, .load = voltageLoad<1>, .measures = kColourful, .needsSupply = true},

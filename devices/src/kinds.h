@@ -11,6 +11,9 @@ namespace devices {
 
 std::unique_ptr<Device> makeSx1276(std::uint64_t);
 std::unique_ptr<Device> makeSx1262(std::uint64_t);
+std::unique_ptr<Device> makeMfrc522(std::uint64_t);
+std::unique_ptr<Device> makeNeo6m(std::uint64_t);
+std::unique_ptr<Device> makeIrReceiver(std::uint64_t);
 std::unique_ptr<Device> makeBme280(std::uint64_t);
 std::unique_ptr<Device> makeBmp280(std::uint64_t);
 std::unique_ptr<Device> makeSht31(std::uint64_t);

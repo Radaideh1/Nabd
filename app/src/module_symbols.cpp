@@ -142,6 +142,13 @@ constexpr Module kSx1276{"SX1276", "LoRa", kRadioPins, 1};
 constexpr const char *kCommandPins[] = {"VCC", "GND", "SCK", "MISO", "MOSI", "NSS", "RST", "BUSY", "DIO1"};
 constexpr Module kSx1262{"SX1262", "LoRa", kCommandPins, 1};
 
+constexpr const char *kReaderPins[] = {"VCC", "GND", "RST", "SCK", "MISO", "MOSI", "SDA"};
+constexpr const char *kPositionPins[] = {"VCC", "GND", "RX", "TX"};
+constexpr const char *kLightPins[] = {"VCC", "GND", "OUT"};
+constexpr Module kMfrc522{"MFRC522", "RFID", kReaderPins, 1};
+constexpr Module kNeo6m{"NEO-6M", "GPS", kPositionPins, 1};
+constexpr Module kIrReceiver{"IR remote", "IR", kLightPins, 1};
+
 constexpr double kWide = 4; // half of it
 constexpr int rowY(int row, int rows) { return 2 * row - (rows - 1); }
 
@@ -299,6 +306,9 @@ void addModuleSymbols(std::vector<Symbol> &all) {
       symbol<kAds1115>(more, "ads1115", QT_TRANSLATE_NOOP("Symbols", "ADS1115 voltage inputs"), "analog iot module i2c adc converter analog 16 bit"),
       symbol<kSx1276>(more, "sx1276", QT_TRANSLATE_NOOP("Symbols", "SX1276 LoRa radio"), "analog iot module spi radio lora wireless ra-02 rfm95"),
       symbol<kSx1262>(more, "sx1262", QT_TRANSLATE_NOOP("Symbols", "SX1262 LoRa radio"), "analog iot module spi radio lora wireless sx126x heltec"),
+      symbol<kMfrc522>(more, "mfrc522", QT_TRANSLATE_NOOP("Symbols", "MFRC522 RFID reader"), "analog iot module spi card tag nfc rc522"),
+      symbol<kNeo6m>(more, "neo6m", QT_TRANSLATE_NOOP("Symbols", "NEO-6M GPS receiver"), "analog iot module uart serial gnss position satellite location"),
+      symbol<kIrReceiver>(more, "irreceiver", QT_TRANSLATE_NOOP("Symbols", "Infrared receiver and remote"), "analog iot sensor ir remote control vs1838b nec"),
       symbol<kMcp3008>(more, "mcp3008", QT_TRANSLATE_NOOP("Symbols", "MCP3008 voltage inputs"), "analog iot chip spi adc converter analog 10 bit"),
       symbol<kMcp4725>(more, "mcp4725", QT_TRANSLATE_NOOP("Symbols", "MCP4725 voltage output"), "analog iot module i2c dac converter analog 12 bit"),
       symbol<kIna219>(more, "ina219", QT_TRANSLATE_NOOP("Symbols", "INA219 current and voltage"), "analog iot sensor module i2c power battery"),

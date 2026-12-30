@@ -3,7 +3,7 @@
 
 # The libraries that programs can include are files of their own in arduino/.
 # They become texts of the program here, so that it needs no files at run time.
-file(GLOB_RECURSE arduino_files CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/arduino" "${CMAKE_CURRENT_SOURCE_DIR}/arduino/*.h")
+file(GLOB_RECURSE arduino_files CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/arduino" "${CMAKE_CURRENT_SOURCE_DIR}/arduino/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/arduino/*.hpp")
 set(entries "")
 foreach(name IN LISTS arduino_files)
   set(file "${CMAKE_CURRENT_SOURCE_DIR}/arduino/${name}")
