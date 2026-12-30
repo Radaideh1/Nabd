@@ -154,3 +154,30 @@ TEST_CASE("a suppressor cuts off a voltage that is too high", "[power]") {
   b.run(0.01);
   CHECK_THAT(b.volts(2), WithinAbs(6.0, 0.15));
 }
+
+TEST_CASE("a converter takes from its input what its output needs", "[power]") {
+  test::Bench b;
+  const std::size_t source = b.part("vsource", {1, 0}, {3.7});
+  b.part("mt3608", {1, 0, 2, 0}, {5});
+  b.part("resistor", {2, 0}, {50}); // 100 mA, 0.5 W
+  b.part("ground", {0});
+  b.start();
+  b.run(0.01);
+  b.run(0.01);
+  CHECK_THAT(b.volts(2), WithinAbs(5.0, 0.05));
+  CHECK_THAT(std::abs(b.analog.solution().parts.at(source).currents.at(0)), WithinAbs(0.5 / 0.85 / 3.7 + 0.002, 0.003));
+}
+
+TEST_CASE("a program reads the voltage and the charge of its battery", "[power]") {
+  test::Bench b;
+  b.part("lipo", {10, 0}, {2, 50});
+  b.part("max17048", {10, 0, 11, 12}, {});
+  const io::ItemId a = b.board(
+      "#include <Adafruit_MAX1704X.h>\nAdafruit_MAX17048 gauge;\n"
+      "void setup() { Serial.begin(2000000); if (!gauge.begin()) Serial.println(\"none\"); Serial.printf(\"%.2f %.0f\\n\", gauge.cellVoltage(), gauge.cellPercent()); }\nvoid loop() {}",
+      {{-1, 0}, {22, 11}, {21, 12}});
+  b.start();
+  b.run(0.05);
+  if (const auto &error = b.boards.machine(a)->error()) FAIL("line " << error->line << ": " << error->text);
+  CHECK(b.output(a) == "3.60 50\n");
+}

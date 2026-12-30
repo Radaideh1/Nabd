@@ -43,7 +43,7 @@ public:
   // Those that stay the same go on; one with another program starts at `now`.
   void set(const Circuit &circuit, const Programs &programs, double now);
   void restart(double now); // all of them
-  bool empty() const { return boards_.empty() && devices_.empty() && !wireless_->hasParts(); }
+  bool empty() const { return boards_.empty() && devices_.empty() && converters_.empty() && !wireless_->hasParts(); }
 
   // Puts what the pins do now into the analog parts.
   void drive(std::vector<analog::Part> &parts) const;
@@ -139,6 +139,14 @@ private:
   // Tells the program when a serial port is connected in a way that cannot work.
   void checkPorts(One &one);
   std::unique_ptr<Wireless> wireless_ = std::make_unique<Wireless>(); // the machines point into it
+  // A switching converter: what it takes from its input follows from what its
+  // output gives. Calculated from the last solution.
+  struct Converter {
+    std::size_t part = 0;
+    double amperes = 0;
+    bool stale = false;
+  };
+  std::vector<Converter> converters_;
   std::vector<One> boards_;
   std::vector<Gadget> devices_;
   net::Air air_;

@@ -164,6 +164,7 @@ constexpr const char *kOut[] = {"OUT+", "OUT\u2212"};
 constexpr const char *kPlusMinus[] = {"+", "\u2212"};
 constexpr const char *kEnds[] = {"A", "B"};
 constexpr const char *kWatched[] = {"VCC", "GND", "RST"};
+constexpr Module kMax17048{"MAX17048", "%", kBus, 0};
 constexpr Module kLipo{"Li-ion", "BAT", kCellPins, 0, {}, {}, {}, false};
 constexpr Module kTp4056{"TP4056", "CHG", kChargerIn, 0, kCellPins, {}, {}, false};
 constexpr Module kSolarCell{"Solar", "SUN", kPlusMinus, 1, {}, {}, {}, false};
@@ -277,6 +278,7 @@ void addModuleSymbols(std::vector<Symbol> &all) {
   static const char *const power = QT_TRANSLATE_NOOP("Symbols", "Batteries and power");
   append({
       symbol<kLipo>(power, "lipo", QT_TRANSLATE_NOOP("Symbols", "Lithium battery"), "analog iot power battery li-ion lipo 18650 cell"),
+      symbol<kMax17048>(power, "max17048", QT_TRANSLATE_NOOP("Symbols", "MAX17048 battery gauge"), "analog iot power fuel gauge i2c percent"),
       symbol<kTp4056>(power, "tp4056", QT_TRANSLATE_NOOP("Symbols", "TP4056 battery charger"), "analog iot power charger lithium usb"),
       symbol<kSolarCell>(power, "solar", QT_TRANSLATE_NOOP("Symbols", "Solar cell"), "analog iot power photovoltaic panel sun"),
       symbol<kLm2596>(power, "lm2596", QT_TRANSLATE_NOOP("Symbols", "LM2596 step-down converter"), "analog iot power buck regulator switching"),

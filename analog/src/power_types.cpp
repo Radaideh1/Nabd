@@ -72,7 +72,7 @@ void buildSolar(const Part &p, Builder &b) {
 template <bool kBoost> void buildConverter(const Part &p, Builder &b) {
   const double set = p.values[0];
   const std::uint32_t made = b.innerNode(), inside = b.innerNode();
-  b.join(1, 3);
+  b.resistor(1, 3, 1e-3); // the two grounds are one
   b.voltage(made, 1, set);
   const double lowest = kBoost ? 2.0 : set + 1; // below it there is no output
   b.contact(0, 1, lowest, lowest - 0.2, made, inside, 0.05, false);

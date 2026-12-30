@@ -38,6 +38,22 @@ private:
   bool isPointer_ = true, high_ = true;
 };
 
+// The gauge of a lithium cell. Pin 0 is the cell, which also supplies it.
+class Max17048 final : public Words {
+public:
+  int address(const World &) const override { return 0x36; }
+
+private:
+  std::size_t place(std::uint8_t number) const override { return number == 0x08 ? 8 : number & 7; }
+  void update(const World &w) override {
+    const double cell = voltsAt(w, 0) - voltsAt(w, 1);
+    words_[2] = static_cast<std::uint16_t>(rounded(cell / 78.125e-6, 0, 65535));
+    words_[4] = static_cast<std::uint16_t>(rounded(std::clamp((cell - 3.0) / 1.2 * 100, 0.0, 100.0) * 256, 0, 65535));
+    words_[8] = 0x0012;
+  }
+  void set(const World &, std::size_t, std::uint16_t) override {}
+};
+
 // Pins 4 to 7 are its inputs.
 class Ads1115 final : public Words {
 public:
@@ -142,6 +158,7 @@ private:
 
 std::unique_ptr<Device> makeIna226(std::uint64_t) { return std::make_unique<Ina226>(); }
 std::unique_ptr<Device> makeAds1115(std::uint64_t) { return std::make_unique<Ads1115>(); }
+std::unique_ptr<Device> makeMax17048(std::uint64_t) { return std::make_unique<Max17048>(); }
 std::unique_ptr<Device> makeIna219(std::uint64_t) { return std::make_unique<Ina219>(); }
 
 } // namespace devices

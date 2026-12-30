@@ -136,6 +136,13 @@ void Boards::set(const Circuit &circuit, const Programs &programs, double now) {
       if ((type->listens >> pin & 1) != 0 && (before[pin] == Circuit::kOpen) != (g.nets[pin] == Circuit::kOpen)) sleep(g, now);
   }
   devices_ = std::move(gadgets);
+  std::vector<Converter> converters;
+  for (std::size_t p = 0; p < circuit.analogParts.size(); ++p)
+    if (const std::string_view id = circuit.analogParts[p].type->id; id == "lm2596" || id == "mt3608") {
+      const auto old = std::find_if(converters_.begin(), converters_.end(), [p](const Converter &c) { return c.part == p; });
+      converters.push_back({p, old != converters_.end() ? old->amperes : 0, false});
+    }
+  converters_ = std::move(converters);
 }
 
 void Boards::restart(double now) {
@@ -215,6 +222,7 @@ std::optional<devices::Picture> Boards::picture(ItemId item, double now) const {
 void Boards::drive(std::vector<analog::Part> &parts) const {
   using Mode = mcu::PinState::Mode;
   using Kind = analog::Drive::Kind;
+  for (const Converter &c : converters_) parts.at(c.part).drives = {{Kind::Current, 0, 0, 0, c.amperes}};
   for (const One &one : boards_) {
     std::vector<analog::Drive> &drives = parts.at(one.part).drives;
     drives.assign(one.nets.size(), {});
@@ -343,6 +351,19 @@ void Boards::takeLevels(Gadget &g, const analog::Simulator &analog) {
 }
 
 void Boards::takeLevels(const analog::Simulator &analog) {
+  for (Converter &c : converters_) {
+    const analog::Solution &solution = analog.solution();
+    const std::vector<analog::Part> &parts = analog.parts();
+    if (c.part >= parts.size() || c.part >= solution.parts.size()) continue;
+    const std::vector<std::uint32_t> &nets = parts[c.part].nets;
+    const std::vector<double> &currents = solution.parts[c.part].currents;
+    const auto volts = [&](std::size_t pin) { return nets[pin] != Circuit::kOpen ? solution.voltages.at(nets[pin]).value_or(0) : 0.0; };
+    const double in = volts(0) - volts(1), out = volts(2) - volts(3);
+    const double given = currents.size() > 2 ? std::max(0.0, -currents[2]) : 0;
+    // 85 % of the power arrives, and the chip itself needs 2 mA.
+    const double amperes = in > 1.5 ? std::max(0.0, out) * given / (0.85 * in) + 2e-3 : 0;
+    if (std::abs(amperes - c.amperes) > 0.01 * c.amperes + 1e-6) c.amperes = amperes, c.stale = true;
+  }
   // Typical currents at 3.3 V of the chip and its module.
   constexpr double kAwake = 0.045, kRadio = 0.1, kLight = 0.8e-3, kDeep = 10e-6;
   for (One &one : boards_) {
@@ -647,6 +668,7 @@ bool Boards::answer(double now, const analog::Simulator &analog) {
   const analog::Solution &solution = analog.solution();
   bool changed = false;
   for (Gadget &g : devices_) changed = std::exchange(g.fresh, false) || changed;
+  for (Converter &c : converters_) changed = std::exchange(c.stale, false) || changed;
   changed = deliver(now) || changed;
   for (Gadget &g : devices_)
     while (g.device && g.device->next() <= nanosecondsAt(now)) g.device->proceed(g.world(now)), changed = true;

@@ -51,6 +51,7 @@ constexpr DeviceType kTypes[] = {
     {"mpu6050", 3.0, 5.5, 0, 1, 3, 2, 0, makeMpu6050},
     {"ads1115", 2.0, 5.5, 0, 1, 3, 2, 0, makeAds1115},
     {"ina219", 3.0, 5.5, 0, 1, 3, 2, 0, makeIna219},
+    {"max17048", 2.5, 4.5, 0, 1, 3, 2, 0, makeMax17048},
     onBus("ina226", makeIna226),
     onBus("bme680", makeBme680),
     onBus("sgp30", makeSgp30),

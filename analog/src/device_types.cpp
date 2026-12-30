@@ -377,6 +377,7 @@ constexpr PartType kTypes[] = {
     {.id = "bh1750", .pins = 4, .parameters = kLightAddress, .build = buildModule<200, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kLight, .needsSupply = true},
     {.id = "mpu6050", .pins = 4, .parameters = kMotionAddress, .build = buildModule<3900, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kRoll, .more = kMoreMotion, .needsSupply = true},
     {.id = "ads1115", .pins = 8, .parameters = kAdcAddress, .build = buildAds1115, .load = inputLoad, .measures = kInputs, .needsSupply = true},
+    {.id = "max17048", .pins = 4, .build = buildModule<30, false>, .needsSupply = true},
     {.id = "ina219", .pins = 6, .parameters = kMeterAddress, .build = buildIna219, .load = shuntLoad, .measures = kShunt, .needsSupply = true},
     {.id = "ina226", .pins = 7, .parameters = kFineAddress, .build = buildIna226, .load = shuntLoad, .measures = kFineShunt, .needsSupply = true},
     {.id = "bme680", .pins = 4, .parameters = kGasAddress, .build = buildModule<12000, true>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kOnBus, .quantity = kWarmth, .more = kMoreAir, .needsSupply = true},

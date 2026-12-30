@@ -27,6 +27,7 @@ std::unique_ptr<Device> makeBh1750(std::uint64_t);
 std::unique_ptr<Device> makeMpu6050(std::uint64_t);
 std::unique_ptr<Device> makeAds1115(std::uint64_t);
 std::unique_ptr<Device> makeIna219(std::uint64_t);
+std::unique_ptr<Device> makeMax17048(std::uint64_t);
 std::unique_ptr<Device> makeIna226(std::uint64_t);
 std::unique_ptr<Device> makeBme680(std::uint64_t);
 std::unique_ptr<Device> makeSgp30(std::uint64_t);
