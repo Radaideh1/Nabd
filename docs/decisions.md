@@ -889,3 +889,9 @@ General teaching models. What they leave out:
 - Routers and the dashboard have no pins and take no part in the solver.
 - Tests that were adapted: the counts of parts; `edit_test.cpp`, `file_test.cpp` and `analog_parts_test.cpp` choose only parts with pins where they draw wires or measure;
   `project_file_test.cpp` and `version_test.cpp` name the newest version of the file; `mcu_errors_test.cpp` uses `BluetoothSerial.h` as the library that is missing, because `WiFi.h` is there now.
+
+## 91. Which side of a voltage is +
+
+- The curve of a part is the voltage of pin 0 against pin 1, and its current enters at pin 0. A resistor turned around therefore reads below zero all the time.
+- The sign is not turned by itself: with an alternating voltage there is no right side, and a number that changes its sign on its own would be a wrong number.
+  A small + beside pin 0 shows where it is counted from, as long as the part has a curve.

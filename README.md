@@ -26,6 +26,9 @@ To start with a finished circuit, open one under File > Examples.
 - A hex key pad is used by clicking its keys. The bytes of a ROM or data sequencer are changed with F3 or a double-click.
 - Open-collector outputs need a pull-up resistor to give a 1.
 - Simulation > Timing diagram shows the signals over time.
+- The groups "Electronics: diodes", "Electronics: transistors" and "Electronics: op-amps" under File > Examples have the circuits of a first course.
+- A wire can show a voltage below zero: it is counted from Ground, so put Ground where your calculation has 0 V, with a bridge rectifier at its minus
+  output. The voltage of a part is counted from the pin with the small + to the other one; turn the part to count the other way.
 - Analog circuits: a Ground symbol is needed, because voltages are counted from there. Values such as
   `10k`, `4.7k` or `12V` are changed with F3 or a double-click. Click along a potentiometer to move
   its slider. Voltmeters go across a part, ammeters into the line. Point at a part to see its voltage,

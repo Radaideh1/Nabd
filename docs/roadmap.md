@@ -19,7 +19,7 @@ because each phase changes what the following one can build on. The first one is
 | IoT steps I1 to I8 | Done |
 | IoT steps I9, I10 | Not begun |
 | Entries in the list of parts | 386 |
-| Examples | 100 |
+| Examples | 111 |
 | Boards | 6 of the ESP32 family |
 | Automatic tests | 579, all pass on Windows, Debug and Release (2026-12-29). The state after phase 1, 487 tests, also passed on Linux (`c1bded6`) |
 
