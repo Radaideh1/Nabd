@@ -137,6 +137,9 @@ constexpr const char *kFlashPins[] = {"VCC", "GND", "CS", "DO", "DI", "CLK"};
 constexpr Module kSdCard{"SD card", "SD", kCardPins, 0};
 constexpr Module kW25q80{"W25Q80", "1 MB", kFlashPins, 0};
 
+constexpr const char *kRadioPins[] = {"VCC", "GND", "SCK", "MISO", "MOSI", "NSS", "RST", "DIO0"};
+constexpr Module kSx1276{"SX1276", "LoRa", kRadioPins, 1};
+
 constexpr double kWide = 4; // half of it
 constexpr int rowY(int row, int rows) { return 2 * row - (rows - 1); }
 
@@ -292,6 +295,7 @@ void addModuleSymbols(std::vector<Symbol> &all) {
   static const char *const more = QT_TRANSLATE_NOOP("Symbols", "Converters, meters, more pins");
   append({
       symbol<kAds1115>(more, "ads1115", QT_TRANSLATE_NOOP("Symbols", "ADS1115 voltage inputs"), "analog iot module i2c adc converter analog 16 bit"),
+      symbol<kSx1276>(more, "sx1276", QT_TRANSLATE_NOOP("Symbols", "SX1276 LoRa radio"), "analog iot module spi radio lora wireless ra-02 rfm95"),
       symbol<kMcp3008>(more, "mcp3008", QT_TRANSLATE_NOOP("Symbols", "MCP3008 voltage inputs"), "analog iot chip spi adc converter analog 10 bit"),
       symbol<kMcp4725>(more, "mcp4725", QT_TRANSLATE_NOOP("Symbols", "MCP4725 voltage output"), "analog iot module i2c dac converter analog 12 bit"),
       symbol<kIna219>(more, "ina219", QT_TRANSLATE_NOOP("Symbols", "INA219 current and voltage"), "analog iot sensor module i2c power battery"),

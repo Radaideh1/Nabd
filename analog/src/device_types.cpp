@@ -28,6 +28,8 @@ constexpr Quantity kMoreTilt[] = {{"Pitch", "°", -90, 90, false, 50, true}};
 constexpr Quantity kMorePosition[] = {kRoll, {"Pitch", "°", -90, 90, false, 50, true}};
 constexpr Quantity kMoreMotion[] = {{"Pitch", "°", -90, 90, false, 50, true}, {"Turn", "°/s", -250, 250, false, 50, true}};
 
+constexpr Quantity kAway{"Distance", "m", 0, 10000, false, 0};
+
 constexpr Quantity kContrast{"Contrast", "%", 0, 100, false, 50, true};
 
 constexpr Quantity kBrightness{"Light", "lx", 1, 1e5, true, 50};
@@ -89,6 +91,7 @@ constexpr Measure kShunt[] = {{"Supply", 0, 1}, {"Bus", 5, 1}, {"Through", 4}};
 constexpr Measure kFineShunt[] = {{"Supply", 0, 1}, {"VBUS", 6, 1}, {"Through", 4}};
 constexpr Measure kCard[] = {{"Supply", 0, 1}, {"SCK", 2, 1}, {"MISO", 3, 1}, {"MOSI", 4, 1}, {"CS", 5, 1}, {"Current", 0}};
 constexpr Measure kFlash[] = {{"Supply", 0, 1}, {"CLK", 5, 1}, {"DO", 3, 1}, {"DI", 4, 1}, {"CS", 2, 1}, {"Current", 0}};
+constexpr Measure kRadio[] = {{"Supply", 0, 1}, {"SCK", 2, 1}, {"NSS", 5, 1}, {"DIO0", 7, 1}, {"Current", 0}};
 constexpr Measure kParallel[] = {{"Supply", 1, 0}, {"V0", 2, 0}, {"RS", 3, 0}, {"E", 5, 0}, {"Light", 14}};
 constexpr Measure kDigits[] = {{"Supply", 2, 3}, {"CLK", 0, 3}, {"DIO", 1, 3}, {"Current", 2}};
 constexpr Measure kStrip[] = {{"Supply", 0, 1}, {"Current", 0}};
@@ -218,6 +221,11 @@ void buildCard(const Part &p, Builder &b) {
 }
 void buildFlash(const Part &p, Builder &b) {
   addSupply(p, b, 1, 4);
+  if (p.nets[0] != Part::kOpen && p.nets[1] != Part::kOpen) addDrives(p, b, 1);
+}
+// VCC GND SCK MISO MOSI NSS RST DIO0
+void buildRadio(const Part &p, Builder &b) {
+  addSupply(p, b, 1, 12);
   if (p.nets[0] != Part::kOpen && p.nets[1] != Part::kOpen) addDrives(p, b, 1);
 }
 void buildMcp3008(const Part &p, Builder &b) {
@@ -375,6 +383,7 @@ constexpr PartType kTypes[] = {
     {.id = "at24c32", .pins = 4, .parameters = kPageAddress, .build = buildModule<400, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "sdcard", .pins = 6, .build = buildCard, .load = voltageLoad<1>, .measures = kCard, .needsSupply = true},
     {.id = "w25q80", .pins = 6, .build = buildFlash, .load = flashLoad, .measures = kFlash, .needsSupply = true},
+    {.id = "sx1276", .pins = 8, .build = buildRadio, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kRadio, .quantity = kAway, .needsSupply = true},
     {.id = "ssd1306", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "sh1106", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "st7735", .pins = 8, .build = buildColourful<165000>, .load = voltageLoad<1>, .measures = kColourful, .needsSupply = true},

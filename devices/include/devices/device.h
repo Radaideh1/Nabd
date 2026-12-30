@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -37,6 +38,15 @@ struct Picture {
   bool operator==(const Picture &) const = default;
 };
 
+// One transmission by radio, see net::Air.
+struct Waves {
+  double hertz = 0, bandwidth = 0;
+  int spreading = 7, sync = 0x12;
+  double dbm = 0;
+  Nanoseconds airtime = 0;
+  std::string bytes = {};
+};
+
 // The inner life of a chip that has power. It is made when the power comes and
 // forgotten when it goes. The same calls at the same times always give the same.
 class Device {
@@ -56,6 +66,10 @@ public:
 
   // --- Strips of LEDs: all bytes at once. Returns how many it keeps, the others go on ---
   virtual std::size_t lights(const World &, std::span<const std::uint8_t>) { return 0; }
+
+  // --- Radio through the air ---
+  virtual std::optional<Waves> sent() { return std::nullopt; } // what it began to send since the last call
+  virtual void hear(const World &, const Waves &, double /*rssi*/, double /*snr*/) {}
 
   // Of a switch for I2C: a bit for each of its ways that is open now.
   virtual std::uint32_t openWays() const { return 0; }

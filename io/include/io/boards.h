@@ -6,6 +6,7 @@
 #include "io/circuit.h"
 #include "io/wireless.h"
 #include "mcu/machine.h"
+#include "net/air.h"
 
 #include <functional>
 #include <map>
@@ -130,6 +131,9 @@ private:
   std::unique_ptr<Wireless> wireless_ = std::make_unique<Wireless>(); // the machines point into it
   std::vector<One> boards_;
   std::vector<Gadget> devices_;
+  net::Air air_;
+  void sendOut(Gadget &gadget, double now); // what it began to send by radio
+  bool deliver(double now);                 // what has arrived
   std::map<ItemId, std::vector<std::uint8_t>> memories_; // of all that has no power now
 };
 

@@ -135,6 +135,7 @@ void Boards::set(const Circuit &circuit, const Programs &programs, double now) {
 }
 
 void Boards::restart(double now) {
+  air_.clear();
   wireless_->restart();
   for (One &one : boards_) begin(one, now);
   for (Gadget &g : devices_) {
@@ -234,6 +235,22 @@ void Boards::drive(std::vector<analog::Part> &parts) const {
       else if (const auto output = g.device->output(pin)) drives[pin] = {Kind::Volts, *output};
       else if (const double amperes = g.device->amperes(pin); amperes != 0) drives[pin] = {Kind::Current, 0, 0, 0, amperes};
   }
+}
+
+void Boards::sendOut(Gadget &g, double now) {
+  if (const auto w = g.device->sent()) air_.send(g.item, {w->hertz, w->bandwidth, w->spreading, w->sync, w->dbm, w->airtime, w->bytes}, nanosecondsAt(now));
+}
+
+bool Boards::deliver(double now) {
+  if (air_.next() > nanosecondsAt(now)) return false;
+  // Who has power and a radio, and where it stands: its slider, in metres.
+  std::map<std::uint64_t, double> places;
+  for (const Gadget &g : devices_)
+    if (g.device && !g.felt.empty()) places[g.item] = g.felt[0];
+  for (const net::Heard &h : air_.take(nanosecondsAt(now), places))
+    for (Gadget &g : devices_)
+      if (g.item == h.to && g.device) g.device->hear(g.world(now), {h.waves.hertz, h.waves.bandwidth, h.waves.spreading, h.waves.sync, h.waves.dbm, h.waves.airtime, h.waves.bytes}, h.rssi, h.snr);
+  return true;
 }
 
 devices::World Boards::Gadget::world(double now) const { return {nanosecondsAt(now), felt, values, volts}; }
@@ -357,6 +374,7 @@ double Boards::run(double until, const std::function<bool()> &goOn) {
   };
   for (const Gadget &g : devices_)
     if (g.device && g.device->next() != devices::kNever) until = std::min(until, static_cast<double>(g.device->next()) * 1e-9);
+  if (air_.next() != net::kNever) until = std::min(until, static_cast<double>(air_.next()) * 1e-9);
   double done = -std::numeric_limits<double>::infinity();
   net::Network &network = wireless_->network();
   for (;;) {
@@ -571,6 +589,7 @@ bool Boards::answer(double now, const analog::Simulator &analog) {
   const analog::Solution &solution = analog.solution();
   bool changed = false;
   for (Gadget &g : devices_) changed = std::exchange(g.fresh, false) || changed;
+  changed = deliver(now) || changed;
   for (Gadget &g : devices_)
     while (g.device && g.device->next() <= nanosecondsAt(now)) g.device->proceed(g.world(now)), changed = true;
   for (One &one : boards_) {
@@ -588,6 +607,8 @@ bool Boards::answer(double now, const analog::Simulator &analog) {
       // Other colours need another current, and the pin can have been an input before.
       changed = changed || transfer->isLights;
       one.machine->answer(transfer->isLights ? sendLights(one, *transfer, now, analog.parts()) : exchange(one, *transfer, now));
+      for (Gadget &g : devices_)
+        if (g.device) sendOut(g, now);
     } else if (const int gpio = one.machine->voltagePin(); gpio >= 0) {
       const auto pin = static_cast<std::size_t>(std::find(one.type->pins.begin(), one.type->pins.end(), gpio) - one.type->pins.begin());
       const bool known = pin < one.nets.size() && one.nets[pin] != Circuit::kOpen;
