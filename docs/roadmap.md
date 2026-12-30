@@ -21,7 +21,7 @@ because each phase changes what the following one can build on. The first one is
 | Entries in the list of parts | 386 |
 | Examples | 111 |
 | Boards | 6 of the ESP32 family |
-| Automatic tests | 579, all pass on Windows, Debug and Release (2026-12-29). The state after phase 1, 487 tests, also passed on Linux (`c1bded6`) |
+| Automatic tests | 579, all pass on Windows, Debug and Release (2026-12-29). They also passed on Linux, Debug and Release (`373b7ec`, 2026-12-30) |
 
 Two facts matter more than the list of parts:
 
