@@ -16,11 +16,11 @@ because each phase changes what the following one can build on. The first one is
 |---|---|
 | Milestones M0 to M5 | Done |
 | Analog steps A1 to A5 | Done |
-| IoT steps I1 to I10 | Done (I9 and I10 are local, not yet on GitHub) |
+| IoT steps I1 to I10 | Done |
 | Entries in the list of parts | 405 |
 | Examples | 120 |
 | Boards | 6 of the ESP32 family |
-| Automatic tests | 607, all pass on Windows in Release (2026-12-30). Phases 4 and 5 have not run on Linux yet |
+| Automatic tests | 607; CI passes on Windows and Linux, Debug and Release (2026-12-31) |
 
 Two facts matter more than the list of parts:
 
