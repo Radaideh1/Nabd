@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Sleep, batteries and what a node needs.
 #include "station.h"
+#include "io/power.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -180,4 +181,32 @@ TEST_CASE("a program reads the voltage and the charge of its battery", "[power]"
   b.run(0.05);
   if (const auto &error = b.boards.machine(a)->error()) FAIL("line " << error->line << ": " << error->text);
   CHECK(b.output(a) == "3.60 50\n");
+}
+
+// The test that says the step is done: the reported life of a node agrees with
+// the calculation by hand.
+TEST_CASE("the report tells how long a node runs on its battery", "[power]") {
+  test::Bench b;
+  b.part("lipo", {10, 0}, {2, 100});
+  // It works for a tenth of a second and then sleeps for 0.9 s.
+  const io::ItemId a = b.board(
+      "void setup() { delay(100); esp_sleep_enable_timer_wakeup(900000ULL); esp_deep_sleep_start(); }\nvoid loop() {}",
+      {{-1, 0}, {-2, 10}});
+  for (std::size_t i = 0; i < b.circuit.analogParts.size(); ++i)
+    if (b.circuit.analogItems[i] == a) b.circuit.analogParts[i].values = {0};
+  b.start();
+  io::PowerMeter meter;
+  double before = 0;
+  for (int i = 0; i < 1000; ++i) {
+    b.run(0.01);
+    meter.observe(b.circuit, b.analog, b.boards, b.analog.time() - before);
+    before = b.analog.time();
+  }
+  // By hand: (0.1 s at 45 mA + 0.9 s at 10 uA) / 1 s = 4.509 mA.
+  const auto batteries = meter.batteries();
+  REQUIRE(batteries.size() == 1);
+  CHECK_THAT(batteries[0].amperes, WithinAbs(0.004509, 0.0002));
+  CHECK_THAT(batteries[0].hoursFull, WithinAbs(2 / 0.004509, 25)); // about 18 days
+  REQUIRE_FALSE(meter.uses().empty());
+  CHECK(meter.uses().front().item == a);
 }
