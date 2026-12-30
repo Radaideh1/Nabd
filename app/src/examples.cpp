@@ -3492,6 +3492,331 @@ void loop() {
   return d.doc;
 }
 
+// --- Radio and industrial links ---
+
+// VCC, GND, SCK, MISO, MOSI, NSS, RST, DIO0: LoRa.setPins(5, 17, 2)
+void addRadio(Drawing &d, ItemId board, int y) {
+  const ItemId id = addModule(d, "sx1276", y);
+  plusAndGround(d, board, id, false);
+  lane(d, board, kPin18, id, 2, kSckLane);
+  lane(d, board, kPin19, id, 3, kMisoLane);
+  lane(d, board, kPin23, id, 4, kMosiLane);
+  lane(d, board, kPin5, id, 5, kCsLane);
+  lane(d, board, kPin17, id, 6, kRstLane);
+  lane(d, board, kPin2, id, 7, kDcLane);
+}
+
+Document loraGateway() {
+  Drawing d;
+  const ItemId node = addBoard(d, {0, 0}, R"(// A sensor node far away: it measures and sends through LoRa. No Wi-Fi is needed here.
+#include <SPI.h>
+#include <LoRa.h>
+#include <Wire.h>
+#include <Adafruit_BME280.h>
+
+Adafruit_BME280 air;
+
+void setup() {
+  Serial.begin(115200);
+  if (!air.begin(0x76)) Serial.println("No BME280 found.");
+  LoRa.setPins(5, 17, 2);  // NSS, RST, DIO0
+  if (!LoRa.begin(433E6)) Serial.println("No LoRa radio found.");
+}
+
+void loop() {
+  String message = String(air.readTemperature(), 1) + ";" + String(air.readHumidity(), 0);
+  LoRa.beginPacket();
+  LoRa.print(message);
+  LoRa.endPacket();
+  Serial.println("sent " + message);
+  delay(2000);
+}
+)");
+  addWithI2c(d, node, "bme280", -10);
+  addRadio(d, node, 8);
+  const ItemId gateway = addBoard(d, {0, 44}, R"(// The gateway: what comes through LoRa goes on through Wi-Fi to the MQTT broker.
+#include <SPI.h>
+#include <LoRa.h>
+#include <WiFi.h>
+#include <PubSubClient.h>
+
+WiFiClient net;
+PubSubClient mqtt(net);
+
+void setup() {
+  Serial.begin(115200);
+  WiFi.begin("lab", "secret123");
+  while (WiFi.status() != WL_CONNECTED) delay(200);
+  mqtt.setServer("broker", 1883);
+  LoRa.setPins(5, 17, 2);
+  if (!LoRa.begin(433E6)) Serial.println("No LoRa radio found.");
+}
+
+void loop() {
+  if (!mqtt.connected() && !mqtt.connect("gateway")) {
+    delay(2000);
+    return;
+  }
+  mqtt.loop();
+  if (LoRa.parsePacket()) {
+    String message;
+    while (LoRa.available()) message += (char)LoRa.read();
+    Serial.printf("%s at %d dBm\n", message.c_str(), LoRa.packetRssi());
+    int cut = message.indexOf(';');
+    if (cut > 0) {
+      mqtt.publish("field/temperature", message.substring(0, cut).c_str(), true);
+      mqtt.publish("field/humidity", message.substring(cut + 1).c_str(), true);
+    }
+  }
+  delay(10);
+}
+)");
+  addRadio(d, gateway, 44);
+  addNamed(d, "router", {-26, 34});
+  addNamed(d, "mqtt_broker", {-26, 52});
+  addNamed(d, "dash_value", {52, 38}, {{"topic", "field/temperature"}, {"title", "Temperature"}, {"unit", "°C"}});
+  addNamed(d, "dash_value", {52, 48}, {{"topic", "field/humidity"}, {"title", "Humidity"}, {"unit", "%"}});
+  return d.doc;
+}
+
+Document cardDoor() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Reads RFID cards. Only one of them switches the LED of the board on.
+#include <SPI.h>
+#include <MFRC522.h>
+
+MFRC522 reader(5, 22);  // SDA, RST
+const int lamp = 2;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(lamp, OUTPUT);
+  SPI.begin();
+  reader.PCD_Init();
+  Serial.println("Hold a card to the reader.");
+}
+
+void loop() {
+  if (!reader.PICC_IsNewCardPresent() || !reader.PICC_ReadCardSerial()) {
+    delay(50);
+    return;
+  }
+  Serial.print("Card:");
+  for (int i = 0; i < reader.uid.size; i++) Serial.printf(" %02X", reader.uid.uidByte[i]);
+  bool known = reader.uid.uidByte[0] == 0xDE && reader.uid.uidByte[1] == 0xAD;
+  Serial.println(known ? "  welcome" : "  unknown");
+  digitalWrite(lamp, known);
+  reader.PICC_HaltA();
+}
+)");
+  // VCC, GND, RST, SCK, MISO, MOSI, SDA
+  const ItemId reader = addModule(d, "mfrc522", 16);
+  plusAndGround(d, board, reader, false);
+  lane(d, board, kPin22, reader, 2, kRstLane);
+  lane(d, board, kPin18, reader, 3, kSckLane);
+  lane(d, board, kPin19, reader, 4, kMisoLane);
+  lane(d, board, kPin23, reader, 5, kMosiLane);
+  lane(d, board, kPin5, reader, 6, kCsLane);
+  return d.doc;
+}
+
+Document whereAmI() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Where is this board? The GPS receiver knows it, if it sees four satellites.
+#include <TinyGPSPlus.h>
+
+TinyGPSPlus gps;
+
+void setup() {
+  Serial.begin(115200);
+  Serial2.begin(9600, SERIAL_8N1, 16, 17);  // RX, TX
+}
+
+void loop() {
+  while (Serial2.available()) {
+    if (gps.encode(Serial2.read()) && gps.location.isUpdated()) {
+      Serial.printf("%.5f, %.5f  %d satellites\n", gps.location.lat(), gps.location.lng(), (int)gps.satellites.value());
+    }
+  }
+}
+)");
+  // VCC, GND, RX, TX
+  const ItemId gps = addModule(d, "neo6m", 0);
+  plusAndGround(d, board, gps, false);
+  lane(d, board, kPin17, gps, 2, kSckLane);
+  lane(d, board, kPin16, gps, 3, kMisoLane);
+  return d.doc;
+}
+
+Document remoteLamp() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// The remote control: the key 1 switches the LED on, the key 0 off.
+#include <IRremote.hpp>
+
+const int lamp = 2;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(lamp, OUTPUT);
+  IrReceiver.begin(4);
+}
+
+void loop() {
+  if (!IrReceiver.decode()) return;
+  int code = IrReceiver.decodedIRData.command;
+  Serial.printf("code 0x%02X\n", code);
+  if (code == 0x0C) digitalWrite(lamp, HIGH);
+  if (code == 0x16) digitalWrite(lamp, LOW);
+  IrReceiver.resume();
+}
+)");
+  // VCC, GND, OUT
+  const ItemId receiver = addModule(d, "irreceiver", 0);
+  plusAndGround(d, board, receiver, false);
+  lane(d, board, kPin4, receiver, 2, kSckLane);
+  return d.doc;
+}
+
+Document bluetoothLamp() {
+  Drawing d;
+  addBoard(d, {0, 0}, R"(// A lamp that a phone can switch. Open Network > Phone (Bluetooth), connect and write on or off.
+#include <BLEDevice.h>
+
+const int lamp = 2;
+
+class Heard : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic *value) {
+    String text = value->getValue();
+    digitalWrite(lamp, text == "on");
+    Serial.println("The phone wrote " + text);
+  }
+};
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(lamp, OUTPUT);
+  BLEDevice::init("lamp");
+  BLEServer *server = BLEDevice::createServer();
+  BLEService *service = server->createService("180A");
+  BLECharacteristic *value = service->createCharacteristic("2A57", BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_WRITE);
+  value->setCallbacks(new Heard());
+  value->setValue("off");
+  service->start();
+  BLEDevice::startAdvertising();
+}
+
+void loop() {}
+)");
+  return d.doc;
+}
+
+Document modbusThermometer() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Asks a sensor over two wires, as machines and buildings do: RS-485 with Modbus.
+#include <ModbusMaster.h>
+
+const int sending = 4;  // DE and RE of the driver
+ModbusMaster node;
+
+void before() { digitalWrite(sending, HIGH); }
+void after() { digitalWrite(sending, LOW); }
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(sending, OUTPUT);
+  Serial2.begin(9600, SERIAL_8N1, 16, 17);
+  node.begin(1, Serial2);  // the address of the sensor
+  node.preTransmission(before);
+  node.postTransmission(after);
+}
+
+void loop() {
+  uint8_t state = node.readHoldingRegisters(0, 2);
+  if (state == node.ku8MBSuccess)
+    Serial.printf("%.1f C, %.1f %%\n", node.getResponseBuffer(0) / 10.0, node.getResponseBuffer(1) / 10.0);
+  else
+    Serial.printf("No answer, code 0x%02X\n", state);
+  delay(1000);
+}
+)");
+  // VCC, GND, DI, DE, RE, RO at the left, A and B at the right
+  const ItemId driver = addModule(d, "max485", 0);
+  plusAndGround(d, board, driver, true);
+  lane(d, board, kPin17, driver, 2, kSckLane);
+  lane(d, board, kPin4, driver, 3, kMosiLane);
+  lane(d, board, kPin4, driver, 4, kMosiLane);
+  lane(d, board, kPin16, driver, 5, kMisoLane);
+  // Turned, so that A and B look to the driver.
+  const ItemId sensor = d.addAnalog("modbussensor", {kModules + 26, 0}, 2);
+  d.wire(driver, 6, sensor, 2);
+  d.wire(driver, 7, sensor, 3);
+  d.wire(sensor, 0, driver, 0);
+  d.wire(sensor, 1, driver, 1);
+  return d.doc;
+}
+
+Document canTwoBoards() {
+  Drawing d;
+  const ItemId first = addBoard(d, {0, 0}, R"(// Sends a number over CAN, the bus of cars.
+#include <mcp2515.h>
+
+MCP2515 can(5);
+struct can_frame frame;
+
+void setup() {
+  Serial.begin(115200);
+  if (can.reset() != MCP2515::ERROR_OK) Serial.println("No MCP2515 found.");
+  can.setBitrate(CAN_500KBPS);
+  can.setNormalMode();
+  frame.can_id = 0x123;
+  frame.can_dlc = 1;
+}
+
+void loop() {
+  frame.data[0]++;
+  can.sendMessage(&frame);
+  delay(10);
+  if (can.checkError()) Serial.println("Nobody answered.");
+  delay(1000);
+}
+)");
+  const ItemId second = addBoard(d, {0, 40}, R"(// Shows every frame that comes over CAN.
+#include <mcp2515.h>
+
+MCP2515 can(5);
+struct can_frame frame;
+
+void setup() {
+  Serial.begin(115200);
+  can.reset();
+  can.setBitrate(CAN_500KBPS);
+  can.setNormalMode();
+}
+
+void loop() {
+  if (can.readMessage(&frame) == MCP2515::ERROR_OK) Serial.printf("0x%X: %d\n", (int)frame.can_id, frame.data[0]);
+  delay(5);
+}
+)");
+  // VCC, GND, SCK, MISO, MOSI, CS, INT at the left, CANH and CANL at the right
+  std::vector<ItemId> chips;
+  for (const auto &[board, y] : {std::pair{first, 16}, std::pair{second, 56}}) {
+    const ItemId chip = addModule(d, "mcp2515", y);
+    plusAndGround(d, board, chip, false);
+    lane(d, board, kPin18, chip, 2, kSckLane);
+    lane(d, board, kPin19, chip, 3, kMisoLane);
+    lane(d, board, kPin23, chip, 4, kMosiLane);
+    lane(d, board, kPin5, chip, 5, kCsLane);
+    chips.push_back(chip);
+  }
+  for (const std::uint32_t pin : {7u, 8u}) {
+    const int x = kModules + (pin == 7 ? 12 : 15);
+    const int from = edit::routeEnd(d.doc, WireEnd::ofPin(chips[0], pin)).point.y, to = edit::routeEnd(d.doc, WireEnd::ofPin(chips[1], pin)).point.y;
+    path(d, chips[0], pin, chips[1], pin, {{x, from}, {x, to}});
+  }
+  return d.doc;
+}
+
 const std::vector<Example> &examples() {
   static const char *const gates = QT_TRANSLATE_NOOP("Examples", "Gates");
   static const char *const memory = QT_TRANSLATE_NOOP("Examples", "Memory");
@@ -3507,6 +3832,7 @@ const std::vector<Example> &examples() {
   static const char *const storage = QT_TRANSLATE_NOOP("Examples", "Clocks and storage with a program");
   static const char *const motors = QT_TRANSLATE_NOOP("Examples", "Motors with a program");
   static const char *const network = QT_TRANSLATE_NOOP("Examples", "Boards in a network");
+  static const char *const links = QT_TRANSLATE_NOOP("Examples", "Radio and industrial links");
   static const char *const diodes = QT_TRANSLATE_NOOP("Examples", "Electronics: diodes");
   static const char *const transistors = QT_TRANSLATE_NOOP("Examples", "Electronics: transistors");
   static const char *const opamps = QT_TRANSLATE_NOOP("Examples", "Electronics: op-amps");
@@ -3725,6 +4051,20 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Every simulation begins on 1 January 2027 at 12:00 UTC, so results stay the same. The program adds three hours. Double-click it to switch Internet off, then click Reset."), clockFromTheNetwork},
       {network, QT_TRANSLATE_NOOP("Examples", "Remote button with ESP-NOW"),
        QT_TRANSLATE_NOOP("Examples", "Click the button of the left board: the lamp of the right one goes on. Both talk without a router."), remoteButton},
+      {links, QT_TRANSLATE_NOOP("Examples", "Sensor node and gateway with LoRa"),
+       QT_TRANSLATE_NOOP("Examples", "The node sends through LoRa, the gateway passes it on through MQTT. Click along the sliders of the BME280, or move a radio far away."), loraGateway},
+      {links, QT_TRANSLATE_NOOP("Examples", "Door with RFID cards"),
+       QT_TRANSLATE_NOOP("Examples", "Click along the slider of the reader: 0 is no card, 1 to 3 are three cards. Only the first one is welcome."), cardDoor},
+      {links, QT_TRANSLATE_NOOP("Examples", "Position from GPS"),
+       QT_TRANSLATE_NOOP("Examples", "Fewer than four satellites give no position. Double-click the receiver to choose where it is."), whereAmI},
+      {links, QT_TRANSLATE_NOOP("Examples", "Remote control for a lamp"),
+       QT_TRANSLATE_NOOP("Examples", "Click a key of the remote: the slider of the receiver says which one. 2 is the key 1, 1 is the key 0."), remoteLamp},
+      {links, QT_TRANSLATE_NOOP("Examples", "Lamp over Bluetooth"),
+       QT_TRANSLATE_NOOP("Examples", "Open Network, then Phone (Bluetooth). Connect to \"lamp\" and write on or off."), bluetoothLamp},
+      {links, QT_TRANSLATE_NOOP("Examples", "Sensor on RS-485 with Modbus"),
+       QT_TRANSLATE_NOOP("Examples", "Two wires, A and B, carry the question and the answer. Click along the sliders of the sensor."), modbusThermometer},
+      {links, QT_TRANSLATE_NOOP("Examples", "Two boards on CAN"),
+       QT_TRANSLATE_NOOP("Examples", "Each board has an MCP2515. CANH goes to CANH, CANL to CANL."), canTwoBoards},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),

@@ -338,3 +338,33 @@ void loop() {})");
   w.run(0.3);
   CHECK(values->item(0)->text() == "abcd:  got on");
 }
+
+TEST_CASE("The examples of radio and industrial links do what they say", "[network-ui]") {
+  Net w;
+  const auto part = [&](const char *topic) {
+    for (const auto &[id, c] : w.doc().components)
+      if (c.texts.contains("topic") && c.texts.at("topic") == topic) return id;
+    return ItemId{0};
+  };
+  w.open("Sensor node and gateway with LoRa");
+  w.run(6);
+  REQUIRE(part("field/temperature") != 0);
+  CHECK(w.sim.widget(part("field/temperature"))->text.size() >= 3);
+  w.checkNoClashes();
+  for (const auto &[id, c] : w.doc().components)
+    if (c.type == "esp32") CHECK(w.sim.programNotes(id).empty());
+
+  for (const auto &[name, expected] : {std::pair{"Sensor on RS-485 with Modbus", " C, "}, std::pair{"Two boards on CAN", "0x123: "}, std::pair{"Position from GPS", "31.95"}}) {
+    CAPTURE(name);
+    w.open(name);
+    w.run(3);
+    // The monitor shows one board; on CAN the second one hears.
+    ItemId shown = 0;
+    for (const auto &[id, c] : w.doc().components)
+      if (c.type == "esp32") shown = id;
+    w.window.board().showBoard(shown);
+    w.run(1.5);
+    INFO(w.monitor().toStdString());
+    CHECK(w.monitor().contains(expected));
+  }
+}
