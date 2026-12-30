@@ -158,6 +158,21 @@ constexpr Module kMax485{"MAX485", "485", kDriverPins, 0, kPairPins};
 constexpr Module kModbusSensor{"Modbus", "T/H", kPowerPins, 2, kPairPins};
 constexpr Module kMcp2515{"MCP2515", "CAN", kCanPins, 0, kCanWires};
 
+constexpr const char *kCellPins[] = {"B+", "B\u2212"};
+constexpr const char *kChargerIn[] = {"IN+", "IN\u2212"};
+constexpr const char *kOut[] = {"OUT+", "OUT\u2212"};
+constexpr const char *kPlusMinus[] = {"+", "\u2212"};
+constexpr const char *kEnds[] = {"A", "B"};
+constexpr const char *kWatched[] = {"VCC", "GND", "RST"};
+constexpr Module kLipo{"Li-ion", "BAT", kCellPins, 0, {}, {}, {}, false};
+constexpr Module kTp4056{"TP4056", "CHG", kChargerIn, 0, kCellPins, {}, {}, false};
+constexpr Module kSolarCell{"Solar", "SUN", kPlusMinus, 1, {}, {}, {}, false};
+constexpr Module kLm2596{"LM2596", "BUCK", kChargerIn, 0, kOut, {}, {}, false};
+constexpr Module kMt3608{"MT3608", "BOOST", kChargerIn, 0, kOut, {}, {}, false};
+constexpr Module kPolyfuse{"PTC fuse", "PTC", kEnds, 0, {}, {}, {}, false};
+constexpr Module kTvsDiode{"TVS", "TVS", kEnds, 0, {}, {}, {}, false};
+constexpr Module kSupervisorChip{"Supervisor", "RST", kWatched, 0, {}, {}, {}, false};
+
 constexpr Module kW5500{"W5500", "LAN", kCardPins, 0};
 
 constexpr const char *kCtxPins[] = {"VCC", "GND", "CTX", "CRX"};
@@ -187,6 +202,7 @@ template <const Module &M> QRectF body(const Params &) { return {-kWide, M.top()
 template <const Module &M> QPointF sliderCenter(int i) { return {1.7, 2.3 * i - 1.15 * (M.sliders - 1) - 0.1}; }
 
 template <const Module &M> void draw(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
+  if (!state.reading.empty()) drawText(g, state.reading.c_str(), {0, M.bottom() - 0.7}, state.rotation, 11);
   g.setBrush(colors.fill);
   g.drawRoundedRect(body<M>(p), 0.4, 0.4);
   const auto names = [&](std::span<const char *const> all, double x, double middle) {
@@ -257,6 +273,18 @@ template <const Module &M> Symbol symbol(const char *group, const char *type, co
 
 void addModuleSymbols(std::vector<Symbol> &all) {
   const auto append = [&all](std::initializer_list<Symbol> some) { all.insert(all.end(), some); };
+
+  static const char *const power = QT_TRANSLATE_NOOP("Symbols", "Batteries and power");
+  append({
+      symbol<kLipo>(power, "lipo", QT_TRANSLATE_NOOP("Symbols", "Lithium battery"), "analog iot power battery li-ion lipo 18650 cell"),
+      symbol<kTp4056>(power, "tp4056", QT_TRANSLATE_NOOP("Symbols", "TP4056 battery charger"), "analog iot power charger lithium usb"),
+      symbol<kSolarCell>(power, "solar", QT_TRANSLATE_NOOP("Symbols", "Solar cell"), "analog iot power photovoltaic panel sun"),
+      symbol<kLm2596>(power, "lm2596", QT_TRANSLATE_NOOP("Symbols", "LM2596 step-down converter"), "analog iot power buck regulator switching"),
+      symbol<kMt3608>(power, "mt3608", QT_TRANSLATE_NOOP("Symbols", "MT3608 step-up converter"), "analog iot power boost regulator switching"),
+      symbol<kPolyfuse>(power, "polyfuse", QT_TRANSLATE_NOOP("Symbols", "Fuse that recovers (PTC)"), "analog power protection polyfuse resettable"),
+      symbol<kTvsDiode>(power, "tvs", QT_TRANSLATE_NOOP("Symbols", "TVS surge suppressor"), "analog power protection transient overvoltage diode"),
+      symbol<kSupervisorChip>(power, "supervisor", QT_TRANSLATE_NOOP("Symbols", "Voltage supervisor"), "analog power protection reset brownout monitor"),
+  });
 
   static const char *const air = QT_TRANSLATE_NOOP("Symbols", "Climate and air sensors");
   append({

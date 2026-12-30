@@ -39,15 +39,19 @@ std::optional<double> charge(const Part &, const PartResult &r) {
 // A TP4056: a constant current until the cell is near 4.2 V, then it holds that
 // voltage. Pins: IN+, IN-, B+, B-.
 void buildCharger(const Part &p, Builder &b) {
-  const std::uint32_t held = b.innerNode(), in = b.innerNode(), drain = b.innerNode(), gate = b.innerNode();
+  const std::uint32_t held = b.innerNode(), drain = b.innerNode(), gate = b.innerNode(), on = b.innerNode(), cell = b.innerNode();
+  constexpr double kOver = 0.5;
   b.join(1, 3);
+  b.resistor(0, 1, 1e5);
   addRegulator(b, 0, 1, held, 4.21, 0.3);
-  b.contact(0, 1, 4.5, 4.3, held, in, 0.01, false); // only while it is supplied
-  b.diode(in, drain, {0.1, 0.5, 1, 0.01});
-  constexpr double kOver = 0.1;
-  b.voltage(gate, 2, 1 + kOver);
-  b.channel(gate, drain, 2, {1, 2 * p.values[0] / (kOver * kOver), 0.002});
-  b.resistor(2, 3, 1e6);
+  b.diode(held, drain, {0.1, 0.5, 1, 0.01}); // the cell never feeds the input
+  b.resistor(drain, 1, 1e5);
+  b.resistor(cell, 2, 0.01);
+  b.resistor(cell, 1, 1e5);
+  b.voltage(on, cell, 1 + kOver);
+  b.contact(0, 1, 4.5, 4.3, on, gate, 1, false); // it works only while supplied
+  b.resistor(gate, cell, 1e5);
+  b.channel(gate, drain, cell, {1, 2 * p.values[0] / (kOver * kOver), 0.002});
 }
 
 // Pins: plus, minus.
@@ -56,6 +60,10 @@ void buildSolar(const Part &p, Builder &b) {
   if (light > 0) b.current(1, 0, p.values[1] * light);
   b.diode(0, 1, {p.values[0], p.values[1], 1.5, 0.2}); // where the current goes without a load
   b.resistor(0, 1, 1e5);
+  // It floats against ground through a very high resistance.
+  const std::uint32_t earth = b.innerNode();
+  b.ground(earth);
+  b.resistor(1, earth, 1e7);
 }
 
 // A switching converter, calculated with mean values: a steady output, and what
