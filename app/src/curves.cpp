@@ -57,6 +57,7 @@ CurvesView::CurvesView(const Simulation &simulation, QWidget *parent) : QWidget(
   setMouseTracking(true);
   setMinimumHeight(110);
   connect(&simulation_, &Simulation::valuesChanged, this, &CurvesView::refresh);
+  connect(&simulation_, &Simulation::runningChanged, this, [this] { update(); }); // the last values, after a pause
 }
 
 void CurvesView::setCurves(std::vector<Curve> curves) {
@@ -134,6 +135,9 @@ void CurvesView::refresh() {
   if (marker_ && *marker_ > now) marker_.reset(); // time started again
   if (!follow_ && end_ > std::max(now, span_)) moveTo(end_);
   if (!isVisible()) return;
+  // Thirty pictures a second are smooth, and leave time for the mouse and the circuit.
+  if (simulation_.running() && painted_.isValid() && painted_.elapsed() < 30) return;
+  painted_.start();
   tellInfo();
   update();
 }
@@ -293,8 +297,13 @@ void CurvesView::drawCurve(QPainter &g, std::size_t curve) const {
   g.setClipRect(area.adjusted(0, -2, 0, 2));
   g.setBrush(Qt::NoBrush);
   g.setPen(QPen(color, pointed_ == curve ? 3 : 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+  // A curve that goes up and down on every pixel is drawn as single lines: as one
+  // path it takes the painter many times as long.
   QPainterPath path;
+  QList<QLineF> lines;
+  QPointF previous;
   bool drawing = false;
+  double travel = 0; // up and down, in pixels
   for (std::size_t row = first; row < last;) {
     // All rows on one pixel together: down to the lowest and up to the highest.
     const double x = xOf(log.time(row)), begin = log.value(row, curve);
@@ -309,15 +318,24 @@ void CurvesView::drawCurve(QPainter &g, std::size_t curve) const {
       drawing = false;
       continue;
     }
-    drawing ? path.lineTo(x, yOf(begin)) : path.moveTo(x, yOf(begin));
+    const QPointF at(x, yOf(begin));
+    if (drawing) travel += std::abs(at.y() - previous.y());
+    drawing ? path.lineTo(at) : path.moveTo(at);
+    if (drawing) lines.append({previous, at});
     drawing = true;
-    if (bottom != top) {
-      path.lineTo(x, yOf(bottom));
-      path.lineTo(x, yOf(top));
-      path.lineTo(x, yOf(end));
-    }
+    previous = {x, yOf(end)};
+    if (bottom == top) continue;
+    path.lineTo(x, yOf(bottom));
+    path.lineTo(x, yOf(top));
+    path.lineTo(previous);
+    lines.append({x, yOf(bottom), x, yOf(top)});
+    travel += yOf(bottom) - yOf(top);
   }
-  g.drawPath(path);
+  if (travel > 4 * area.height() && lines.size() > 200) { // many ups and downs
+    g.drawLines(lines);
+  } else {
+    g.drawPath(path);
+  }
   g.restore();
 }
 

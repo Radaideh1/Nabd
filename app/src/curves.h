@@ -4,6 +4,7 @@
 #include "editor.h"
 #include "simulation.h"
 
+#include <QElapsedTimer>
 #include <QWidget>
 
 #include <map>
@@ -87,6 +88,7 @@ private:
   double end_ = 0; // time at the right edge, unless it follows the latest
   double speed_ = 1; // of the simulation, when the span was chosen
   bool follow_ = true;
+  QElapsedTimer painted_; // since the last picture while time runs
   std::optional<double> hover_, marker_; // x of the mouse, time of the marker
   std::optional<std::size_t> pointed_;   // curve whose name is under the mouse
   std::optional<QPointF> pressed_;
