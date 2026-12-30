@@ -111,3 +111,21 @@ TEST_CASE("other settings or too great a distance bring nothing, and it is said 
   CHECK(whyWord.find("sync word") != std::string::npos);
   CHECK(run("", 10000).first == "");
 }
+
+TEST_CASE("an SX1262 with RadioLib and an SX1276 with LoRa.h understand each other", "[lora]") {
+  Radios r;
+  r.radio("sx1276", 10);
+  r.part("sx1262", {1, 0, 20, 21, 22, 23, 24, 25, 26});
+  const io::ItemId a = r.node(10, "#include <LoRa.h>\nvoid setup() { Serial.begin(2000000); LoRa.setPins(5, 14, 2); LoRa.begin(433E6); delay(100);\n"
+                                  "LoRa.beginPacket(); LoRa.print(\"ping\"); LoRa.endPacket(); }\n"
+                                  "void loop() { if (LoRa.parsePacket()) { String s; while (LoRa.available()) s += (char)LoRa.read(); Serial.println(s); } delay(5); }");
+  const io::ItemId b = r.board("#include <RadioLib.h>\nSX1262 radio = new Module(5, 2, 14, 4);\n"
+                               "void setup() { Serial.begin(2000000); Serial.println(radio.begin(433.0, 125.0, 7, 5, 0x12, 14));\n"
+                               "String s; int state = radio.receive(s); Serial.println(state); Serial.println(s); Serial.println(radio.getRSSI() < 0 && radio.getRSSI() > -20);\n"
+                               "delay(20); radio.transmit(\"pong\"); }\nvoid loop() {}",
+                               {{-1, 0}, {-2, 1}, {18, 20}, {19, 21}, {23, 22}, {5, 23}, {14, 24}, {4, 25}, {2, 26}});
+  r.start();
+  r.run(1.0);
+  CHECK(r.said(b) == "0\r\n0\r\nping\r\n1\r\n");
+  CHECK(r.said(a) == "pong\r\n");
+}

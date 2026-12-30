@@ -92,6 +92,7 @@ constexpr Measure kFineShunt[] = {{"Supply", 0, 1}, {"VBUS", 6, 1}, {"Through", 
 constexpr Measure kCard[] = {{"Supply", 0, 1}, {"SCK", 2, 1}, {"MISO", 3, 1}, {"MOSI", 4, 1}, {"CS", 5, 1}, {"Current", 0}};
 constexpr Measure kFlash[] = {{"Supply", 0, 1}, {"CLK", 5, 1}, {"DO", 3, 1}, {"DI", 4, 1}, {"CS", 2, 1}, {"Current", 0}};
 constexpr Measure kRadio[] = {{"Supply", 0, 1}, {"SCK", 2, 1}, {"NSS", 5, 1}, {"DIO0", 7, 1}, {"Current", 0}};
+constexpr Measure kRadio1262[] = {{"Supply", 0, 1}, {"SCK", 2, 1}, {"NSS", 5, 1}, {"DIO1", 8, 1}, {"Current", 0}};
 constexpr Measure kParallel[] = {{"Supply", 1, 0}, {"V0", 2, 0}, {"RS", 3, 0}, {"E", 5, 0}, {"Light", 14}};
 constexpr Measure kDigits[] = {{"Supply", 2, 3}, {"CLK", 0, 3}, {"DIO", 1, 3}, {"Current", 2}};
 constexpr Measure kStrip[] = {{"Supply", 0, 1}, {"Current", 0}};
@@ -384,6 +385,7 @@ constexpr PartType kTypes[] = {
     {.id = "sdcard", .pins = 6, .build = buildCard, .load = voltageLoad<1>, .measures = kCard, .needsSupply = true},
     {.id = "w25q80", .pins = 6, .build = buildFlash, .load = flashLoad, .measures = kFlash, .needsSupply = true},
     {.id = "sx1276", .pins = 8, .build = buildRadio, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kRadio, .quantity = kAway, .needsSupply = true},
+    {.id = "sx1262", .pins = 9, .build = buildRadio, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kRadio1262, .quantity = kAway, .needsSupply = true},
     {.id = "ssd1306", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "sh1106", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "st7735", .pins = 8, .build = buildColourful<165000>, .load = voltageLoad<1>, .measures = kColourful, .needsSupply = true},
