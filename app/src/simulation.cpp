@@ -502,6 +502,14 @@ std::optional<double> Simulation::wireVoltage(io::ItemId wire) const {
   return analog_.solution().voltages.at(it->second);
 }
 
+void Simulation::phoneConnect(std::uint32_t board) {
+  boards_.wireless().network().bluetooth().connect(net::Bluetooth::kPhone, board, std::llround(analog_.time() * 1e9));
+}
+void Simulation::phoneDisconnect() { boards_.wireless().network().bluetooth().disconnect(net::Bluetooth::kPhone, std::llround(analog_.time() * 1e9)); }
+void Simulation::phoneWrite(int value, const std::string &bytes) {
+  boards_.wireless().network().bluetooth().write(net::Bluetooth::kPhone, value, bytes, std::llround(analog_.time() * 1e9));
+}
+
 void Simulation::browse(const std::string &address, std::optional<std::string> form) {
   boards_.wireless().browse(address, analog_.time(), std::move(form));
   emit valuesChanged();

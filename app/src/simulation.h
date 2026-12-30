@@ -77,6 +77,10 @@ public:
   // The network of the boards, and the browser of the user in it.
   const net::Network &network() const { return boards_.wireless().network(); }
   void browse(const std::string &address, std::optional<std::string> form = {});
+  // The phone of the user, over Bluetooth.
+  void phoneConnect(std::uint32_t board);
+  void phoneDisconnect();
+  void phoneWrite(int value, const std::string &bytes);
   const net::Browser::Page &page() const { return boards_.wireless().page(); }
   // More about how it looks, see SymbolState.
   void describe(io::ItemId component, std::string &chosen, bool &moved, double &turn, std::vector<double> &currents) const;

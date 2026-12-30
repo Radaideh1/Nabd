@@ -308,3 +308,33 @@ TEST_CASE("The examples of the network do what they say", "[network-ui]") {
   w.screenshot("network_espnow");
   quiet();
 }
+
+TEST_CASE("The phone connects to a board over Bluetooth and writes a value", "[network-ui]") {
+  Net w;
+  w.board({0, 0}, R"(#include <BLEDevice.h>
+BLECharacteristic *c;
+class Heard : public BLECharacteristicCallbacks { void onWrite(BLECharacteristic *v) { v->setValue("got " + v->getValue()); } };
+void setup() {
+  BLEDevice::init("lamp");
+  BLEService *s = BLEDevice::createServer()->createService("1234");
+  c = s->createCharacteristic("abcd", BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_WRITE);
+  c->setCallbacks(new Heard());
+  c->setValue("off");
+  BLEDevice::startAdvertising();
+}
+void loop() {})");
+  w.start();
+  w.run(0.3);
+  w.trigger("Network");
+  auto *devices = w.panel().findChild<QListWidget *>("phoneDevices");
+  REQUIRE(devices->count() == 1);
+  CHECK(devices->item(0)->text() == "lamp");
+  w.panel().findChild<QPushButton *>("phoneConnect")->click();
+  auto *values = w.panel().findChild<QListWidget *>("phoneValues");
+  REQUIRE(values->count() == 1);
+  CHECK(values->item(0)->text() == "abcd:  off");
+  w.panel().findChild<QLineEdit *>("phoneText")->setText("on");
+  w.panel().findChild<QPushButton *>("phoneWrite")->click();
+  w.run(0.3);
+  CHECK(values->item(0)->text() == "abcd:  got on");
+}

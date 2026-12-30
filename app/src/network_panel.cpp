@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "network_panel.h"
 
+#include "phone_panel.h"
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFontDatabase>
@@ -43,6 +45,10 @@ NetworkPanel::NetworkPanel(Simulation &simulation, QWidget *parent)
     : QWidget(parent), simulation_(simulation), tabs_(new QTabWidget), messages_(new QPlainTextEdit), address_(new QLineEdit), text_(new PageView), state_(new QLabel), forms_(new QWidget), formsLayout_(new QVBoxLayout(forms_)) {
   tabs_->addTab(makeMessages(), tr("Messages in the network"));
   tabs_->addTab(makeBrowser(), tr("Browser"));
+  auto *phone = new PhonePanel(simulation_);
+  tabs_->addTab(phone, tr("Phone (Bluetooth)"));
+  connect(&simulation_, &Simulation::valuesChanged, phone, &PhonePanel::refresh);
+  connect(tabs_, &QTabWidget::currentChanged, phone, &PhonePanel::refresh);
   auto *layout = new QVBoxLayout(this);
   layout->setContentsMargins(6, 6, 6, 6);
   layout->addWidget(tabs_);
