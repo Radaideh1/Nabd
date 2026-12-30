@@ -85,10 +85,11 @@ TEST_CASE("the time on air is what the formula of the maker gives", "[lora]") {
   const io::ItemId a = r.node(10, sender(""));
   r.start();
   r.run(0.3);
-  // 7 bytes, SF7, 125 kHz, 4/5: 12.25 + 23 symbols of 1.024 ms.
+  // 7 bytes, SF7, 125 kHz, 4/5, no CRC: 8+4.25 and 8 + ceil(56 / 28) * 5 = 18 symbols
+  // of 1.024 ms, 30.98 ms together.
   const double sent = std::stod(r.said(a));
-  CHECK(sent >= 36);
-  CHECK(sent <= 42);
+  CHECK(sent >= 30);
+  CHECK(sent <= 36);
 }
 
 TEST_CASE("other settings or too great a distance bring nothing, and it is said why", "[lora]") {
