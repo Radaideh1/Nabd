@@ -757,8 +757,11 @@ void Simulation::advanceTogether(double seconds) {
   work.start();
   const auto observe = [this](double length) {
     takeLoads(length);
+    meter_.observe(circuit_, analog_, boards_, length);
     takeProbeValues();
   };
+  // While every board is in a deep sleep nothing happens: time runs faster.
+  if (boards_.allAsleep()) seconds *= 100;
   bridge_.run(*simulator_, analog_, seconds * analogSpeed(), {ticksPerSecond() / analogSpeed(), observe, [&work] { return work.elapsed() < kMaxSliceMs; }, &boards_});
   takeOutput();
   analogTarget_ = analog_.time();
@@ -778,6 +781,7 @@ void Simulation::advanceAnalog(double seconds) {
     const double before = analog_.time();
     if (!analog_.step(analogTarget_)) break;
     takeLoads(analog_.time() - before);
+    meter_.observe(circuit_, analog_, boards_, analog_.time() - before);
     takeProbeValues();
     if (steps % kStepsPerCheck == 0 && work.elapsed() >= kMaxSliceMs) {
       analogTarget_ = analog_.time();

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "main_window.h"
+#include "power_dialog.h"
 
 #include "app_info.h"
 #include "analog/value_text.h"
@@ -568,6 +569,14 @@ void MainWindow::createSimulationActions() {
     if (on) networkDock_->raise();
   });
   menu->addAction(network);
+  QAction *power = menu->addAction(tr("P&ower report..."));
+  connect(power, &QAction::triggered, this, [this] {
+    auto *dialog = findChild<PowerDialog *>();
+    if (!dialog) dialog = new PowerDialog(editor_, simulation_, this);
+    dialog->refresh();
+    dialog->show();
+    dialog->raise();
+  });
   bar->addAction(network);
   QAction *addWires = new QAction(tr("&Wire in the timing diagram"), this);
   addWires->setShortcut(QKeySequence("Shift+T"));

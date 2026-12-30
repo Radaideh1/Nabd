@@ -7,6 +7,7 @@
 #include "io/boards.h"
 #include "io/bridge.h"
 #include "io/circuit.h"
+#include "io/power.h"
 #include "signal_log.h"
 #include "symbols.h"
 
@@ -49,6 +50,7 @@ public:
   bool hasAnalogParts() const { return !circuit_.analogParts.empty(); }
   bool changesWithTime() const { return analog_.changesWithTime(); }
   double analogTime() const { return analog_.time(); }
+  const io::PowerMeter &power() const { return meter_; }
   double analogSpeed() const; // analog seconds for each second
   bool analogSpeedAutomatic() const { return !chosenSpeed_; }
 
@@ -203,6 +205,7 @@ private:
   io::Circuit circuit_;
   io::Bridge bridge_;
   io::Boards boards_;
+  io::PowerMeter meter_;
   std::map<io::ItemId, Program> programs_;
   std::map<io::ItemId, io::Component> memoryOrigins_; // also of parts that are gone, for an undo
   std::map<io::ItemId, io::Component> programOrigins_; // from the document, to see when it changes
