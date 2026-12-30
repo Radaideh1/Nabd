@@ -2985,6 +2985,219 @@ void loop() {
 )");
 }
 
+// --- Electronics courses ---
+
+Document clipper() {
+  Drawing d;
+  const ItemId source = d.addAnalog("sine", {0, 12}, 0, {5, 1000, 0}), in = d.addAnalog("voltmeter", {10, 12}, 1, {}, "In");
+  const ItemId r = d.addAnalog("resistor", {19, 4}, 0, {1000}, "R"), diode = d.addAnalog("diode", {28, 12}, 1);
+  const ItemId out = d.addAnalog("voltmeter", {40, 12}, 1, {}, "Out");
+  d.wire(source, 0, in, 0);
+  d.wire(in, 0, r, 0);
+  d.wire(r, 1, diode, 0);
+  d.wire(r, 1, out, 0);
+  d.toGround(source, 1, {0, 21});
+  d.toGround(in, 1, {10, 21});
+  d.toGround(diode, 1, {28, 21});
+  d.toGround(out, 1, {40, 21});
+  return d.doc;
+}
+Document twoLevels() {
+  Drawing d;
+  const ItemId source = d.addAnalog("sine", {0, 14}, 0, {8, 1000, 0}), in = d.addAnalog("voltmeter", {10, 14}, 1, {}, "In");
+  const ItemId r = d.addAnalog("resistor", {19, 4}, 0, {1000}, "R");
+  const ItemId upper = d.addAnalog("diode", {28, 11}, 1), high = d.addAnalog("vsource", {28, 20}, 0, {3}, "V1");
+  const ItemId lower = d.addAnalog("diode", {38, 11}, 3), low = d.addAnalog("vsource", {38, 20}, 2, {2}, "V2");
+  const ItemId out = d.addAnalog("voltmeter", {50, 14}, 1, {}, "Out");
+  d.wire(source, 0, in, 0);
+  d.wire(in, 0, r, 0);
+  d.wire(r, 1, upper, 0);
+  d.wire(upper, 0, lower, 1);
+  d.wire(lower, 1, out, 0);
+  d.wire(upper, 1, high, 0);
+  d.wire(lower, 0, low, 1); // turned around: its + is below
+  d.toGround(source, 1, {0, 29});
+  d.toGround(in, 1, {10, 29});
+  d.toGround(high, 1, {28, 29});
+  d.toGround(low, 0, {38, 29});
+  d.toGround(out, 1, {50, 29});
+  return d.doc;
+}
+Document clamper() {
+  Drawing d;
+  const ItemId source = d.addAnalog("sine", {0, 12}, 0, {5, 1000, 0}), in = d.addAnalog("voltmeter", {10, 12}, 1, {}, "In");
+  const ItemId c = d.addAnalog("capacitor", {19, 4}, 0, {1e-5}, "C"), diode = d.addAnalog("diode", {28, 12}, 3);
+  const ItemId load = d.addAnalog("resistor", {36, 12}, 1, {100'000}, "Load"), out = d.addAnalog("voltmeter", {52, 12}, 1, {}, "Out");
+  d.wire(source, 0, in, 0);
+  d.wire(in, 0, c, 0);
+  d.wire(c, 1, diode, 1);
+  d.wire(c, 1, load, 0);
+  d.wire(load, 0, out, 0);
+  d.toGround(source, 1, {0, 21});
+  d.toGround(in, 1, {10, 21});
+  d.toGround(diode, 0, {28, 21});
+  d.toGround(load, 1, {36, 21});
+  d.toGround(out, 1, {52, 21});
+  return d.doc;
+}
+Document doubler() {
+  Drawing d;
+  const ItemId source = d.addAnalog("sine", {0, 12}, 0, {5, 1000, 0}), in = d.addAnalog("voltmeter", {10, 12}, 1, {}, "In");
+  const ItemId c1 = d.addAnalog("capacitor", {19, 4}, 0, {1e-5}, "C1"), down = d.addAnalog("diode", {28, 12}, 3);
+  const ItemId along = d.addAnalog("diode", {37, 4}), c2 = d.addAnalog("capacitor", {46, 12}, 1, {1e-5}, "C2");
+  const ItemId load = d.addAnalog("resistor", {56, 12}, 1, {100'000}, "Load"), out = d.addAnalog("voltmeter", {68, 12}, 1, {}, "Out");
+  d.wire(source, 0, in, 0);
+  d.wire(in, 0, c1, 0);
+  d.wire(c1, 1, down, 1);
+  d.wire(c1, 1, along, 0);
+  d.wire(along, 1, c2, 0);
+  d.wire(c2, 0, load, 0);
+  d.wire(load, 0, out, 0);
+  d.toGround(source, 1, {0, 21});
+  d.toGround(in, 1, {10, 21});
+  d.toGround(down, 0, {28, 21});
+  d.toGround(c2, 1, {46, 21});
+  d.toGround(load, 1, {56, 21});
+  d.toGround(out, 1, {68, 21});
+  return d.doc;
+}
+Document follower() {
+  Drawing d;
+  const ItemId source = d.addAnalog("sine", {-6, 16}, 0, {1, 1000, 6}), in = d.addAnalog("voltmeter", {11, 16}, 1, {}, "In");
+  const ItemId supply = d.addAnalog("vsource", {44, 6}, 0, {12}), t = d.addAnalog("npn", {24, 9});
+  const ItemId re = d.addAnalog("resistor", {25, 18}, 1, {1000}, "RE"), out = d.addAnalog("voltmeter", {36, 18}, 1, {}, "Out");
+  d.wire(source, 0, in, 0);
+  d.wire(in, 0, t, 0);
+  d.wire(t, 1, supply, 0);
+  d.wire(t, 2, re, 0);
+  d.wire(t, 2, out, 0);
+  d.toGround(source, 1, {-6, 25});
+  d.toGround(in, 1, {11, 25});
+  d.toGround(re, 1, {25, 25});
+  d.toGround(out, 1, {36, 25});
+  d.toGround(supply, 1, {44, 13});
+  return d.doc;
+}
+Document currentMirror() {
+  Drawing d;
+  const ItemId supply = d.addAnalog("vsource", {0, 9}, 0, {12});
+  const ItemId set = d.addAnalog("resistor", {12, 4}, 1, {11'000}, "R"), reference = d.addAnalog("ammeter", {12, 12}, 1, {}, "Reference");
+  const ItemId load = d.addAnalog("resistor", {30, 4}, 1, {4700}, "Load"), copy = d.addAnalog("ammeter", {30, 12}, 1, {}, "Copy");
+  const ItemId left = d.addAnalog("npn", {11, 22}), right = d.addAnalog("npn", {29, 22});
+  d.wire(supply, 0, set, 0);
+  d.wire(supply, 0, load, 0);
+  d.wire(set, 1, reference, 0);
+  d.wire(reference, 1, left, 1);
+  d.wire(reference, 1, left, 0);
+  d.wire(left, 0, right, 0);
+  d.wire(load, 1, copy, 0);
+  d.wire(copy, 1, right, 1);
+  d.toGround(supply, 1, {0, 30});
+  d.toGround(left, 2, {10, 30});
+  d.toGround(right, 2, {30, 30});
+  return d.doc;
+}
+// An op-amp with its supply of +12 V and -12 V, which every op-amp needs.
+ItemId addOpamp(Drawing &d, Point at) {
+  const ItemId amp = d.addAnalog("opamp", at);
+  const ItemId plus = d.addAnalog("vsource", {at.x + 24, at.y - 8}, 0, {12}, "V+"), minus = d.addAnalog("vsource", {at.x + 24, at.y + 12}, 2, {12}, "V-"); // turned: + is below
+  d.wire(amp, 3, plus, 0);
+  d.toGround(plus, 1, {at.x + 24, at.y - 1});
+  d.wire(amp, 4, minus, 1);
+  d.toGround(minus, 0, {at.x + 24, at.y + 19});
+  return amp;
+}
+Document inverting() {
+  Drawing d;
+  const ItemId source = d.addAnalog("sine", {-34, 8}, 0, {0.5, 1000, 0}), in = d.addAnalog("voltmeter", {-20, 8}, 1, {}, "In");
+  const ItemId rin = d.addAnalog("resistor", {-12, -1}, 0, {1000}, "Rin"), rf = d.addAnalog("resistor", {7, -9}, 0, {10'000}, "Rf");
+  const ItemId amp = addOpamp(d, {0, 0}), out = d.addAnalog("voltmeter", {14, 8}, 1, {}, "Out");
+  d.wire(source, 0, in, 0);
+  d.wire(in, 0, rin, 0);
+  d.wire(rin, 1, amp, 1);
+  d.wire(rin, 1, rf, 0);
+  d.wire(rf, 1, amp, 2);
+  d.wire(amp, 2, out, 0);
+  d.toGround(amp, 0, {-6, 8});
+  d.toGround(source, 1, {-34, 17});
+  d.toGround(in, 1, {-20, 17});
+  d.toGround(out, 1, {14, 17});
+  return d.doc;
+}
+Document nonInverting() {
+  Drawing d;
+  const ItemId source = d.addAnalog("sine", {-30, 10}, 0, {0.5, 1000, 0}), in = d.addAnalog("voltmeter", {-16, 10}, 1, {}, "In");
+  const ItemId amp = addOpamp(d, {0, 0}), rf = d.addAnalog("resistor", {7, -9}, 0, {10'000}, "Rf");
+  const ItemId r = d.addAnalog("resistor", {-10, -9}, 0, {1000}, "R"), out = d.addAnalog("voltmeter", {14, 8}, 1, {}, "Out");
+  d.wire(source, 0, in, 0);
+  d.wire(in, 0, amp, 0);
+  d.wire(r, 1, amp, 1);
+  d.wire(r, 1, rf, 0);
+  d.wire(rf, 1, amp, 2);
+  d.wire(amp, 2, out, 0);
+  d.toGround(r, 0, {-17, -3});
+  d.toGround(source, 1, {-30, 19});
+  d.toGround(in, 1, {-16, 19});
+  d.toGround(out, 1, {14, 17});
+  return d.doc;
+}
+Document summing() {
+  Drawing d;
+  const ItemId first = d.addAnalog("vsource", {-32, 6}, 0, {1}, "V1"), second = d.addAnalog("vsource", {-24, 14}, 0, {2}, "V2");
+  const ItemId r1 = d.addAnalog("resistor", {-14, -5}, 0, {10'000}, "R1"), r2 = d.addAnalog("resistor", {-14, 1}, 0, {10'000}, "R2");
+  const ItemId amp = addOpamp(d, {0, 0}), rf = d.addAnalog("resistor", {7, -9}, 0, {10'000}, "Rf");
+  const ItemId out = d.addAnalog("voltmeter", {14, 8}, 1, {}, "Out");
+  d.wire(first, 0, r1, 0);
+  d.wire(second, 0, r2, 0);
+  d.wire(r1, 1, amp, 1);
+  d.wire(r2, 1, amp, 1);
+  d.wire(r1, 1, rf, 0);
+  d.wire(rf, 1, amp, 2);
+  d.wire(amp, 2, out, 0);
+  d.toGround(amp, 0, {-6, 8});
+  d.toGround(first, 1, {-32, 21});
+  d.toGround(second, 1, {-24, 21});
+  d.toGround(out, 1, {14, 17});
+  return d.doc;
+}
+Document integrator() {
+  Drawing d;
+  const ItemId source = d.addAnalog("square", {-38, 8}, 0, {1, -1, 1000}), in = d.addAnalog("voltmeter", {-21, 8}, 1, {}, "In");
+  const ItemId rin = d.addAnalog("resistor", {-12, -1}, 0, {10'000}, "R"), c = d.addAnalog("capacitor", {7, -7}, 0, {1e-7}, "C");
+  const ItemId rf = d.addAnalog("resistor", {7, -15}, 0, {100'000}, "Rf");
+  const ItemId amp = addOpamp(d, {0, 0}), out = d.addAnalog("voltmeter", {14, 8}, 1, {}, "Out");
+  d.wire(source, 0, in, 0);
+  d.wire(in, 0, rin, 0);
+  d.wire(rin, 1, amp, 1);
+  d.wire(rin, 1, c, 0);
+  d.wire(c, 1, amp, 2);
+  d.wire(c, 0, rf, 0);
+  d.wire(c, 1, rf, 1);
+  d.wire(amp, 2, out, 0);
+  d.toGround(amp, 0, {-6, 8});
+  d.toGround(source, 1, {-38, 17});
+  d.toGround(in, 1, {-21, 17});
+  d.toGround(out, 1, {14, 17});
+  return d.doc;
+}
+Document twoThresholds() { // a Schmitt trigger
+  Drawing d;
+  const ItemId source = d.addAnalog("sine", {-32, 4}, 0, {3, 100, 0}), in = d.addAnalog("voltmeter", {-18, 4}, 1, {}, "In");
+  const ItemId amp = addOpamp(d, {0, 0}), rf = d.addAnalog("resistor", {7, 9}, 2, {10'000}, "Rf");
+  const ItemId r = d.addAnalog("resistor", {-7, 15}, 1, {2200}, "R"), out = d.addAnalog("voltmeter", {19, 8}, 1, {}, "Out");
+  d.wire(source, 0, in, 0);
+  d.wire(in, 0, amp, 1);
+  d.wire(amp, 0, r, 0);
+  d.wire(r, 0, rf, 1);
+  d.wire(rf, 0, amp, 2);
+  d.wire(amp, 2, out, 0);
+  d.toGround(r, 1, {-7, 22});
+  d.toGround(source, 1, {-32, 13});
+  d.toGround(in, 1, {-18, 13});
+  d.toGround(out, 1, {19, 17});
+  return d.doc;
+}
+
 // --- Boards in a network ---
 
 ItemId addNamed(Drawing &d, const char *type, Point at, std::map<std::string, std::string> texts = {}, std::vector<double> values = {}) {
@@ -3294,6 +3507,9 @@ const std::vector<Example> &examples() {
   static const char *const storage = QT_TRANSLATE_NOOP("Examples", "Clocks and storage with a program");
   static const char *const motors = QT_TRANSLATE_NOOP("Examples", "Motors with a program");
   static const char *const network = QT_TRANSLATE_NOOP("Examples", "Boards in a network");
+  static const char *const diodes = QT_TRANSLATE_NOOP("Examples", "Electronics: diodes");
+  static const char *const transistors = QT_TRANSLATE_NOOP("Examples", "Electronics: transistors");
+  static const char *const opamps = QT_TRANSLATE_NOOP("Examples", "Electronics: op-amps");
   static const char *const series74 = QT_TRANSLATE_NOOP("Examples", "74 series");
   static const char *const series4000 = QT_TRANSLATE_NOOP("Examples", "4000 series");
   static const std::vector<Example> all = {
@@ -3351,20 +3567,42 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Every jump makes coil and capacitor swing at 503 Hz. R takes the energy away: with 632 Ω or more nothing swings any more."), ringing},
       {analog, QT_TRANSLATE_NOOP("Examples", "LED and resistor"),
        QT_TRANSLATE_NOOP("Examples", "The LED keeps about 2 V, R gets the rest: (9 V - 2 V) / 470 Ω = 15 mA. Double-click R: with 2k it is darker, and 100 Ω is too little."), light},
-      {analog, QT_TRANSLATE_NOOP("Examples", "Half-wave rectifier"),
+      {diodes, QT_TRANSLATE_NOOP("Examples", "Half-wave rectifier"),
        QT_TRANSLATE_NOOP("Examples", "The diode lets only the upper half through and keeps 0.7 V. Click Smooth: the capacitor fills the gaps."), halfWave},
-      {analog, QT_TRANSLATE_NOOP("Examples", "Bridge rectifier"),
-       QT_TRANSLATE_NOOP("Examples", "Four diodes turn the lower half around. Click Smooth: the ripple is half as large as with one diode. Try 1000u for C."), fullWave},
-      {analog, QT_TRANSLATE_NOOP("Examples", "Zener regulator"),
+      {diodes, QT_TRANSLATE_NOOP("Examples", "Bridge rectifier"),
+       QT_TRANSLATE_NOOP("Examples", "Four diodes turn the lower half around. Ground is at the minus output: move it to the source and half of the wave reads below 0 V. Click Smooth."), fullWave},
+      {diodes, QT_TRANSLATE_NOOP("Examples", "Zener regulator"),
        QT_TRANSLATE_NOOP("Examples", "In moves from 9 V to 15 V, but the Zener diode holds Out near 5.1 V. Double-click Load and try 100 Ω: then nothing is left for the diode."), regulator},
-      {analog, QT_TRANSLATE_NOOP("Examples", "Transistor as a switch"),
+      {diodes, QT_TRANSLATE_NOOP("Examples", "Diode clipper"),
+       QT_TRANSLATE_NOOP("Examples", "The diode cuts off everything above 0.7 V. Turn the diode around and the lower half is cut instead."), clipper},
+      {diodes, QT_TRANSLATE_NOOP("Examples", "Clipper with two levels"),
+       QT_TRANSLATE_NOOP("Examples", "Each diode begins to conduct 0.7 V beyond its source: Out stays between -2.7 V and 3.7 V. Change V1 and V2."), twoLevels},
+      {diodes, QT_TRANSLATE_NOOP("Examples", "Diode clamper"),
+       QT_TRANSLATE_NOOP("Examples", "The capacitor charges once and then lifts the whole wave: the lower peak stays near -0.7 V. Turn the diode around to push it down."), clamper},
+      {diodes, QT_TRANSLATE_NOOP("Examples", "Voltage doubler"),
+       QT_TRANSLATE_NOOP("Examples", "Two diodes and two capacitors make about 8.6 V DC out of a wave with 5 V peaks: twice the peak, less two diodes."), doubler},
+      {transistors, QT_TRANSLATE_NOOP("Examples", "Transistor as a switch"),
        QT_TRANSLATE_NOOP("Examples", "Click the switch. A small base current turns on the large one of the LED. Double-click RB and try 1M: then the transistor opens only a little."), transistorSwitch},
-      {analog, QT_TRANSLATE_NOOP("Examples", "Transistor amplifier"),
+      {transistors, QT_TRANSLATE_NOOP("Examples", "Transistor amplifier"),
        QT_TRANSLATE_NOOP("Examples", "Out moves about 4.5 times as far as In, and the other way round. The gain is about RC / RE. Try 2k for RE."), amplifier},
-      {analog, QT_TRANSLATE_NOOP("Examples", "CMOS inverter"),
+      {transistors, QT_TRANSLATE_NOOP("Examples", "CMOS inverter"),
        QT_TRANSLATE_NOOP("Examples", "Click along the potentiometer. Near 0 V the upper transistor conducts, near 5 V the lower one. Only in the middle a current flows through both."), cmosInverter},
-      {analog, QT_TRANSLATE_NOOP("Examples", "Blinker with two transistors"),
+      {transistors, QT_TRANSLATE_NOOP("Examples", "Blinker with two transistors"),
        QT_TRANSLATE_NOOP("Examples", "Each transistor turns the other one off, until its capacitor is charged. Double-click C1 and try 47u."), blinker},
+      {transistors, QT_TRANSLATE_NOOP("Examples", "Emitter follower"),
+       QT_TRANSLATE_NOOP("Examples", "Out follows In, about 0.7 V lower. It does not amplify the voltage, but it can drive far more current than the source gives."), follower},
+      {transistors, QT_TRANSLATE_NOOP("Examples", "Current mirror"),
+       QT_TRANSLATE_NOOP("Examples", "R sets about 1 mA, and the right transistor copies it, whatever Load is. Try 1k and 8k for Load."), currentMirror},
+      {opamps, QT_TRANSLATE_NOOP("Examples", "Inverting amplifier"),
+       QT_TRANSLATE_NOOP("Examples", "Out = -In × Rf / Rin, here -10. Set the sine to 2 V: the op-amp cannot go beyond its supply and cuts the peaks."), inverting},
+      {opamps, QT_TRANSLATE_NOOP("Examples", "Non-inverting amplifier"),
+       QT_TRANSLATE_NOOP("Examples", "Out = In × (1 + Rf / R), here 11, with the same sign as In. Change R and Rf."), nonInverting},
+      {opamps, QT_TRANSLATE_NOOP("Examples", "Summing amplifier"),
+       QT_TRANSLATE_NOOP("Examples", "Out = -(V1 + V2) here, because all resistors are equal. Change one source or one resistor."), summing},
+      {opamps, QT_TRANSLATE_NOOP("Examples", "Integrator"),
+       QT_TRANSLATE_NOOP("Examples", "A square wave becomes a triangle. Rf keeps the output from drifting away. Try another value for C."), integrator},
+      {opamps, QT_TRANSLATE_NOOP("Examples", "Schmitt trigger"),
+       QT_TRANSLATE_NOOP("Examples", "Out jumps to the other side only when In passes about +2.2 V or -2.2 V, so noise between them does nothing. Change R."), twoThresholds},
       {mixed, QT_TRANSLATE_NOOP("Examples", "Gate drives an LED"),
        QT_TRANSLATE_NOOP("Examples", "Click A and B. The output of the AND gate gives only a small current to the base; the transistor switches the large one of the LED."), gateDrivesLed},
       {mixed, QT_TRANSLATE_NOOP("Examples", "Voltage becomes a level"),

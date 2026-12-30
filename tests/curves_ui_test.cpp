@@ -69,6 +69,18 @@ struct Scope : Window {
     for (std::size_t row = sim.curves().rowAfter(from); row < sim.curves().size(); ++row) high = std::max(high, sim.curves().value(row, c));
     return high;
   }
+  double lowest(const std::string &label, double from) {
+    const std::size_t c = index(label);
+    double low = 1e9;
+    for (std::size_t row = sim.curves().rowAfter(from); row < sim.curves().size(); ++row) low = std::min(low, sim.curves().value(row, c));
+    return low;
+  }
+  // Runs for this much time of the circuit and shows its last part of `span`.
+  double after(double seconds, double span) {
+    sim.setAnalogSpeed(seconds / 3);
+    run(3);
+    return sim.analogTime() - span;
+  }
   std::size_t index(const std::string &label) {
     const ItemId id = named(label);
     for (std::size_t c = 0; c < curves.curves().size(); ++c)
@@ -337,4 +349,66 @@ TEST_CASE("a part with a curve of its voltage shows which side is +", "[curves]"
   w.trigger("Show in the curves");
   QApplication::processEvents();
   CHECK_FALSE(marked(load));
+}
+
+// What a student calculates by hand, with 0.7 V across a diode or a base.
+TEST_CASE("the examples of electronics give what the calculation gives", "[curves]") {
+  Scope w;
+  w.open("Diode clipper");
+  double from = w.after(3e-3, 1e-3);
+  CHECK_THAT(w.highest("Out", from), WithinAbs(0.68, 0.05));
+  CHECK_THAT(w.lowest("Out", from), WithinAbs(-5, 0.05));
+
+  w.open("Clipper with two levels");
+  from = w.after(3e-3, 1e-3);
+  CHECK_THAT(w.highest("Out", from), WithinAbs(3 + 0.68, 0.06));
+  CHECK_THAT(w.lowest("Out", from), WithinAbs(-2 - 0.68, 0.06));
+
+  w.open("Diode clamper");
+  from = w.after(30e-3, 2e-3);
+  CHECK_THAT(w.lowest("Out", from), WithinAbs(-0.65, 0.1));
+  CHECK_THAT(w.highest("Out", from) - w.lowest("Out", from), WithinAbs(10, 0.15));
+
+  w.open("Voltage doubler");
+  from = w.after(60e-3, 1e-3);
+  CHECK_THAT(w.lowest("Out", from), WithinAbs(2 * 5 - 2 * 0.65, 0.3));
+
+  w.open("Emitter follower");
+  from = w.after(3e-3, 1e-3);
+  CHECK_THAT(w.highest("Out", from), WithinAbs(7 - 0.7, 0.1));
+  CHECK_THAT(w.lowest("Out", from), WithinAbs(5 - 0.7, 0.1));
+
+  w.open("Current mirror");
+  w.after(1e-3, 0);
+  const double reference = (12 - 0.65) / 11'000; // the ammeters show it in mA
+  const auto milliamps = [&](const char *meter) { return std::stod(w.sim.reading(w.named(meter))); };
+  CHECK_THAT(milliamps("Reference"), WithinRel(reference * 1000, 0.02));
+  CHECK_THAT(milliamps("Copy"), WithinRel(reference * 1000, 0.05));
+
+  w.open("Inverting amplifier");
+  from = w.after(3e-3, 1e-3);
+  CHECK_THAT(w.highest("Out", from), WithinRel(5.0, 0.01));
+  CHECK_THAT(w.lowest("Out", from), WithinRel(-5.0, 0.01));
+  CHECK_THAT(w.curves.valueAt(w.index("Out"), from + 0.25e-3)->first, WithinAbs(-10 * w.curves.valueAt(w.index("In"), from + 0.25e-3)->first, 0.1));
+
+  w.open("Non-inverting amplifier");
+  from = w.after(3e-3, 1e-3);
+  CHECK_THAT(w.highest("Out", from), WithinRel(5.5, 0.01));
+  CHECK_THAT(w.curves.valueAt(w.index("Out"), from + 0.25e-3)->first, WithinAbs(11 * w.curves.valueAt(w.index("In"), from + 0.25e-3)->first, 0.1));
+
+  w.open("Summing amplifier");
+  from = w.after(1e-3, 0.5e-3);
+  CHECK_THAT(w.lowest("Out", from), WithinRel(-3.0, 0.01));
+
+  w.open("Integrator");
+  from = w.after(60e-3, 2e-3);
+  // 1 V into 10 kOhm and 100 nF: 1000 V in a second, for half a millisecond.
+  CHECK_THAT(w.highest("Out", from) - w.lowest("Out", from), WithinRel(0.5, 0.05));
+
+  w.open("Schmitt trigger");
+  from = w.after(30e-3, 20e-3);
+  double rises = 0;
+  for (std::size_t row = w.sim.curves().rowAfter(from) + 1; row < w.sim.curves().size(); ++row)
+    if (w.sim.curves().value(row - 1, w.index("Out")) < 0 && w.sim.curves().value(row, w.index("Out")) > 0) rises = w.sim.curves().value(row, w.index("In"));
+  CHECK_THAT(rises, WithinAbs(-12 * 2200.0 / 12200, 0.15)); // Out goes up when In falls below
 }
