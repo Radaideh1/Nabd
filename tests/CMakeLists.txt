@@ -95,6 +95,8 @@ if(BUILD_APP)
   list(APPEND qt_tests app_smoke_test app_edit app_analog app_curves app_diodes app_transistors app_mixed app_devices app_boards app_modules app_storage app_network app_buses app_motors app_movement app_ui app_paint_scaled app_files app_polish app_simulation app_timing app_instruments)
   set_tests_properties(${qt_tests} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     TIMEOUT 120) # a dialog that nobody answers would wait forever
+  # It opens and watches every example, which takes long in a Debug build.
+  set_tests_properties(app_polish PROPERTIES TIMEOUT 400)
   set_tests_properties(app_paint_scaled PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.25")
   if(WIN32)
     set_tests_properties(${qt_tests} PROPERTIES ENVIRONMENT_MODIFICATION
