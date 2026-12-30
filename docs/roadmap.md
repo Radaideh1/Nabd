@@ -16,18 +16,17 @@ because each phase changes what the following one can build on. The first one is
 |---|---|
 | Milestones M0 to M5 | Done |
 | Analog steps A1 to A5 | Done |
-| IoT steps I1 to I9 | Done (I9 is local, not yet on GitHub) |
-| IoT step I10 | Not begun |
-| Entries in the list of parts | 396 |
-| Examples | 118 |
+| IoT steps I1 to I10 | Done (I9 and I10 are local, not yet on GitHub) |
+| Entries in the list of parts | 405 |
+| Examples | 120 |
 | Boards | 6 of the ESP32 family |
-| Automatic tests | 594, all pass on Windows, Debug and Release (2026-12-30). Phase 4 has not run on Linux yet |
+| Automatic tests | 607, all pass on Windows in Release (2026-12-30). Phases 4 and 5 have not run on Linux yet |
 
 Two facts matter more than the list of parts:
 
 1. **No student can use the program yet.** There is no package to download. A copy of the program folder does not start on a computer
    without the Visual C++ runtime. There is also no icon, and a crash loses everything since the last save.
-2. **Some programs from tutorials are refused,** mostly because radio parts are missing. Of 44 short programs in the style of usual ESP32 tutorials, 38 are accepted, 9 before phase 1, 21 after it and 31 after phase 2
+2. **The programs from tutorials are accepted.** Of 44 short programs in the style of usual ESP32 tutorials, 44 are accepted, 9 before phase 1, 21 after it and 31 after phase 2
    ([the list](superpowers/plans/2026-12-29-program-gauge.md)). They were chosen by hand to find gaps, so this is a gauge for
    progress and not a statistic. "Accepted" means translated and run for a second, not that every result was compared.
 

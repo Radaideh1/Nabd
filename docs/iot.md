@@ -58,8 +58,8 @@ Joining with failures, connections, HTTP, MQTT with retained messages, last will
 of the simulator, RFID (MFRC522), GNSS (NEO-6M) with a position to choose, infrared remote control, RS-485 (MAX485) with a
 Modbus sensor, CAN (MCP2515, and the controller of the ESP32 with an SN65HVD230), Ethernet (W5500).
 
-**I10, power.** Li-ion and other batteries that run empty, TP4056, buck and boost converters, solar cell,
-TVS diode and protection, supervisor, sleep of the boards.
+**I10, power (done).** A lithium cell that runs empty, TP4056, LM2596 and MT3608, solar cell, MAX17048, a fuse that recovers,
+TVS diode, supervisor, deep and light sleep, boards without the USB cable, and a power report. Other kinds of batteries are not there.
 
 ## What stays out
 

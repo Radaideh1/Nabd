@@ -49,6 +49,9 @@ The parts for sensors, boards, displays and networks and their order are in [iot
 Radio and industrial links: SX1276 and SX1262 (LoRa), Bluetooth between boards and with a phone, MFRC522 (RFID), NEO-6M (GPS),
 infrared receiver with remote, MAX485 and a Modbus sensor, MCP2515 and SN65HVD230 (CAN), W5500 (Ethernet).
 
+Power: a lithium cell, TP4056, solar cell, LM2596, MT3608, MAX17048, a fuse that recovers (PTC), TVS diode, voltage supervisor.
+Simulation, Power report tells what each part takes and how long the battery lasts.
+
 ## Digital parts still missing
 
 | Part | Why |

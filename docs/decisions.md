@@ -905,3 +905,14 @@ General teaching models. What they leave out:
 - The CAN controller of the ESP32 is a library over serial port 1 to the transceiver, not a part of the interpreter:
   the wires must still be right, and the interpreter stays small. The price is that `Serial1` is taken while it runs.
 - RS-485 is real pulses on two nets, so the direction pins DE and RE matter as on a real board.
+
+## 93. Power
+
+- A battery is a source in line with a very large capacitor. So it runs empty without a new element in the solver. Its curve is a straight line from 4.2 to 3.0 V.
+- A switching converter is calculated with mean values: a steady output, and an input current set from the last solution (85 % of the power arrives).
+  It works only in the circuit with boards or converters, which then runs at the speed of the wall.
+- A board takes typical currents for its state. They are not measured values of one development board, and the report says so.
+- The report measures: it adds up current times time. The life of a battery is its capacity divided by the mean current, as one calculates it by hand.
+  A lower voltage at the end, self-discharge and temperature are left out.
+- While every board is in a deep sleep, the simulated time runs a hundred times faster.
+- A part must not switch itself by a voltage that its switching changes at once. The charger did, and the solver stood still.

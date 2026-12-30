@@ -262,6 +262,12 @@ Network:
 
 ## What is different from a real board
 
+- Sleep: `esp_sleep_enable_timer_wakeup`, `esp_sleep_enable_ext0_wakeup`, `esp_deep_sleep_start`, `esp_deep_sleep`,
+  `esp_light_sleep_start` and `esp_sleep_get_wakeup_cause` work. After a deep sleep the program starts again, and only
+  `RTC_DATA_ATTR` variables keep their values. Not there: wake by touch or by several pins, and `gpio_hold_en`.
+- Power: a board takes 45 mA awake, about 145 mA with the radio on, 0.8 mA in light and 10 µA in deep sleep, at 3.3 V, plus what
+  its pins give. These are values of the chip and its module; a development board takes some mA more. Untick "USB cable"
+  in the Board panel to feed it at 5V/VIN or 3V3. It stops below 2.6 V and starts again at 2.9 V.
 - Radio: LoRa modules stand along a line. The slider "Distance" says where, and what gets lost comes from a fixed series,
   so the same circuit gives the same result. Real walls, antennas and other users of the band are not there.
 - CAN is moved frame by frame, not bit by bit: no arbitration or error counters. All nodes of one bus join CANH to CANH and CANL to CANL.
