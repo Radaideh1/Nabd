@@ -205,8 +205,53 @@ private:
   std::string_view trouble_;
 };
 
+// VCC GND CTX CRX CANH CANL: the transceiver beside the CAN controller of the ESP32.
+// The controller itself is in driver/twai.h, which speaks to it at 1 MBd on CTX
+// and CRX: 'S' and the speed, or 'F' and a frame of 13 bytes; back come 'F' and a
+// frame, 'A' (somebody has it) or 'N' (nobody answered).
+class Sn65hvd230 : public SerialDevice {
+public:
+  Sn65hvd230() : SerialDevice({2, 3, 1000000}) {}
+
+  std::optional<Waves> sent() override { return std::exchange(out_, std::nullopt); }
+  void delivered(const World &w, bool anyone) override { say(w, std::string(1, anyone ? 'A' : 'N')); }
+  bool hearsBus(double speed) const override { return std::abs(rate_ - speed) < 1; }
+  void hear(const World &w, const Waves &waves, double, double) override {
+    if (hearsBus(waves.hertz)) say(w, 'F' + waves.bytes);
+  }
+
+protected:
+  void take(const World &w, std::uint8_t byte) override {
+    message_ += static_cast<char>(byte);
+    if (message_[0] == 'S' && message_.size() == 2) {
+      rate_ = 25000.0 * static_cast<std::uint8_t>(message_[1]);
+      message_.clear();
+    } else if (message_[0] == 'F' && message_.size() == 14) {
+      if (rate_ > 0) {
+        const bool extended = (message_[2] & 8) != 0;
+        const int data = std::min(message_[5] & 15, 8);
+        Waves waves;
+        waves.hertz = rate_, waves.bytes = message_.substr(1), waves.wired = true;
+        waves.airtime = static_cast<Nanoseconds>(std::llround(((extended ? 67 : 47) + 8 * data) / rate_ * 1e9));
+        out_ = std::move(waves);
+      }
+      message_.clear();
+    } else if (message_[0] != 'S' && message_[0] != 'F') {
+      message_.clear();
+    }
+    timer_ = w.now + kMillisecond; // what is left of a broken message is forgotten
+  }
+  void ring(const World &, Nanoseconds) override { message_.clear(); }
+
+private:
+  std::string message_;
+  double rate_ = 0;
+  std::optional<Waves> out_;
+};
+
 } // namespace
 
+std::unique_ptr<Device> makeSn65hvd230(std::uint64_t) { return std::make_unique<Sn65hvd230>(); }
 std::unique_ptr<Device> makeMax485(std::uint64_t) { return std::make_unique<Max485>(); }
 std::unique_ptr<Device> makeModbusSensor(std::uint64_t) { return std::make_unique<ModbusSensor>(); }
 std::unique_ptr<Device> makeMcp2515(std::uint64_t) { return std::make_unique<Mcp2515>(); }

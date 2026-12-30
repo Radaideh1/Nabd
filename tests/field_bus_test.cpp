@@ -47,3 +47,32 @@ TEST_CASE("a board gets an address over a cable with a W5500", "[ethernet]") {
             {{18, 10}, {19, 11}, {23, 12}, {5, 13}});
   CHECK(s.numbers() == std::vector<double>{1, 1});
 }
+
+TEST_CASE("the CAN controller of the ESP32 talks with an MCP2515", "[can]") {
+  test::Bench b;
+  // SN65HVD230: VCC GND CTX CRX CANH CANL
+  b.part("sn65hvd230", {1, 0, 10, 11, 30, 31});
+  b.part("mcp2515", {2, 0, 20, 21, 22, 23, io::Circuit::kOpen, 30, 31});
+  const io::ItemId a = b.board(
+      "#include <driver/twai.h>\n"
+      "void setup() { Serial.begin(2000000);\n"
+      "twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(GPIO_NUM_5, GPIO_NUM_4, TWAI_MODE_NORMAL);\n"
+      "twai_timing_config_t t = TWAI_TIMING_CONFIG_500KBITS(); twai_filter_config_t f = TWAI_FILTER_CONFIG_ACCEPT_ALL();\n"
+      "twai_driver_install(&g, &t, &f); twai_start(); delay(50);\n"
+      "twai_message_t m; m.identifier = 0x123; m.data_length_code = 2; m.data[0] = 42; m.data[1] = 7;\n"
+      "Serial.println(twai_transmit(&m, pdMS_TO_TICKS(100))); }\n"
+      "void loop() { twai_message_t m; if (twai_receive(&m, 10) == ESP_OK) { Serial.print(m.identifier, HEX); Serial.print(' '); Serial.println(m.data[0]); } }",
+      {{-1, 0}, {-2, 1}, {5, 10}, {4, 11}});
+  const io::ItemId c = b.board(
+      "#include <mcp2515.h>\nMCP2515 can(5);\n"
+      "void setup() { Serial.begin(2000000); can.reset(); can.setBitrate(CAN_500KBPS); can.setNormalMode(); }\n"
+      "void loop() { can_frame f; if (can.readMessage(&f) == MCP2515::ERROR_OK) { Serial.print(f.can_id, HEX); Serial.print(' '); Serial.println(f.data[0]);\n"
+      "f.can_id = 0x45; f.data[0]++; can.sendMessage(&f); } delay(2); }",
+      {{-1, 0}, {-2, 2}, {18, 20}, {19, 21}, {23, 22}, {5, 23}});
+  b.start();
+  b.run(0.4);
+  for (const io::ItemId id : {a, c})
+    if (const auto &error = b.boards.machine(id)->error()) FAIL("line " << error->line << ": " << error->text);
+  CHECK(b.output(c) == "123 42\r\n");
+  CHECK(b.output(a) == "0\r\n45 43\r\n");
+}

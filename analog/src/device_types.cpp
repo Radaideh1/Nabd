@@ -106,6 +106,7 @@ constexpr Measure kTransceiver[] = {{"Supply", 0, 1}, {"RO", 5, 1}, {"DI", 2, 1}
 constexpr Measure kFieldSensor[] = {{"Supply", 0, 1}, {"A", 2, 1}, {"B", 3, 1}, {"Current", 0}};
 constexpr Measure kCan[] = {{"Supply", 0, 1}, {"CS", 5, 1}, {"CANH", 7, 1}, {"CANL", 8, 1}, {"Current", 0}};
 constexpr Measure kCable[] = {{"Supply", 0, 1}, {"SCK", 2, 1}, {"CS", 5, 1}, {"Current", 0}};
+constexpr Measure kBusDriver[] = {{"Supply", 0, 1}, {"CRX", 3, 1}, {"CANH", 4, 1}, {"CANL", 5, 1}, {"Current", 0}};
 constexpr Measure kParallel[] = {{"Supply", 1, 0}, {"V0", 2, 0}, {"RS", 3, 0}, {"E", 5, 0}, {"Light", 14}};
 constexpr Measure kDigits[] = {{"Supply", 2, 3}, {"CLK", 0, 3}, {"DIO", 1, 3}, {"Current", 2}};
 constexpr Measure kStrip[] = {{"Supply", 0, 1}, {"Current", 0}};
@@ -419,6 +420,7 @@ constexpr PartType kTypes[] = {
     {.id = "modbussensor", .pins = 4, .parameters = kModbusAddress, .build = buildDriving<10>, .setting = Setting::Slider, .load = voltageLoad<1>, .measures = kFieldSensor, .quantity = kWarmth, .more = kMoreHumidity, .needsSupply = true},
     {.id = "mcp2515", .pins = 9, .build = buildDriving<10>, .load = voltageLoad<1>, .measures = kCan, .needsSupply = true},
     {.id = "w5500", .pins = 6, .build = buildDriving<130>, .load = voltageLoad<1>, .measures = kCable, .needsSupply = true},
+    {.id = "sn65hvd230", .pins = 6, .build = buildSerial<10>, .load = voltageLoad<1>, .measures = kBusDriver, .needsSupply = true},
     {.id = "ssd1306", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "sh1106", .pins = 4, .parameters = kOledAddress, .build = buildModule<10000, true>, .load = voltageLoad<1>, .measures = kOnBus, .needsSupply = true},
     {.id = "st7735", .pins = 8, .build = buildColourful<165000>, .load = voltageLoad<1>, .measures = kColourful, .needsSupply = true},

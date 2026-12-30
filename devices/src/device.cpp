@@ -84,6 +84,7 @@ constexpr DeviceType kTypes[] = {
     {.id = "modbussensor", .lowest = 4.5, .highest = 30, .supply = 0, .ground = 1, .make = makeModbusSensor},
     {.id = "mcp2515", .lowest = 3.0, .highest = 5.5, .supply = 0, .ground = 1, .listens = 0b110100, .make = makeMcp2515, .spi = {2, 4, 3, 5}, .bus = 7},
     {.id = "w5500", .lowest = 3.0, .highest = 5.5, .supply = 0, .ground = 1, .listens = 0b110100, .make = makeW5500, .spi = {2, 4, 3, 5}},
+    {.id = "sn65hvd230", .lowest = 3.0, .highest = 3.6, .supply = 0, .ground = 1, .listens = 0b100, .make = makeSn65hvd230, .uart = {2, 3}, .bus = 4},
     {.id = "hx711", .lowest = 2.6, .highest = 5.5, .supply = 0, .ground = 1, .listens = 1 << 3, .make = makeHx711},
     {.id = "flowsensor", .lowest = 4.5, .highest = 18, .supply = 0, .ground = 2, .make = makeFlow},
     contacts("encoder", 4, makeEncoder, true),

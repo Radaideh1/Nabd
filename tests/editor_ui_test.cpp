@@ -116,7 +116,7 @@ TEST_CASE("the palette finds and places components", "[ui]") {
       for (int row = 0; row < tree->topLevelItem(i)->childCount(); ++row) count += !tree->topLevelItem(i)->child(row)->isHidden();
     return count;
   };
-  CHECK(visible() == 395 + 4 * 6 + 20); // and six gates each with 3, 4, 6 and 8 inputs, and the lab kit
+  CHECK(visible() == 396 + 4 * 6 + 20); // and six gates each with 3, 4, 6 and 8 inputs, and the lab kit
   QTest::keyClicks(search, "or");
   QTest::keyClick(search, Qt::Key_Return);
   REQUIRE(w.doc().components.size() == 1);
