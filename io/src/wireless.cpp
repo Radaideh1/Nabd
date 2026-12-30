@@ -98,6 +98,12 @@ public:
       return next ? static_cast<std::int64_t>(next->first | (next->second ? std::uint64_t{1} << 48 : 0)) : -1;
     }
     case What::Waiting: return n_.frameWaits(id_) ? 1 : 0;
+    case What::Cable: {
+      const std::vector<net::Router> all = n_.heard(id_);
+      if (all.empty()) return 0;
+      n_.join(id_, all.front().name, all.front().password, at);
+      return 1;
+    }
     case What::BleProperties: n_.bluetooth().setProperties(id_, static_cast<int>(a), static_cast<int>(b)); return 0;
     case What::BleAdvertise: n_.bluetooth().advertise(id_, a != 0); return 0;
     case What::BleScan: return static_cast<std::int64_t>(n_.bluetooth().advertising().size());

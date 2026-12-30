@@ -37,3 +37,13 @@ TEST_CASE("two boards send frames over CAN", "[can]") {
   CHECK(b.output(a) == "0\r\n0\r\n");
   CHECK(b.output(c) == "0\r\n123 42 7\r\n");
 }
+
+TEST_CASE("a board gets an address over a cable with a W5500", "[ethernet]") {
+  test::Station s;
+  s.add("w5500", {1, 0, 10, 11, 12, 13});
+  s.part("router", {}, {}, 1.0); // switched on
+  s.program("#include <Ethernet.h>\nbyte mac[] = {2, 0, 0, 0, 0, 1};", "Ethernet.init(5);",
+            "int ok = Ethernet.begin(mac); Serial.println(); Serial.print(ok); Serial.print(' '); Serial.println(Ethernet.linkStatus()); delay(100);",
+            {{18, 10}, {19, 11}, {23, 12}, {5, 13}});
+  CHECK(s.numbers() == std::vector<double>{1, 1});
+}

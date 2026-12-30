@@ -49,3 +49,4 @@
 #define __NET_BLE_PEER 46
 #define __NET_BLE_NOTIFY 47
 #define __NET_BLE_SERVICES 48
+#define __NET_CABLE 49

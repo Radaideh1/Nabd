@@ -158,6 +158,8 @@ constexpr Module kMax485{"MAX485", "485", kDriverPins, 0, kPairPins};
 constexpr Module kModbusSensor{"Modbus", "T/H", kPowerPins, 2, kPairPins};
 constexpr Module kMcp2515{"MCP2515", "CAN", kCanPins, 0, kCanWires};
 
+constexpr Module kW5500{"W5500", "LAN", kCardPins, 0};
+
 constexpr double kWide = 4; // half of it
 constexpr int rowY(int row, int rows) { return 2 * row - (rows - 1); }
 
@@ -321,6 +323,7 @@ void addModuleSymbols(std::vector<Symbol> &all) {
       symbol<kMax485>(more, "max485", QT_TRANSLATE_NOOP("Symbols", "MAX485 driver for RS-485"), "analog iot module uart serial rs485 modbus differential"),
       symbol<kModbusSensor>(more, "modbussensor", QT_TRANSLATE_NOOP("Symbols", "Temperature sensor with Modbus"), "analog iot sensor rs485 rtu industrial humidity"),
       symbol<kMcp2515>(more, "mcp2515", QT_TRANSLATE_NOOP("Symbols", "MCP2515 CAN controller"), "analog iot module spi can bus car tja1050"),
+      symbol<kW5500>(more, "w5500", QT_TRANSLATE_NOOP("Symbols", "W5500 Ethernet"), "analog iot module spi network cable lan wired"),
       symbol<kMcp3008>(more, "mcp3008", QT_TRANSLATE_NOOP("Symbols", "MCP3008 voltage inputs"), "analog iot chip spi adc converter analog 10 bit"),
       symbol<kMcp4725>(more, "mcp4725", QT_TRANSLATE_NOOP("Symbols", "MCP4725 voltage output"), "analog iot module i2c dac converter analog 12 bit"),
       symbol<kIna219>(more, "ina219", QT_TRANSLATE_NOOP("Symbols", "INA219 current and voltage"), "analog iot sensor module i2c power battery"),

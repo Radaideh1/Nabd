@@ -212,3 +212,33 @@ std::unique_ptr<Device> makeModbusSensor(std::uint64_t) { return std::make_uniqu
 std::unique_ptr<Device> makeMcp2515(std::uint64_t) { return std::make_unique<Mcp2515>(); }
 
 } // namespace devices
+
+namespace devices {
+namespace {
+
+// VCC GND SCK MISO MOSI CS. Of the W5500 only what tells that it is there: the
+// sockets of a program go over the network of the simulator.
+class W5500 : public SpiBytes {
+public:
+  W5500() : SpiBytes({2, 4, 3, 5}) {}
+
+protected:
+  void begin(const World &) override { count_ = 0, address_ = 0; }
+  std::uint8_t take(const World &, std::uint8_t byte) override {
+    if (count_ < 2) address_ = address_ << 8 | byte;
+    ++count_;
+    // After the address and the control byte comes the data: the version register
+    // says 4, and PHYCFGR says that a cable with 100 Mbit/s is there.
+    const int at = address_ + count_ - 3;
+    return count_ < 3 ? 0 : at == 0x39 ? 0x04 : at == 0x2E ? 0xBF : 0;
+  }
+
+private:
+  int count_ = 0, address_ = 0;
+};
+
+} // namespace
+
+std::unique_ptr<Device> makeW5500(std::uint64_t) { return std::make_unique<W5500>(); }
+
+} // namespace devices

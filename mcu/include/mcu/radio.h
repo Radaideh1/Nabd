@@ -53,6 +53,7 @@ public:
     BlePeer = 46,   // text: value a of the other side
     BleNotify = 47, // value a
     BleServices = 48, // text: services that id a offers
+    Cable = 49,       // joins the first router by wire; 0 if there is none
   };
   struct Frame {
     std::uint64_t from = 0, to = 0;
