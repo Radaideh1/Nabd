@@ -33,6 +33,7 @@ template <int Milli> double mostCurrent(const Part &, const PartResult &r) {
 
 std::span<const PartType> sensorTypes();
 std::span<const PartType> outputTypes(); // and switches, relay and fuse
+std::span<const PartType> powerTypes();  // batteries, chargers, converters, protection
 std::span<const PartType> analogChipTypes();
 std::span<const PartType> boardTypes();
 std::span<const PartType> deviceTypes(); // sensors that talk to a program

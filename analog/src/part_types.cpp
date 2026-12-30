@@ -170,7 +170,7 @@ double chosen(const Part &part, std::size_t slider) {
 std::span<const PartType> partTypes() {
   static const std::vector<PartType> all = [] {
     std::vector<PartType> types(std::begin(kTypes), std::end(kTypes));
-    for (const auto more : {outputTypes(), sensorTypes(), analogChipTypes(), boardTypes(), deviceTypes(), motorTypes(), networkTypes()}) types.insert(types.end(), more.begin(), more.end());
+    for (const auto more : {outputTypes(), sensorTypes(), analogChipTypes(), boardTypes(), deviceTypes(), motorTypes(), networkTypes(), powerTypes()}) types.insert(types.end(), more.begin(), more.end());
     return types;
   }();
   return all;

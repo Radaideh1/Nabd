@@ -73,3 +73,84 @@ TEST_CASE("a board stops when its supply is too low", "[power]") {
   b.run(0.05);
   CHECK(b.output(a) == "up\r\n");
 }
+
+TEST_CASE("a battery runs empty as its charge is taken", "[power]") {
+  test::Bench b;
+  const std::size_t cell = b.part("lipo", {1, 0}, {0.001, 100}); // 1 mAh, full
+  b.part("resistor", {1, 0}, {420});
+  b.part("ground", {0});
+  b.start();
+  const analog::PartType &type = *analog::findPartType("lipo");
+  const auto percent = [&] { return *type.reading(b.circuit.analogParts[cell], b.analog.solution().parts.at(cell)); };
+  b.run(0.001);
+  CHECK_THAT(b.volts(1), WithinAbs(4.2, 0.01));
+  // 3.6 coulombs at 4.2 V / 420 ohm = 10 mA, falling with the voltage: after
+  // 100 s, U = 4.2 V * exp(-t / (R C)) with C = 3 F.
+  b.run(100);
+  CHECK_THAT(b.volts(1), WithinAbs(4.2 * std::exp(-100 / (420.1 * 3)), 0.01));
+  CHECK(percent() < 80);
+  CHECK(percent() > 60);
+}
+
+TEST_CASE("a charger fills a battery with its current and stops at 4.2 V", "[power]") {
+  test::Bench b;
+  b.part("vsource", {1, 0}, {5});
+  b.part("tp4056", {1, 0, 2, 0}, {0.5});
+  const std::size_t cell = b.part("lipo", {2, 0}, {0.001, 20});
+  b.part("ground", {0});
+  b.start();
+  b.run(0.01);
+  CHECK_THAT(std::abs(b.analog.solution().parts.at(cell).currents.at(0)), WithinAbs(0.5, 0.03));
+  b.run(20);
+  CHECK_THAT(b.volts(2), WithinAbs(4.2, 0.06));
+  CHECK(std::abs(b.analog.solution().parts.at(cell).currents.at(0)) < 0.02);
+}
+
+TEST_CASE("a solar cell gives current with light, a supervisor tells a low supply", "[power]") {
+  test::Bench b;
+  const std::size_t sun = b.part("solar", {1, 0}, {}, 1);
+  const std::size_t load = b.part("resistor", {1, 0}, {10});
+  b.part("supervisor", {3, 0, 2}, {});
+  const std::size_t source = b.part("vsource", {3, 0}, {3.3});
+  b.part("resistor", {3, 2}, {10000});
+  b.part("ground", {0});
+  b.start();
+  b.run(0.01);
+  CHECK_THAT(b.volts(1), WithinAbs(2.0, 0.05)); // 200 mA into 10 ohm
+  CHECK(b.volts(2) > 3.2);
+  b.set(sun, 0.5);
+  b.circuit.analogParts[source].values = {2.5};
+  b.apply();
+  b.run(0.01);
+  CHECK_THAT(b.volts(1), WithinAbs(1.0, 0.05));
+  CHECK(b.volts(2) < 0.1);
+  CHECK(load > 0);
+}
+
+TEST_CASE("a fuse that recovers opens with too much current and closes again", "[power]") {
+  test::Bench b;
+  b.part("vsource", {1, 0}, {5});
+  b.part("polyfuse", {1, 2}, {0.5});
+  const std::size_t load = b.part("resistor", {2, 0}, {2}); // 2.2 A
+  b.part("ground", {0});
+  b.start();
+  b.run(0.01);
+  CHECK(b.volts(2) > 4);
+  b.run(2);
+  CHECK(b.volts(2) < 0.1);
+  b.circuit.analogParts[load].values = {1000};
+  b.apply();
+  b.run(10);
+  CHECK(b.volts(2) > 4.9);
+}
+
+TEST_CASE("a suppressor cuts off a voltage that is too high", "[power]") {
+  test::Bench b;
+  b.part("vsource", {1, 0}, {12});
+  b.part("resistor", {1, 2}, {100});
+  b.part("tvs", {2, 0}, {6});
+  b.part("ground", {0});
+  b.start();
+  b.run(0.01);
+  CHECK_THAT(b.volts(2), WithinAbs(6.0, 0.15));
+}
