@@ -32,6 +32,13 @@ constexpr Parameter kBipolar[] = {{"Current gain", "", 100, 1, 1e5, false, "The 
 constexpr const char *kSquareLaw = "Beyond the threshold the current is K / 2 × (VGS - threshold)², as long as VDS is large enough.";
 constexpr Parameter kNmos[] = {{"Threshold voltage", "V", 2, 0.1, 20}, {"K", "A/V²", 0.1, 1e-6, 1e3, false, kSquareLaw}, {"Highest current", "A", 1, 1e-3, 1e3}};
 constexpr Parameter kPmos[] = {{"Threshold voltage", "V", -2, -20, -0.1}, {"K", "A/V²", 0.1, 1e-6, 1e3, false, kSquareLaw}, {"Highest current", "A", 1, 1e-3, 1e3}};
+constexpr Parameter kNjfet[] = {{"Pinch-off voltage", "V", -3, -20, -0.1, false, "At this voltage from gate to source no current flows."}, {"IDSS", "A", 10e-3, 1e-6, 10, false, "The current with the gate at the source."}, {"Highest current", "A", 50e-3, 1e-3, 1e3}};
+constexpr Parameter kPjfet[] = {{"Pinch-off voltage", "V", 3, 0.1, 20, false, "At this voltage from gate to source no current flows."}, {"IDSS", "A", 10e-3, 1e-6, 10, false, "The current with the gate at the source."}, {"Highest current", "A", 50e-3, 1e-3, 1e3}};
+constexpr Parameter kTransformer[] = {{"Primary inductance", "H", 1, 1e-6, 1e3, true},
+                                      {"Turns ratio", "", 10, 1e-3, 1e3, true, "Turns of the primary for one of the secondary: 10 makes a tenth of the voltage."},
+                                      {"Coupling", "", 0.999, 0.1, 0.9999, false, "The share of the field that passes through both windings."},
+                                      {"Primary resistance", "\u03a9", 1, 1e-3, 1e6}, {"Secondary resistance", "\u03a9", 0.1, 1e-3, 1e6}};
+constexpr Measure kTransformerMeasures[] = {{"V1", 0, 1}, {"V2", 2, 3}, {"I1", 0}, {"I2", 2}};
 constexpr Measure kBipolarMeasures[] = {{"VBE", 0, 2}, {"VCE", 1, 2}, {"IB", 0}, {"IC", 1}};
 constexpr Measure kFieldMeasures[] = {{"VGS", 0, 2}, {"VDS", 1, 2}, {"ID", 1}};
 
@@ -84,6 +91,27 @@ void buildField(const Part &p, Builder &b) {
   p.values[0] > 0 ? addDiode(b, 2, 1, 0.7, 1, 0.1) : addDiode(b, 1, 2, 0.7, 1, 0.1);
 }
 
+// Pin 0 is the gate, 1 the drain, 2 the source. The channel conducts at 0 V and
+// closes at the pinch-off voltage: a square law like that of the MOSFET, behind
+// a gate whose voltage is shifted. The gate makes a diode to both ends.
+template <bool P> void buildJfet(const Part &p, Builder &b) {
+  constexpr double kSign = P ? -1 : 1;
+  const double pinch = std::abs(p.values[0]), shift = kSign * (pinch + 1);
+  const std::uint32_t gate = b.innerNode();
+  b.voltage(gate, 0, shift);
+  b.channel(gate, 1, 2, {kSign, 2 * p.values[1] / (pinch * pinch), 0.002});
+  b.resistor(0, 2, 1e12);
+  for (const std::uint32_t end : {1u, 2u}) P ? addDiode(b, end, 0, 0.7, 1, 1) : addDiode(b, 0, end, 0.7, 1, 1);
+}
+// Pins 0 and 1 are the primary, 2 and 3 the secondary; 0 and 2 go up together.
+void buildTransformer(const Part &p, Builder &b) {
+  const std::uint32_t first = b.innerNode(), second = b.innerNode();
+  b.resistor(0, first, p.values[3]);
+  b.resistor(2, second, p.values[4]);
+  b.coupled(first, 1, p.values[0], second, 3, p.values[0] / (p.values[1] * p.values[1]), p.values[2]);
+  b.resistor(3, 1, 1e9); // no insulation is perfect, and the secondary has a voltage without a ground
+}
+
 void buildContact(const Part &p, Builder &b) {
   if (p.setting != 0) b.join(0, 1);
 }
@@ -132,6 +160,9 @@ constexpr PartType kTypes[] = {
     {"pnp", 3, kBipolar, buildBipolar<true>, Setting::None, nullptr, "", pinLoad<1>, kBipolarMeasures},
     {"nmos", 3, kNmos, buildField, Setting::None, nullptr, "", pinLoad<2>, kFieldMeasures},
     {"pmos", 3, kPmos, buildField, Setting::None, nullptr, "", pinLoad<2>, kFieldMeasures},
+    {"njfet", 3, kNjfet, buildJfet<false>, Setting::None, nullptr, "", pinLoad<2>, kFieldMeasures, {}, {}, true},
+    {"pjfet", 3, kPjfet, buildJfet<true>, Setting::None, nullptr, "", pinLoad<2>, kFieldMeasures, {}, {}, true},
+    {"transformer", 4, kTransformer, buildTransformer, Setting::None, nullptr, "", nullptr, kTransformerMeasures},
     {"battery", 2, kBattery, buildBattery},
     {"vsource", 2, kVoltage, buildVoltage},
     {"isource", 2, kCurrent, buildCurrent},

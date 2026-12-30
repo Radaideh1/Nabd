@@ -59,6 +59,7 @@ struct Element {
   int pinC = kInner;
   Node d = kNoNode; // of transfers: c and d are the voltage that decides
   std::size_t curve = 0;
+  double mutual = 0;               // of coupled inductors: the current also rises with the voltage from c to d, this much for each volt second
   double offset = 0;               // of channels: added to the voltage of the gate
   double point = 0, gatePoint = 0; // the voltages at which the curve was last looked at
   struct Tangent {
@@ -157,6 +158,19 @@ public:
   void inductor(std::uint32_t a, std::uint32_t b, double henries) override {
     add(Element::Kind::Inductor, a, b, henries);
     list.back().store = stores++;
+  }
+  // Each winding is an inductor with its leakage, whose current also rises with
+  // the voltage of the other one.
+  void coupled(std::uint32_t a1, std::uint32_t b1, double henries1, std::uint32_t a2, std::uint32_t b2, double henries2, double coupling) override {
+    const double free = 1 - coupling * coupling, mutual = -coupling / (std::sqrt(henries1 * henries2) * free);
+    const auto winding = [&](std::uint32_t a, std::uint32_t b, double henries, std::uint32_t c, std::uint32_t d) {
+      inductor(a, b, henries * free);
+      list.back().c = current_[c];
+      list.back().d = current_[d];
+      list.back().mutual = mutual;
+    };
+    winding(a1, b1, henries1, a2, b2);
+    winding(a2, b2, henries2, a1, b1);
   }
   void diode(std::uint32_t anode, std::uint32_t cathode, const Diode &diode) override {
     add(Element::Kind::Diode, anode, cathode, 0);
@@ -508,7 +522,7 @@ bool Shape::fits(const Elements &next) {
   for (std::size_t i = 0; i < now.list.size(); ++i) {
     const Element &e = now.list[i], &to = next.list[i];
     if (e.kind != to.kind || e.part != to.part || e.pinA != to.pinA || e.pinB != to.pinB || e.pinC != to.pinC || !isAt(e.a, to.a) || !isAt(e.b, to.b) || !isAt(e.c, to.c) || !isAt(e.d, to.d)) return false;
-    if (e.wave != to.wave || e.store != to.store || e.curve != to.curve || e.shareA != to.shareA || e.shareB != to.shareB || e.shareC != to.shareC || e.inside != to.inside) return false;
+    if (e.mutual != to.mutual || e.wave != to.wave || e.store != to.store || e.curve != to.curve || e.shareA != to.shareA || e.shareB != to.shareB || e.shareC != to.shareC || e.inside != to.inside) return false;
     if (e.a == e.b && e.value != to.value) return false;
   }
   return true;
@@ -593,6 +607,8 @@ std::optional<std::int64_t> Simulator::State::nextEdge() {
 
 // The equations of an area without its curved elements. Over `length` a capacitor changes
 // by length * i / C and an inductor by length * v / L.
+// With `length` below 0 nothing changes any more: the equations of the operating
+// point, where no current goes into a capacitor and no voltage is over a winding.
 std::vector<double> Simulator::State::matrixOf(const Area &area, double length) {
   const Node ground = wires->find(kGround);
   const std::size_t size = area.size;
@@ -614,11 +630,20 @@ std::vector<double> Simulator::State::matrixOf(const Area &area, double length) 
     }
     if (e->a != ground) matrix[column[e->a] * size + e->column] += 1;
     if (e->b != ground) matrix[column[e->b] * size + e->column] -= 1;
+    if (length < 0 && e->stores()) {
+      // A trace of each, so that no node and no loop is left loose.
+      const bool capacitor = e->kind == Element::Kind::Capacitor;
+      add(e->column, e->a, capacitor ? kLeak : 1);
+      add(e->column, e->b, capacitor ? -kLeak : -1);
+      matrix[e->column * size + e->column] -= capacitor ? 1 : 1e-6;
+      continue;
+    }
     const double weight = e->kind == Element::Kind::Inductor ? length / e->value : 1;
     add(e->column, e->a, weight);
     add(e->column, e->b, -weight);
     if (e->kind == Element::Kind::Capacitor) matrix[e->column * size + e->column] -= length / e->value;
     if (e->kind == Element::Kind::Inductor) matrix[e->column * size + e->column] -= 1;
+    if (e->mutual != 0) add(e->column, e->c, length * e->mutual), add(e->column, e->d, -length * e->mutual);
   }
   return matrix;
 }
@@ -848,8 +873,11 @@ void Simulator::State::takeStores(const Area &area, double length) {
     } else {
       const double a = e->a == ground ? 0 : area.x[column[e->a]], b = e->b == ground ? 0 : area.x[column[e->b]];
       slope[e->store] = (a - b) / e->value;
+      if (e->mutual != 0) slope[e->store] += e->mutual * ((e->c == ground ? 0 : area.x[column[e->c]]) - (e->d == ground ? 0 : area.x[column[e->d]]));
     }
     newStores[e->store] = base[e->store] + length * slope[e->store];
+    // A capacitor that empties for long reaches numbers too small to calculate with.
+    if (std::abs(newStores[e->store]) < 1e-30) newStores[e->store] = slope[e->store] = 0;
   }
 }
 
@@ -1192,6 +1220,104 @@ bool Simulator::step(double until, bool exactly, std::span<const Limit> limits) 
     s.publish();
     return true;
   }
+}
+
+std::vector<std::complex<double>> Simulator::response(std::size_t source, std::uint32_t plus, std::uint32_t minus, std::span<const double> hertz) const {
+  const State &live = *state_;
+  State s;
+  s.parts = live.parts;
+  s.netCount = live.netCount;
+  s.moved = live.moved;
+  if (plus >= s.netCount || minus >= s.netCount) return {};
+  s.stores.assign(Elements(s.parts, s.netCount, s.moved).stores, 0);
+  s.analyse();
+  if (!s.solution.faults.empty()) return {};
+
+  const Node ground = s.wires->find(kGround);
+  const Node high = s.wires->find(plus + 1), low = s.wires->find(minus + 1);
+  for (Area &area : s.areas) {
+    const Element *in = nullptr;
+    for (const Element *e : area.elements)
+      if (e->part == source && e->fixesVoltage() && !in) in = e;
+    if (!in) continue;
+    if (!area.solved) return {};
+    const auto inArea = [&](Node n) { return std::find(area.nodes.begin(), area.nodes.end(), n) != area.nodes.end(); };
+    // A node elsewhere stands still; one that hangs in the air has no answer.
+    for (const Node n : {high, low})
+      if (n != ground && !inArea(n) && std::none_of(s.areas.begin(), s.areas.end(), [n](const Area &other) {
+            return other.solved && std::find(other.nodes.begin(), other.nodes.end(), n) != other.nodes.end();
+          }))
+        return {};
+
+    const std::size_t size = area.size;
+    if (area.curved) {
+      std::fill(area.right.begin(), area.right.end(), 0.0);
+      for (const Element *e : area.elements) {
+        if (e->kind == Element::Kind::Voltage) area.right[e->column] = e->value;
+        if (e->kind == Element::Kind::Wave) area.right[e->column] = e->wave.offset;
+        if (e->kind != Element::Kind::Current) continue;
+        if (e->a != ground) area.right[s.column[e->a]] -= e->value;
+        if (e->b != ground) area.right[s.column[e->b]] += e->value;
+      }
+      const std::vector<double> still = s.matrixOf(area, -1);
+      if (!s.solveCurved(area, still)) return {};
+    }
+
+    // Real and imaginary part are unknowns of their own: [A -B; B A].
+    std::vector<double> real = s.matrixOf(area, 0), imaginary(size * size, 0);
+    const auto add = [&](std::vector<double> &matrix, std::size_t row, Node n, double value) {
+      if (n != ground) matrix[row * size + s.column[n]] += value;
+    };
+    for (const Element *e : area.elements) {
+      if (e->stores()) {
+        const std::size_t row = e->column;
+        std::fill_n(real.begin() + static_cast<std::ptrdiff_t>(row * size), size, 0.0);
+        if (e->kind == Element::Kind::Capacitor) real[row * size + row] = -1;
+        else {
+          add(real, row, e->a, 1 / e->value);
+          add(real, row, e->b, -1 / e->value);
+          if (e->mutual != 0) add(real, row, e->c, e->mutual), add(real, row, e->d, -e->mutual);
+        }
+      }
+      if (!e->isCurved()) continue;
+      const Element::Tangent &t = e->tangent;
+      const auto stamp = [&](Node at, double share, double leaks) {
+        if (at == ground) return;
+        add(real, s.column[at], e->a, share * t.slope + leaks);
+        add(real, s.column[at], e->b, -share * (t.slope + t.gateSlope) - leaks);
+        if (t.gateSlope != 0) add(real, s.column[at], e->c, share * t.gateSlope);
+      };
+      stamp(e->a, e->shareA, kLeak);
+      stamp(e->b, e->shareB, -kLeak);
+      if (e->shareC != 0) stamp(e->c, e->shareC, 0);
+    }
+
+    std::vector<std::complex<double>> answer;
+    std::vector<double> both(4 * size * size), right(2 * size, 0.0), x;
+    right[in->column] = 1;
+    for (const double frequency : hertz) {
+      const double turning = 2 * std::numbers::pi * frequency;
+      std::fill(imaginary.begin(), imaginary.end(), 0.0);
+      for (const Element *e : area.elements) {
+        if (e->kind == Element::Kind::Capacitor) add(imaginary, e->column, e->a, turning * e->value), add(imaginary, e->column, e->b, -turning * e->value);
+        if (e->kind == Element::Kind::Inductor) imaginary[e->column * size + e->column] = -turning;
+      }
+      for (std::size_t row = 0; row < size; ++row)
+        for (std::size_t c = 0; c < size; ++c) {
+          const double a = real[row * size + c], b = imaginary[row * size + c];
+          both[row * 2 * size + c] = a;
+          both[row * 2 * size + size + c] = -b;
+          both[(size + row) * 2 * size + c] = b;
+          both[(size + row) * 2 * size + size + c] = a;
+        }
+      LinearSystem system;
+      if (!system.factor(both, 2 * size) || !system.solve(right, x)) return {};
+      const auto at = [&](Node n) { return n == ground || !inArea(n) ? std::complex<double>() : std::complex<double>(x[s.column[n]], x[size + s.column[n]]); };
+      answer.push_back(at(high) - at(low));
+    }
+    return answer;
+  }
+  return {};
 }
 
 Solution solve(std::span<const Part> parts, std::uint32_t netCount) {

@@ -45,6 +45,9 @@ public:
   virtual void voltage(std::uint32_t plus, std::uint32_t minus, const Wave &wave) = 0;
   virtual void capacitor(std::uint32_t a, std::uint32_t b, double farads) = 0; // empty at the start
   virtual void inductor(std::uint32_t a, std::uint32_t b, double henries) = 0; // without current at the start
+  // Two inductors in one field, such as the windings of a transformer. A current
+  // that rises into `a1` makes `a2` positive against `b2`. `coupling` is below 1.
+  virtual void coupled(std::uint32_t a1, std::uint32_t b1, double henries1, std::uint32_t a2, std::uint32_t b2, double henries2, double coupling) = 0;
   virtual void diode(std::uint32_t anode, std::uint32_t cathode, const Diode &diode) = 0;
   // Half of a bipolar transistor. All of the current passes the emitter side of
   // the junction, but this share of it goes over the collector, and only the

@@ -3,6 +3,7 @@
 
 #include "analog/part_type.h"
 
+#include <complex>
 #include <cstddef>
 #include <memory>
 #include <span>
@@ -75,6 +76,14 @@ public:
   void remember();
   void goBack();
   const Solution &solution() const; // at time()
+
+  // The frequency response of the circuit as it stands: what the voltage from
+  // `plus` to `minus` is for 1 V of the voltage source in part `source`, at each
+  // of these frequencies, while all other sources stand still. Curved parts are
+  // replaced by their slopes at the operating point, which is where the circuit
+  // rests with the sources at their middle. So this is the answer to a small
+  // signal. Empty if there is no such answer. The circuit is not moved.
+  std::vector<std::complex<double>> response(std::size_t source, std::uint32_t plus, std::uint32_t minus, std::span<const double> hertz) const;
 
 private:
   struct State;

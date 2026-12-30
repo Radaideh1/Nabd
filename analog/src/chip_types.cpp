@@ -70,6 +70,42 @@ void buildDarlingtons(const Part &p, Builder &b) {
   }
 }
 
+// The timer of the 555. A capacitor inside remembers the output: the trigger
+// fills it, the threshold empties it, and reset empties it at once. Contacts
+// that follow it drive the output and the discharge pin.
+void buildTimer(const Part &, Builder &b) {
+  enum : std::uint32_t { kGnd, kTrigger, kOutput, kReset, kControl, kThreshold, kDischarge, kSupply };
+  const std::uint32_t third = b.innerNode(), one = b.innerNode(), high = b.innerNode(), memory = b.innerNode(), top = b.innerNode();
+  b.resistor(kSupply, kControl, 5e3);
+  b.resistor(kControl, third, 5e3);
+  b.resistor(third, kGnd, 5e3);
+  for (const std::uint32_t pin : {kTrigger, kThreshold, kOutput, kDischarge}) b.resistor(pin, kGnd, 1e9);
+  b.resistor(kReset, kSupply, 1e6); // an open reset does nothing
+  b.voltage(one, kGnd, 1);
+  b.voltage(top, kGnd, 3);
+  // Each comparison is a voltage of about 1 V for no and 3 V for yes, on a small
+  // capacitor, so that it does not jump. Contacts see only the size of a voltage,
+  // so "no" stays well above 0 V.
+  const auto compare = [&](std::uint32_t plus, std::uint32_t minus) {
+    const std::uint32_t x = addAmplified(b, plus, minus, kGnd, top, 1, 0);
+    b.capacitor(x, kGnd, 0.1e-12);
+    return x;
+  };
+  const std::uint32_t low = b.innerNode();
+  b.voltage(low, kGnd, 0.7);
+  const std::uint32_t set = compare(third, kTrigger), clear = compare(kThreshold, kControl), stop = compare(low, kReset);
+  b.capacitor(memory, kGnd, 100e-12);
+  b.resistor(memory, kGnd, 1e12);
+  b.contact(set, kGnd, 2, 1.8, one, memory, 1e3, false);      // the trigger wins over the threshold
+  b.contact(clear, kGnd, 2, 1.8, memory, kGnd, 10e3, false);
+  b.contact(stop, kGnd, 2, 1.8, memory, kGnd, 10, false);     // and reset over both
+  b.voltage(kSupply, high, 1.5); // the output stays this far below the supply
+  b.contact(memory, kGnd, 0.6, 0.4, high, kOutput, 10, false);
+  b.contact(memory, kGnd, 0.6, 0.4, kOutput, kGnd, 10, true);
+  b.contact(memory, kGnd, 0.6, 0.4, kDischarge, kGnd, 10, true);
+}
+constexpr Measure kTimerMeasures[] = {{"VCC", 7, 0}, {"TRIG", 1, 0}, {"THR", 5, 0}, {"Out", 2, 0}, {"Out", 2}};
+
 double darlingtonLoad(const Part &, const PartResult &r) {
   double most = 0;
   for (std::size_t pin = 9; pin < r.currents.size(); ++pin) most = std::max(most, r.currents[pin]);
@@ -90,6 +126,7 @@ void buildAdjustable(const Part &, Builder &b) {
 const PartType kTypes[] = {
     {.id = "opamp", .pins = 5, .build = buildAmplifier, .load = mostCurrent<40>, .measures = kAmplifierMeasures, .needsSupply = true},
     {.id = "comparator", .pins = 5, .build = buildComparator, .load = mostCurrent<20>, .measures = kAmplifierMeasures, .needsSupply = true},
+    {.id = "timer555", .pins = 8, .build = buildTimer, .load = mostCurrent<200>, .measures = kTimerMeasures, .needsSupply = true},
     {.id = "optocoupler", .pins = 4, .parameters = kRatio, .build = buildCoupler, .load = mostCurrent<50>, .measures = kCouplerMeasures, .needsSupply = true},
     {.id = "uln2003", .pins = 16, .build = buildDarlingtons, .load = darlingtonLoad},
     {.id = "reg7805", .pins = 3, .build = buildRegulator<5000, 2000>, .load = mostCurrent<1000>, .measures = kRegulatorMeasures, .needsSupply = true},
