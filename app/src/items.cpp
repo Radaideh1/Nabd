@@ -3,6 +3,7 @@
 
 #include "analog/part_type.h"
 #include "analog/value_text.h"
+#include "io/boards.h"
 #include "io/wireless.h"
 #include "symbols.h"
 #include "value_style.h"
@@ -49,6 +50,8 @@ QString caption(const io::Component &c) {
       if (part->parameters[i].important || c.values[i] != part->parameters[i].standard) values << QString::fromStdString(analog::formatValue(c.values[i], part->parameters[i].unit));
   const QString name = QString::fromStdString(c.label);
   QString value = values.join(", ");
+  if (io::findBoard(c.type))
+    value = !c.values.empty() && c.values[0] < 0.5 ? QCoreApplication::translate("Symbols", "no USB") : QString();
   if (io::findNetworkPart(c.type)) // it shows its values itself
     value = c.type == "router" && !c.values.empty() && c.values[0] < 0.5 ? QCoreApplication::translate("Symbols", "no Internet") : QString();
   if ((c.type == "ds1307" || c.type == "ds3231") && !values.isEmpty() && c.values.size() == 5) { // the date at which it begins

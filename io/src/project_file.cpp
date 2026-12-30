@@ -121,7 +121,8 @@ std::vector<std::uint8_t> fromBase64(const std::string &text, const std::string 
 }
 
 void checkAnalog(Component &c, const analog::PartType &type, const Json &value, const std::string &where) {
-  if (!type.parameters.empty()) {
+  // Boards of earlier files have no values: they were always on the USB cable.
+  if (!type.parameters.empty() && !(findBoard(type.id) && !value.contains("values"))) {
     const Json &values = arrayField(value, "values", where);
     if (values.size() != type.parameters.size()) fail(where, "\"values\" has the wrong length");
     for (std::size_t i = 0; i < values.size(); ++i) {

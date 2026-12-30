@@ -91,6 +91,7 @@ public:
   Nanoseconds time() const;
   // Until then nothing happens unless a level changes.
   Nanoseconds sleepsUntil() const;
+  int sleeping() const; // 0: awake, 1: light sleep, 2: deep sleep
 
   const Board &board() const;
   const PinState &pin(int number) const; // of board().pins

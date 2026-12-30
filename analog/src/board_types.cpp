@@ -41,6 +41,24 @@ template <const Shape &S> void buildBoard(const Part &p, Builder &b) {
   b.ground(ground);
   for (const std::uint32_t pin : S.grounds)
     if (pin != kNone) b.ground(pin);
+  // Without the USB cable only what is wired to VIN or 3V3 feeds it, and the
+  // board takes its current from there.
+  const bool usb = p.values.empty() || p.values[0] > 0.5;
+  std::uint32_t rail = kNone;
+  if (!usb) {
+    rail = b.innerNode();
+    b.resistor(rail, ground, 1e6);
+    double amperes = 0;
+    for (const std::uint32_t pin : S.supplies)
+      if (pin != kNone && pin < p.drives.size() && p.drives[pin].kind == Kind::Current) amperes += p.drives[pin].amperes;
+    if (amperes != 0) b.current(rail, ground, amperes);
+    for (const std::uint32_t pin : S.inputs)
+      if (pin != kNone && p.nets[pin] != Part::kOpen) {
+        b.resistor(pin, ground, 1e6);
+        addRegulator(b, pin, ground, rail, kVolts, 0.3);
+        break;
+      }
+  }
   const auto source = [&](std::uint32_t pin, double volts, double ohms) {
     const std::uint32_t level = b.innerNode();
     b.voltage(level, ground, volts);
@@ -50,17 +68,22 @@ template <const Shape &S> void buildBoard(const Part &p, Builder &b) {
   for (std::uint32_t pin = 0; pin < S.pins; ++pin) {
     if (p.nets[pin] == Part::kOpen || isOneOf(pin, S.grounds)) continue;
     if (isOneOf(pin, S.inputs)) { // supplied over USB
+      if (!usb) continue;
       if (firstInput != kNone) {
         b.resistor(pin, firstInput, kCopperOhms);
         continue;
       }
       firstInput = pin;
-      const std::uint32_t usb = b.innerNode();
-      b.voltage(usb, ground, kUsbVolts);
-      addDiode(b, usb, pin, 0.3, 1, 0.2);
+      const std::uint32_t port = b.innerNode();
+      b.voltage(port, ground, kUsbVolts);
+      addDiode(b, port, pin, 0.3, 1, 0.2);
       continue;
     }
     if (isOneOf(pin, S.supplies)) {
+      if (!usb) {
+        b.resistor(pin, rail, kCopperOhms);
+        continue;
+      }
       if (firstSupply == kNone) source(pin, kVolts, kSupplyOhms);
       else b.resistor(pin, firstSupply, kCopperOhms);
       if (firstSupply == kNone) firstSupply = pin;
@@ -96,7 +119,9 @@ template <const Shape &S> double boardLoad(const Part &p, const PartResult &r) {
   return most;
 }
 
-template <const Shape &S> constexpr PartType board(std::string_view id) { return {id, S.pins, {}, buildBoard<S>, Setting::None, nullptr, "", boardLoad<S>}; }
+constexpr Parameter kPower[] = {{"USB cable", "", 1, 0, 1, false, "1: the computer supplies the board. 0: only what is wired to VIN or 3V3"}};
+
+template <const Shape &S> constexpr PartType board(std::string_view id) { return {id, S.pins, kPower, buildBoard<S>, Setting::None, nullptr, "", boardLoad<S>}; }
 
 constexpr PartType kTypes[] = {
     board<kEsp32>("esp32"),   board<kEsp32S3>("esp32s3"), board<kEsp32C3>("esp32c3"),

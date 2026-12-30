@@ -93,6 +93,7 @@ struct Variable {
   bool isStatic = false;
   bool isPrivate = false, isProtected = false; // of a field
   bool isExtern = false; // it is made somewhere else
+  bool isKept = false;   // RTC_DATA_ATTR: it stays during a deep sleep
 };
 
 struct Statement;

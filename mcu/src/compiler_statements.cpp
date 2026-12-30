@@ -319,6 +319,7 @@ void Compiler::global(const Variable &v) {
   if (const std::string owner = ownerOf(v.name); !owner.empty()) return staticField(v, owner);
   findConstantOf(v, s);
   s.address = reserveStatic(s.type);
+  if (v.isKept) program_->kept.emplace_back(s.address, s.type->size());
   add(v.name, s, v.line);
   if (v.start) fill({s.type, Value::Where::Static, s.address}, *v.start);
   else init({s.type, Value::Where::Static, s.address}, v.line);

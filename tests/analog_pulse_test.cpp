@@ -19,7 +19,7 @@ constexpr std::uint32_t kOpen = Part::kOpen;
 constexpr std::uint32_t kGpio4 = 25, kGpio34 = 3;
 
 Part board(std::uint32_t pin, std::uint32_t net, Drive drive) {
-  Part p{findPartType("esp32"), {}, 0, std::vector<std::uint32_t>(30, kOpen), std::vector<Drive>(30)};
+  Part p{findPartType("esp32"), {1}, 0, std::vector<std::uint32_t>(30, kOpen), std::vector<Drive>(30)};
   p.nets[pin] = net;
   p.nets[13] = 0;
   p.drives[pin] = drive;

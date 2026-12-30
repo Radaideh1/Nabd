@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "io/boards.h"
 #include "io/circuit.h"
 
 #include <algorithm>
@@ -106,11 +107,15 @@ Circuit findCircuit(const Document &doc, const core::Registry &registry) {
   for (const auto &[id, component] : doc.components) {
     const analog::PartType *type = analog::findPartType(component.type);
     if (!type) continue;
-    if (component.values.size() != type->parameters.size()) throw std::invalid_argument("component " + std::to_string(id) + " has the wrong number of values");
+    // A board without values is on the USB cable, as in earlier files.
+    std::vector<double> values = component.values;
+    if (values.empty() && findBoard(component.type))
+      for (const analog::Parameter &p : type->parameters) values.push_back(p.standard);
+    if (values.size() != type->parameters.size()) throw std::invalid_argument("component " + std::to_string(id) + " has the wrong number of values");
     double setting = 0;
     if (type->setting == analog::Setting::Switch) setting = component.params.initial == core::Logic::One ? 1 : 0;
     if (type->setting == analog::Setting::Slider && !component.params.data.empty()) setting = component.params.data[0] / 100.0;
-    circuit.analogParts.push_back({type, component.values, setting, netsOf(id)});
+    circuit.analogParts.push_back({type, std::move(values), setting, netsOf(id)});
     for (std::size_t i = 1; i < type->sliders(); ++i) circuit.analogParts.back().more.push_back(i < component.params.data.size() ? component.params.data[i] / 100.0 : type->quantityOf(i).start / 100.0);
     circuit.analogItems.push_back(id);
     circuit.analogWords.push_back({component.label, component.texts});

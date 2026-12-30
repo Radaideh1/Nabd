@@ -116,7 +116,7 @@ TEST_CASE("the pins of a board fit together in all layers", "[boards]") {
     std::vector<std::uint32_t> nets(part.pins);
     for (std::uint32_t pin = 0; pin < part.pins; ++pin) nets[pin] = pin + 1;
     analog::Simulator sim;
-    sim.setCircuit({{&part, {}, 0, nets}, {analog::findPartType("ground"), {}, 0, {0}}}, part.pins + 1);
+    sim.setCircuit({{&part, {1}, 0, nets}, {analog::findPartType("ground"), {}, 0, {0}}}, part.pins + 1);
     std::uint32_t grounds = 0;
     for (std::uint32_t pin = 0; pin < part.pins; ++pin) {
       CAPTURE(pin);

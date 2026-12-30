@@ -5,6 +5,7 @@
 #include "stored_data.h"
 #include "symbols.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDir>
@@ -78,7 +79,7 @@ void append(QPlainTextEdit &to, const QString &text, bool replacesLastLine = fal
 
 BoardPanel::BoardPanel(Editor &editor, Simulation &simulation, ProgramFiles &files, QWidget *parent)
     : QWidget(parent), editor_(editor), simulation_(simulation), files_(files), boards_(new QComboBox), file_(new QLabel), message_(new QLabel), choose_(new QPushButton(tr("Choose program..."))),
-      open_(new QPushButton), tabs_(new QTabWidget), output_(new QPlainTextEdit), talks_(new QPlainTextEdit), input_(new QLineEdit), send_(new QPushButton(tr("Send"))) {
+      open_(new QPushButton), usb_(new QCheckBox(tr("USB cable"))), tabs_(new QTabWidget), output_(new QPlainTextEdit), talks_(new QPlainTextEdit), input_(new QLineEdit), send_(new QPushButton(tr("Send"))) {
   boards_->setAccessibleName(tr("Board"));
   boards_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
   choose_->setToolTip(tr("Use a program from a file. It is loaded again whenever you save it."));
@@ -103,9 +104,11 @@ BoardPanel::BoardPanel(Editor &editor, Simulation &simulation, ProgramFiles &fil
   input_->setAccessibleName(tr("Text for the board"));
   auto *clear = new QPushButton(tr("Clear")), *clearTalks = new QPushButton(tr("Clear"));
 
+  usb_->setToolTip(tr("Without it the board needs a supply at 5V/VIN or 3V3, for example a battery."));
   auto *top = new QHBoxLayout;
   top->addWidget(boards_);
   top->addWidget(file_, 1);
+  top->addWidget(usb_);
   top->addWidget(choose_);
   top->addWidget(open_);
   auto *bottom = new QHBoxLayout;
@@ -134,6 +137,7 @@ BoardPanel::BoardPanel(Editor &editor, Simulation &simulation, ProgramFiles &fil
   layout->addWidget(tabs_, 1);
 
   connect(boards_, &QComboBox::activated, this, [this] { showBoard(boards_->currentData().toUInt()); });
+  connect(usb_, &QCheckBox::clicked, this, [this](bool plugged) { emit usbRequested(board_, plugged); });
   connect(choose_, &QPushButton::clicked, this, [this] { emit chooseRequested(board_); });
   connect(open_, &QPushButton::clicked, this, [this] { emit openRequested(board_, 0, {}); });
   connect(message_, &QLabel::linkActivated, this, [this](const QString &link) { emit openRequested(board_, link.section(' ', 0, 0).toInt(), link.section(' ', 1)); }); // line and file
@@ -191,6 +195,10 @@ void BoardPanel::updateBoards() {
 void BoardPanel::updateState() {
   const Simulation::Program *program = simulation_.program(board_);
   for (QWidget *w : std::initializer_list<QWidget *>{choose_, open_, input_, send_}) w->setEnabled(program != nullptr);
+  const auto component = editor_.document().components.find(board_);
+  const bool isBoard = component != editor_.document().components.end() && io::findBoard(component->second.type);
+  usb_->setVisible(isBoard);
+  if (isBoard) usb_->setChecked(component->second.values.empty() || component->second.values[0] > 0.5);
   const auto setText = [](auto *widget, const QString &text) {
     if (widget->text() != text) widget->setText(text); // this runs for every frame
   };

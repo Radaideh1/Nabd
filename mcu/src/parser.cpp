@@ -122,7 +122,7 @@ private:
   // --- Types ---
 
   void skipIgnored() {
-    while (now().kind == TKind::Name && kIgnored.contains(now().text)) ++at_;
+    while (now().kind == TKind::Name && kIgnored.contains(now().text)) kept_ = kept_ || now().text == "RTC_DATA_ATTR", ++at_;
   }
   bool startsType(std::size_t ahead = 0) const {
     while (now(ahead).kind == TKind::Name && (kIgnored.contains(now(ahead).text) || now(ahead).text == "const" || now(ahead).text == "constexpr" || now(ahead).text == "static")) ++ahead;
@@ -149,6 +149,7 @@ private:
       } else if (name == "extern" && isExtern) {
         *isExtern = true;
       } else if (kIgnored.contains(name) || ((name == "struct" || name == "enum") && word.empty())) {
+        kept_ = kept_ || name == "RTC_DATA_ATTR";
         continue;
       } else if (name == "unsigned" || name == "signed") {
         sign = name;
@@ -881,6 +882,7 @@ private:
   }
 
   // The rest after type and name of the first one.
+  bool kept_ = false; // RTC_DATA_ATTR was read
   template <typename List> void variables(List &list, const TypeName &base, Declarator first, bool isStatic, bool isExtern = false) {
     for (Declarator d = std::move(first);;) {
       Variable v{d.line, std::move(d.type), std::move(d.name), std::move(d.sizes), nullptr, isStatic};
@@ -896,12 +898,13 @@ private:
         if (!isObject && v.start->parts.size() == 1 && v.sizes.empty()) v.start = std::move(v.start->parts[0]);
       }
       v.isExtern = isExtern && !v.start;
+      v.isKept = kept_;
       if constexpr (std::is_same_v<List, std::deque<Variable>>) {
         add(Tree::Item::Kind::Variable, list.size());
         if (v.type.isConst && v.start && v.sizes.empty() && v.type.pointers == 0) learn(v.name, *v.start);
       }
       list.push_back(std::move(v));
-      if (!accept(",")) return;
+      if (!accept(",")) return void(kept_ = false);
       d = declarator(base, "a variable");
     }
   }

@@ -245,7 +245,7 @@ void Compiler::checkAccess(bool isPrivate, bool isProtected, const Record *owner
 
 void Compiler::unknown(const std::string &name, int line) const {
   if (const std::string_view header = headerOf(name); !header.empty()) fail(line, name + " needs its library. Write at the top: #include <" + std::string(header) + ">");
-  for (const char *later : {"hallRead", "esp_deep_sleep_start"})
+  for (const char *later : {"hallRead"})
     if (name == later) fail(line, name + " is not available in the simulator yet.");
   if (name == "Serial2") fail(line, "The " + std::string(board_.name) + " has no Serial2. Use Serial1 with any two pins: Serial1.begin(9600, SERIAL_8N1, rx, tx);");
   std::string best;

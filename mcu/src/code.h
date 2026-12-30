@@ -72,6 +72,7 @@ enum class Op : std::uint8_t {
   CallVirtual, // object, values -> result; `value`: how many values, and 256 times where the class is in the object; `count`: which function
   Return,     // with a value on the stack or without
   Library,    // function `value` of the library
+  Woke,       // after a deep sleep: gives the variables of RTC_DATA_ATTR back
   Repeat,     // after each loop()
 };
 
@@ -109,6 +110,7 @@ struct Program {
   std::vector<std::string> files = {}; // names of the files after the main one
   std::vector<Cell> constants = {};
   std::vector<Procedure> procedures = {}; // number 0 is where it begins
+  std::vector<std::pair<std::uint32_t, std::uint32_t>> kept = {}; // address and bytes of the variables of RTC_DATA_ATTR
   std::vector<std::uint8_t> memory = {};  // from kFirstAddress on, at the start
   std::uint32_t firstText = 0;       // addresses from here on cannot be changed
   std::vector<std::string> kinds = {};    // of the values for printf()

@@ -43,6 +43,7 @@ std::shared_ptr<Program> Compiler::run() {
   }
   started_ = true;
   const std::size_t more = emit(Op::Fit, 0, Form::I64); // or a call, see below
+  if (!program_->kept.empty()) emit(Op::Woke, 0);
   emit(Op::Call, 0, Form::None, static_cast<std::int32_t>(setup->number));
   const std::size_t again = here();
   emit(Op::Call, 0, Form::None, static_cast<std::int32_t>(loop->number));

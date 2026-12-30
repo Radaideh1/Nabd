@@ -145,7 +145,7 @@ int main(int argc, char **argv) {
     else if (test.more == gas) nets[22] = kOpen, nets[24] = 16, nets[23] = 15;                  // GPIO 16, 17
     else if (sensor && sensor->pins == 3) nets[19] = nets[16] = kOpen;
     else nets[22] = kOpen;
-    c.analogParts.push_back({analog::findPartType("esp32"), {}, 0, nets});
+    c.analogParts.push_back({analog::findPartType("esp32"), {1}, 0, nets});
     c.analogParts.push_back({analog::findPartType("resistor"), {test.filtered ? 10e3 : 220.0}, 0, {1, 2}});
     if (test.filtered) c.analogParts.push_back({analog::findPartType("capacitor"), {1e-6}, 0, {2, 0}});
     else c.analogParts.push_back({analog::findPartType("lightdiode"), {2, 0.03}, 0, {2, 0}});

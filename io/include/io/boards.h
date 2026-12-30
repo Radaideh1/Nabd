@@ -27,6 +27,7 @@ struct BoardType {
   std::uint32_t enable;      // the pin that holds the processor in reset, or kNoEnable
   int led;                   // number of the pin with a plain LED on the board, or kNoGpio
   bool ledOnLow = false;     // it lights while the pin is LOW
+  std::uint32_t volts3 = 0, volts5 = 0; // the pins of its supply
   static constexpr std::uint32_t kNoEnable = UINT32_MAX;
 };
 inline constexpr int kNoGpio = -1;
@@ -72,6 +73,10 @@ public:
   Wireless &wireless() { return *wireless_; }
   const Wireless &wireless() const { return *wireless_; }
 
+  // What a board takes now, at 3.3 V: the processor with its radio, and its pins.
+  double current(ItemId item) const;
+  bool allAsleep() const; // every board that runs is in a deep sleep
+
   // Whether a sensor has the voltage that it needs; empty for all other parts.
   std::optional<bool> hasPower(ItemId item) const;
   // How far a servo or a stepper motor has turned, in degrees with the clock.
@@ -116,7 +121,12 @@ private:
     std::vector<bool> levels = {}; // of each pin
     bool radio = false;       // its program could use it
     unsigned opened = 0;      // so many serial ports are already checked
-    bool mustStart() const { return type->enable < levels.size() && held == levels[type->enable]; }
+    bool usb = true;          // else its current comes from what is wired to it
+    bool powered = true;
+    bool stale = false;       // the current that it takes changed
+    double amperes = 0;       // taken at 3.3 V
+    bool holds() const { return !powered || (type->enable < levels.size() && !levels[type->enable]); }
+    bool mustStart() const { return held != holds(); }
     bool active() const { return !held && (!ended || stopped); }
     double time() const { return start + static_cast<double>(machine->time()) * 1e-9; }
   };

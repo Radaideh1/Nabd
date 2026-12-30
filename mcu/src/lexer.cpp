@@ -270,6 +270,8 @@ public:
       if (all_.find(word) != std::string_view::npos) library("__flash.h");
     for (const std::string_view word : {"configTime", "configTzTime", "getLocalTime", "struct tm", "time_t", "strftime", "localtime", "gmtime", "mktime"})
       if (all_.find(word) != std::string_view::npos) library("time.h");
+    for (const std::string_view word : {"esp_sleep", "esp_deep_sleep", "esp_light_sleep", "ESP_SLEEP"})
+      if (all_.find(word) != std::string_view::npos) library("esp_sleep.h");
     if (mentions("Print") && mentions("Serial")) library("HardwareSerial.h"); // so that Serial is an object that can be a Print &
     for (const std::string_view word : {"std::sort", "std::swap", "std::reverse", "std::fill", "std::find", "std::count", "std::min_element", "std::max_element"})
       if (all_.find(word) != std::string_view::npos) library("std/algorithm.h");

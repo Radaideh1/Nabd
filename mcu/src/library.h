@@ -33,6 +33,7 @@ enum class Lib : std::uint16_t {
   Remark,
   Net, NetText, NetString, NetSend, NetRead, NetFrame, NetTake, // __net.h
   New, Delete, Allocate, AllocateClear, Reallocate, Storage, Closure, CheckIndex, Fail, // memory while the program runs
+  SleepTimer, SleepPin, SleepStart, SleepDone, SleepCause, // esp_sleep.h
   Restart, FreeHeap, // the last one
 };
 

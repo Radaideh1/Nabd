@@ -122,6 +122,7 @@ MainWindow::MainWindow(QWidget *parent)
   tabifyDockWidget(boardDock_, networkDock_);
   connect(board_, &BoardPanel::chooseRequested, this, &MainWindow::chooseProgram);
   connect(board_, &BoardPanel::openRequested, this, &MainWindow::openProgram);
+  connect(board_, &BoardPanel::usbRequested, this, [this](io::ItemId board, bool plugged) { scene_->setValues(board, {plugged ? 1.0 : 0.0}); });
   // Back from the other program, in case a change was missed.
   connect(qApp, &QGuiApplication::applicationStateChanged, files_, [this](Qt::ApplicationState state) {
     if (state == Qt::ApplicationActive) files_->readAll();

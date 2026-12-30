@@ -84,7 +84,7 @@ std::uint64_t bits(std::int64_t v) { return static_cast<std::uint64_t>(v); }
 
 // What the program waits for.
 struct Wait {
-  enum class Kind : std::uint8_t { None, Time, Pulse, Port, ReadString, ReadUntil, ReadWhole, ReadReal, Take, Put, Notice } kind = Kind::None;
+  enum class Kind : std::uint8_t { None, Time, Pulse, Port, ReadString, ReadUntil, ReadWhole, ReadReal, Take, Put, Notice, Wake } kind = Kind::None;
   Nanoseconds until = 0;
   int pin = 0, phase = 0; // the number of a port, or of a pulse: before it, until it starts, until it ends
   bool level = false;
@@ -171,6 +171,13 @@ struct Machine::State {
   Nanoseconds toneEnds = kNever; // the first one
   std::array<Timer, 8> timers{};
   std::array<std::int64_t, 16> duties{};
+  // --- Sleep ---
+  int power = 0; // 0: awake, 1: light sleep, 2: deep sleep
+  std::int64_t wakeAfter = 0; // microseconds; 0: no timer
+  int wakeGpio = -1, wakeCause = 0;
+  bool wakeLevel = false;
+  std::vector<std::uint8_t> retained; // RTC_DATA_ATTR over a deep sleep
+
   bool byPin = false; // ledcWrite() takes a pin, since version 3 of the ESP32 package
   int writeBits = 8, readBits = kAdcBits;
   double writeFrequency = 1000;
@@ -995,6 +1002,10 @@ struct Machine::State {
     using Kind = Wait::Kind;
     if (w.kind == Kind::None) return false;
     if (time >= w.until) return true;
+    if (w.kind == Kind::Wake) {
+      const Pin *p = w.pin >= 0 ? find(w.pin) : nullptr;
+      return p && p->level == w.level;
+    }
     if (w.kind == Kind::Port) return !inputOf(w.pin).empty();
     if (w.kind == Kind::Notice) return w.phase == 0 ? t.isNoticed : t.notice != 0;
     if (w.kind != Kind::Take && w.kind != Kind::Put) return false;
@@ -1005,6 +1016,7 @@ struct Machine::State {
   void finishWait() {
     using Kind = Wait::Kind;
     const Wait w = wait;
+    if (w.kind == Kind::Wake) wakeCause = time >= w.until ? 4 : 2;
     if (w.kind == Kind::Pulse) return endPulse(0);
     if (w.kind >= Kind::ReadString && w.kind <= Kind::ReadReal) return void(finishRead(true));
     wait = {};
@@ -1360,6 +1372,15 @@ void Machine::State::execute(Nanoseconds until, std::uint64_t &budget) {
         library(i);
         if (changed || asking >= 0 || transfer || wait.kind != Wait::Kind::None || !pending.empty() || reschedule) return;
         s = cells.data() + top, at_ = ip, now = time;
+        break;
+      }
+      case Op::Woke: {
+        std::size_t at = 0;
+        for (const auto &[from, bytes] : program->kept) {
+          if (at + bytes > retained.size()) break;
+          std::copy_n(retained.begin() + at, bytes, memory.begin() + (from - kFirstAddress));
+          at += bytes;
+        }
         break;
       }
       case Op::Repeat:
@@ -2050,7 +2071,39 @@ void Machine::State::library(const Instruction &i) {
     transfer = std::move(next);
     return;
   }
+  case Lib::SleepTimer: wakeAfter = whole(0); break;
+  case Lib::SleepPin: wakeGpio = static_cast<int>(whole(0)), wakeLevel = whole(1) != 0; break;
+  case Lib::SleepStart: {
+    const bool deep = whole(0) != 0;
+    power = deep ? 2 : 1;
+    if (deep) {
+      // The pins let go; the one that wakes keeps its pull.
+      Pin *const wake = wakeGpio >= 0 ? find(wakeGpio) : nullptr;
+      std::optional<Pin> kept;
+      if (wake) kept = *wake;
+      pinsOff();
+      if (wake) *wake = *kept;
+      changed = true;
+      if (radio) radio->number(time, Radio::What::Reset, 0, 0);
+    }
+    changed = true;
+    wait = {};
+    wait.kind = Wait::Kind::Wake;
+    wait.until = wakeAfter > 0 ? time + wakeAfter * 1000 : kNever;
+    wait.pin = wakeGpio, wait.level = wakeLevel;
+    return;
+  }
+  case Lib::SleepDone:
+    power = 0;
+    changed = true;
+    if (whole(0) == 0) break;
+    retained.clear();
+    for (const auto &[from, bytes] : program->kept) retained.insert(retained.end(), memory.begin() + (from - kFirstAddress), memory.begin() + (from - kFirstAddress + bytes));
+    begin();
+    return;
+  case Lib::SleepCause: push(wakeCause); break;
   case Lib::Restart:
+    retained.clear(), wakeCause = 0, wakeAfter = 0, wakeGpio = -1;
     begin();
     return;
   case Lib::FreeHeap: push(static_cast<std::int64_t>(kHeapBytes - std::min<std::size_t>(heapBytes + textBytes, kHeapBytes))); break;
@@ -2275,6 +2328,8 @@ Nanoseconds Machine::sleepsUntil() const {
 }
 
 const Board &Machine::board() const { return state_->board; }
+int Machine::sleeping() const { return state_->power; }
+
 const PinState &Machine::pin(int number) const {
   static const PinState kNone;
   return number >= 0 && static_cast<std::size_t>(number) < state_->pins.size() ? state_->pins[static_cast<std::size_t>(number)].state : kNone;

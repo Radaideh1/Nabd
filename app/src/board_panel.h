@@ -8,6 +8,7 @@
 #include <QStringDecoder>
 #include <QWidget>
 
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -30,6 +31,7 @@ public:
 
 signals:
   void chooseRequested(io::ItemId board);
+  void usbRequested(io::ItemId board, bool plugged);
   void openRequested(io::ItemId board, int line, const QString &file = {});
 
 private:
@@ -47,6 +49,7 @@ private:
   QLabel *file_;
   QLabel *message_;
   QPushButton *choose_, *open_;
+  QCheckBox *usb_;
   QTabWidget *tabs_;
   QPlainTextEdit *output_, *talks_;
   QLineEdit *input_;

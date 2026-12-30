@@ -58,12 +58,12 @@ devices::Nanoseconds nanosecondsAt(double time) { return std::llround(time * 1e9
 
 const BoardType *findBoard(std::string_view part) {
   static const BoardType kTypes[] = {
-      {"esp32", mcu::esp32(), kEsp32Pins, 0, 2},
-      {"esp32s3", mcu::esp32s3(), kS3Pins, 2, kNoGpio},
-      {"esp32c3", mcu::esp32c3(), kC3Pins, 6, kNoGpio},
-      {"esp32c3mini", mcu::esp32c3mini(), kC3MiniPins, BoardType::kNoEnable, 8, true},
-      {"esp32c6", mcu::esp32c6(), kC6Pins, 1, kNoGpio},
-      {"esp32s2", mcu::esp32s2(), kS2Pins, 22, kNoGpio},
+      {"esp32", mcu::esp32(), kEsp32Pins, 0, 2, false, 29, 14},
+      {"esp32s3", mcu::esp32s3(), kS3Pins, 2, kNoGpio, false, 0, 20},
+      {"esp32c3", mcu::esp32c3(), kC3Pins, 6, kNoGpio, false, 1, 12},
+      {"esp32c3mini", mcu::esp32c3mini(), kC3MiniPins, BoardType::kNoEnable, 8, true, 5, 7},
+      {"esp32c6", mcu::esp32c6(), kC6Pins, 1, kNoGpio, false, 0, 13},
+      {"esp32s2", mcu::esp32s2(), kS2Pins, 22, kNoGpio, false, 0, 19},
   };
   const auto it = std::find_if(std::begin(kTypes), std::end(kTypes), [part](const BoardType &t) { return t.part == part; });
   return it == std::end(kTypes) ? nullptr : &*it;
@@ -114,7 +114,11 @@ void Boards::set(const Circuit &circuit, const Programs &programs, double now) {
     one.part = p;
     one.nets = circuit.analogParts[p].nets;
     one.opened = 0;
-    if (!one.machine) begin(one, now);
+    one.usb = circuit.analogParts[p].values.empty() || circuit.analogParts[p].values[0] > 0.5;
+    const bool fresh = !one.machine;
+    if (fresh) begin(one, now);
+    one.powered = one.usb || (!fresh && one.powered);
+    if (fresh) one.held = !one.powered;
   }
   boards_ = std::move(next);
 
@@ -138,7 +142,10 @@ void Boards::restart(double now) {
   air_.clear();
   frames_.clear();
   wireless_->restart();
-  for (One &one : boards_) begin(one, now);
+  for (One &one : boards_) {
+    begin(one, now);
+    one.powered = one.usb, one.held = !one.usb, one.amperes = 0;
+  }
   for (Gadget &g : devices_) {
     store(g);
     if (g.type->keeps == devices::DeviceType::Keeps::UntilReset) memories_.erase(g.item);
@@ -212,6 +219,7 @@ void Boards::drive(std::vector<analog::Part> &parts) const {
     std::vector<analog::Drive> &drives = parts.at(one.part).drives;
     drives.assign(one.nets.size(), {});
     if (one.held) continue;
+    if (!one.usb) drives[one.type->volts3] = {Kind::Current, 0, 0, 0, one.amperes};
     for (std::size_t pin = 0; pin < one.nets.size(); ++pin) {
       if (one.type->pins[pin] == kNoGpio || one.nets[pin] == Circuit::kOpen) continue;
       const mcu::PinState &state = one.machine->pin(one.type->pins[pin]);
@@ -335,6 +343,25 @@ void Boards::takeLevels(Gadget &g, const analog::Simulator &analog) {
 }
 
 void Boards::takeLevels(const analog::Simulator &analog) {
+  // Typical currents at 3.3 V of the chip and its module.
+  constexpr double kAwake = 0.045, kRadio = 0.1, kLight = 0.8e-3, kDeep = 10e-6;
+  for (One &one : boards_) {
+    const analog::Solution &solution = analog.solution();
+    if (!one.usb) {
+      const auto volts = [&](std::uint32_t pin) {
+        return pin < one.nets.size() && one.nets[pin] != Circuit::kOpen ? solution.voltages.at(one.nets[pin]).value_or(0) : 0.0;
+      };
+      // It starts at 2.9 V and stops below 2.6 V; VIN goes through the regulator.
+      const bool powered = std::max(volts(one.type->volts3), volts(one.type->volts5) - 0.3) > (one.powered ? 2.6 : 2.9);
+      one.powered = powered;
+    }
+    const int sleeping = one.machine->sleeping();
+    double amperes = one.held || one.holds() ? 0 : sleeping == 2 ? kDeep : sleeping == 1 ? kLight : one.radio ? kRadio : kAwake;
+    if (amperes > 0 && one.part < solution.parts.size())
+      for (std::size_t pin = 0; pin < one.nets.size() && pin < solution.parts[one.part].currents.size(); ++pin)
+        if (one.type->pins[pin] != kNoGpio) amperes += std::max(0.0, -solution.parts[one.part].currents[pin]);
+    if (std::abs(amperes - one.amperes) > 0.01 * one.amperes + 1e-6) one.amperes = amperes, one.stale = !one.usb;
+  }
   const analog::Solution &solution = analog.solution();
   for (Gadget &g : devices_) takeLevels(g, analog);
   if (wireless_->hasParts()) wireless_->takeSettings(analog.parts(), analog.time());
@@ -632,6 +659,7 @@ bool Boards::answer(double now, const analog::Simulator &analog) {
       changed = true;
       continue;
     }
+    changed = std::exchange(one.stale, false) || changed;
     if (one.held || !one.stopped || one.time() > now + 1e-10) continue;
     one.stopped = false;
     if (const mcu::Transfer *transfer = one.machine->transfer()) {
@@ -649,6 +677,15 @@ bool Boards::answer(double now, const analog::Simulator &analog) {
     }
   }
   return changed;
+}
+
+double Boards::current(ItemId item) const {
+  const auto one = std::find_if(boards_.begin(), boards_.end(), [item](const One &o) { return o.item == item; });
+  return one == boards_.end() ? 0 : one->amperes;
+}
+
+bool Boards::allAsleep() const {
+  return !boards_.empty() && std::all_of(boards_.begin(), boards_.end(), [](const One &one) { return one.held || one.machine->sleeping() == 2; });
 }
 
 mcu::Machine *Boards::machine(ItemId item) {
