@@ -3817,6 +3817,47 @@ void loop() {
   return d.doc;
 }
 
+// --- Power ---
+
+Document batteryNode() {
+  Drawing d;
+  const ItemId board = addBoard(d, {0, 0}, R"(// Awake for two seconds, then eight seconds of deep sleep.
+RTC_DATA_ATTR int times = 0;
+
+void setup() {
+  Serial.begin(115200);
+  times++;
+  Serial.printf("Awake for the %d. time\n", times);
+  delay(2000);
+  Serial.println("Sleeping");
+  Serial.flush();
+  esp_sleep_enable_timer_wakeup(8000000ULL);
+  esp_deep_sleep_start();
+}
+
+void loop() {
+}
+)");
+  d.doc.components.at(board).values = {0}; // no USB cable
+  const ItemId cell = addModule(d, "lipo", 16);
+  plusAndGround(d, board, cell, true);
+  return d.doc;
+}
+
+Document solarCharger() {
+  Drawing d;
+  const ItemId sun = d.addAnalog("solar", {0, 0}), charger = d.addAnalog("tp4056", {18, 0}), cell = d.addAnalog("lipo", {36, 0}, 0, {0.05, 20});
+  const ItemId meter = d.addAnalog("voltmeter", {48, 0}, 1, {}, "Cell"), ground = d.addAnalog("ground", {9, 12});
+  d.wire(sun, 0, charger, 0);
+  d.wire(sun, 1, charger, 1);
+  d.wire(charger, 2, cell, 0);
+  d.wire(charger, 3, cell, 1);
+  d.wire(cell, 0, meter, 0);
+  d.wire(cell, 1, meter, 1);
+  d.wire(charger, 1, ground, 0);
+  return d.doc;
+}
+
 const std::vector<Example> &examples() {
   static const char *const gates = QT_TRANSLATE_NOOP("Examples", "Gates");
   static const char *const memory = QT_TRANSLATE_NOOP("Examples", "Memory");
@@ -3838,6 +3879,7 @@ const std::vector<Example> &examples() {
   static const char *const opamps = QT_TRANSLATE_NOOP("Examples", "Electronics: op-amps");
   static const char *const series74 = QT_TRANSLATE_NOOP("Examples", "74 series");
   static const char *const series4000 = QT_TRANSLATE_NOOP("Examples", "4000 series");
+  static const char *const supplies = QT_TRANSLATE_NOOP("Examples", "Batteries and power");
   static const std::vector<Example> all = {
       {gates, QT_TRANSLATE_NOOP("Examples", "Clock with enable"),
        QT_TRANSLATE_NOOP("Examples", "The AND gate lets the clock through only while Enable is on. Click Enable, then change the clock speed."), gatedClock},
@@ -4065,6 +4107,10 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "Two wires, A and B, carry the question and the answer. Click along the sliders of the sensor."), modbusThermometer},
       {links, QT_TRANSLATE_NOOP("Examples", "Two boards on CAN"),
        QT_TRANSLATE_NOOP("Examples", "Each board has an MCP2515. CANH goes to CANH, CANL to CANL."), canTwoBoards},
+      {supplies, QT_TRANSLATE_NOOP("Examples", "A node that sleeps on its battery"),
+       QT_TRANSLATE_NOOP("Examples", "The board has no USB cable. Run, then open Simulation, Power report: it tells how long the battery lasts."), batteryNode},
+      {supplies, QT_TRANSLATE_NOOP("Examples", "Charging a battery with a solar cell"),
+       QT_TRANSLATE_NOOP("Examples", "A TP4056 charges a small cell. Move the slider of the solar cell to change the sunlight."), solarCharger},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),

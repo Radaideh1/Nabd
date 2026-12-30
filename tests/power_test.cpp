@@ -210,3 +210,17 @@ TEST_CASE("the report tells how long a node runs on its battery", "[power]") {
   REQUIRE_FALSE(meter.uses().empty());
   CHECK(meter.uses().front().item == a);
 }
+
+TEST_CASE("a solar cell charges a battery through a charger", "[power]") {
+  test::Bench b;
+  b.part("solar", {1, 0}, {}, 1);
+  b.part("tp4056", {1, 0, 2, 0}, {});
+  const std::size_t cell = b.part("lipo", {2, 0}, {0.05, 20});
+  b.part("voltmeter", {2, 0});
+  b.part("ground", {0});
+  b.start();
+  for (const analog::Fault &f : b.analog.solution().faults) WARN("fault " << static_cast<int>(f.kind));
+  b.run(1);
+  INFO("time " << b.analog.time() << " solar " << b.volts(1) << " V");
+  CHECK(b.analog.solution().parts.at(cell).currents.at(0) > 0.1); // into the plus
+}

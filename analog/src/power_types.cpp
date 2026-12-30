@@ -39,18 +39,17 @@ std::optional<double> charge(const Part &, const PartResult &r) {
 // A TP4056: a constant current until the cell is near 4.2 V, then it holds that
 // voltage. Pins: IN+, IN-, B+, B-.
 void buildCharger(const Part &p, Builder &b) {
-  const std::uint32_t held = b.innerNode(), drain = b.innerNode(), gate = b.innerNode(), on = b.innerNode(), cell = b.innerNode();
+  const std::uint32_t held = b.innerNode(), drain = b.innerNode(), gate = b.innerNode(), cell = b.innerNode();
   constexpr double kOver = 0.5;
   b.join(1, 3);
   b.resistor(0, 1, 1e5);
+  // With a weak input, like a solar cell, this gives what arrives.
   addRegulator(b, 0, 1, held, 4.21, 0.3);
   b.diode(held, drain, {0.1, 0.5, 1, 0.01}); // the cell never feeds the input
   b.resistor(drain, 1, 1e5);
-  b.resistor(cell, 2, 0.01);
+  b.resistor(cell, 2, 0.1);
   b.resistor(cell, 1, 1e5);
-  b.voltage(on, cell, 1 + kOver);
-  b.contact(0, 1, 4.5, 4.3, on, gate, 1, false); // it works only while supplied
-  b.resistor(gate, cell, 1e5);
+  b.voltage(gate, cell, 1 + kOver); // the most that flows is the charging current
   b.channel(gate, drain, cell, {1, 2 * p.values[0] / (kOver * kOver), 0.002});
 }
 
