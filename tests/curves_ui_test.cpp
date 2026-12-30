@@ -3,6 +3,7 @@
 #include "analog/part_type.h"
 #include "curves.h"
 #include "examples.h"
+#include "items.h"
 #include "ui_window.h"
 
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -314,4 +315,26 @@ TEST_CASE("the analog speed can be chosen", "[curves]") {
   w.window.scene().setValues(w.typed("sine"), {5, 50, 0});
   CHECK(w.sim.analogSpeed() == 0.02);
   CHECK(pace->itemText(0) == "Automatic: 20 ms");
+}
+
+TEST_CASE("a part with a curve of its voltage shows which side is +", "[curves]") {
+  Scope w;
+  w.open("Bridge rectifier");
+  const auto marked = [&](ItemId id) {
+    for (const QGraphicsItem *item : w.window.scene().items())
+      if (const auto *part = dynamic_cast<const ComponentItem *>(item); part && part->id() == id) return part->values().plusMarked;
+    throw std::runtime_error("not drawn");
+  };
+  const ItemId load = w.named("Load");
+  CHECK_FALSE(marked(load));
+  w.window.scene().select({load});
+  w.trigger("Show in the curves");
+  QApplication::processEvents();
+  CHECK(marked(load));
+  CHECK_FALSE(marked(w.named("Out"))); // a meter has its own sign
+  w.run(0.2);
+  w.screenshot("curves_plus");
+  w.trigger("Show in the curves");
+  QApplication::processEvents();
+  CHECK_FALSE(marked(load));
 }

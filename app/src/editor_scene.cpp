@@ -114,6 +114,8 @@ void EditorScene::updateValues() {
     simulation_.describe(id, values.chosen, values.moved, values.turn, values.currents);
     values.details = simulation_.details(id);
     values.faulty = simulation_.faulty(id);
+    if (item->pinCount() == 2 && simulation_.hasVoltageCurve(id))
+      if (const auto it = editor_.document().components.find(id); it != editor_.document().components.end()) values.plusMarked = it->second.type != "voltmeter";
     if (const auto *program = simulation_.program(id)) values.light = program->light, values.color = program->color;
     if (simulation_.hasPower(id) == true) values.light = 1, values.picture = simulation_.picture(id);
     if (const net::Widget *widget = simulation_.widget(id)) {

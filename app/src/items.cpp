@@ -15,6 +15,7 @@
 #include <QStyleOptionGraphicsItem>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace app {
@@ -169,10 +170,19 @@ void ComponentItem::paint(QPainter *g, const QStyleOptionGraphicsItem *option, Q
   symbol->draw(*g, component_.params, colors, state);
   g->restore();
 
-  // An open ring marks a pin that is not connected yet.
   const bool selected = option->state & QStyle::State_Selected;
   g->setBrush(colors.fill);
   const auto pins = symbol->pins(component_.params);
+  if (values_.plusMarked && !pins.empty()) { // beside pin 0; a cross looks the same however the part is turned
+    const QPointF pin(pins[0].position.x, pins[0].position.y);
+    const QPointF out = pin / std::hypot(pin.x(), pin.y());
+    const QPointF at = pin * 0.8 + QPointF(-out.y(), out.x()) * 0.9;
+    g->setPen(linePen(colors.line, 0.14));
+    g->drawLine(at - QPointF(0.35, 0), at + QPointF(0.35, 0));
+    g->drawLine(at - QPointF(0, 0.35), at + QPointF(0, 0.35));
+  }
+
+  // An open ring marks a pin that is not connected yet.
   for (std::size_t i = 0; i < pins.size(); ++i)
     if (i >= wired_.size() || !wired_[i]) {
       const std::optional<core::Logic> value = i < levels.size() ? std::optional(levels[i]) : std::nullopt;

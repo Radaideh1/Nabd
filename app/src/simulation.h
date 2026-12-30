@@ -133,6 +133,7 @@ public:
   // Records these from now on. Wires and parts that have no such value give gaps.
   void setProbes(const std::vector<Probe> &probes);
   const CurveLog &curves() const { return curves_; }
+  bool hasVoltageCurve(io::ItemId component) const;
 
   // Runs for this much time on the user's clock. Called by the timer.
   void advance(double seconds);

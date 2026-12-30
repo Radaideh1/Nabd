@@ -45,6 +45,7 @@ struct ComponentValues {
   std::optional<net::Widget> widget = {}; // of the dashboard
   double now = 0;                      // for a curve of the dashboard
   bool faulty = false;                 // it causes the fault that is reported
+  bool plusMarked = false;             // the curve of its voltage counts from here
   bool operator==(const ComponentValues &) const = default;
 };
 

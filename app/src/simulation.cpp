@@ -279,9 +279,17 @@ void Simulation::applySpeed() {
   curves_.setSpan(analogSpeed() / kSpansPerSecond);
 }
 
+bool Simulation::hasVoltageCurve(io::ItemId component) const {
+  for (const Probe &probe : curves_.probes())
+    if (probe.item == component && probe.quantity == Probe::Quantity::Voltage) return true;
+  return false;
+}
+
 void Simulation::setProbes(const std::vector<Probe> &probes) {
+  const std::vector<Probe> before = curves_.probes();
   curves_.setProbes(probes);
   takeProbeValues();
+  if (curves_.probes() != before) emit valuesChanged(); // the parts show their + side
 }
 
 void Simulation::takeProbeValues() {
