@@ -77,6 +77,8 @@ void network(io::Circuit &c) {
   add(c, "web_server", {});
   c.analogParts.back().setting = 1;
 }
+// SX1276 at GPIO 5 (CS), 18, 19, 23.
+void radio(io::Circuit &c) { add(c, "sx1276", {3, 0, 12, 13, 14, 4, kNone, kNone}); }
 #define JOIN "WiFi.begin(\"lab\", \"secret123\"); while (WiFi.status() != WL_CONNECTED) delay(10); "
 
 constexpr Case kCases[] = {
@@ -110,6 +112,7 @@ constexpr Case kCases[] = {
     {"MQTT messages all the time", "#include <WiFi.h>\n#include <PubSubClient.h>\nWiFiClient n; PubSubClient m(n); int i; void got(char *, byte *, unsigned int) { } void setup() { " JOIN "m.setServer(\"broker\", 1883); m.setCallback(got); m.connect(\"a\"); m.subscribe(\"a\"); } "
      "void loop() { m.loop(); m.publish(\"a\", String(i++).c_str()); }", false, nullptr, network},
     {"JSON from a web server all the time", "#include <HTTPClient.h>\n#include <ArduinoJson.h>\nfloat t; void setup() { " JOIN "} void loop() { HTTPClient h; h.begin(\"http://server/data\"); if (h.GET() == 200) { JsonDocument d; deserializeJson(d, h.getString()); t = d[\"temperature\"]; } h.end(); }", false, nullptr, network},
+    {"LoRa, a packet all the time", "#include <SPI.h>\n#include <LoRa.h>\nvoid setup() { LoRa.setPins(5, -1, -1); LoRa.begin(433E6); } void loop() { LoRa.beginPacket(); LoRa.print(\"21.5;40\"); LoRa.endPacket(); }", false, nullptr, radio},
     {"two tasks with a queue", "QueueHandle_t q; void a(void *p) { int i = 0; for (;;) { i++; xQueueSend(q, &i, portMAX_DELAY); vTaskDelay(1); } } void b(void *p) { int i; for (;;) { xQueueReceive(q, &i, portMAX_DELAY); digitalWrite(4, i & 64); } } void setup() { pinMode(4, OUTPUT); q = xQueueCreate(4, 4); xTaskCreate(a, \"a\", 2048, NULL, 1, NULL); xTaskCreate(b, \"b\", 2048, NULL, 1, NULL); } void loop() { delay(1000); }", false},
     {"four tasks that never wait", "volatile int n = 0; void a(void *p) { for (;;) n = n * 3 + 1; } void setup() { for (int i = 0; i < 4; i++) xTaskCreate(a, \"a\", 2048, NULL, 1, NULL); } void loop() { delay(1000); }", false},
     {"PCA9685, 3 outputs, 50 Hz", "#include <Adafruit_PWMServoDriver.h>\nAdafruit_PWMServoDriver p; void setup() { p.begin(); p.setPWMFreq(50); for (int i = 0; i < 3; i++) p.setPWM(i, 0, 200 + 100 * i); } void loop() { delay(1000); }", false, nullptr, sixteen<3>},
@@ -138,7 +141,7 @@ int main(int argc, char **argv) {
     nets[25] = 1; // GPIO 4
     nets[29] = 3, nets[19] = 4, nets[16] = 5, nets[22] = 4; // 3.3 V, SDA, SCL, GPIO 5
     const analog::PartType *sensor = test.sensor ? analog::findPartType(test.sensor) : nullptr;
-    if (test.more == converter || test.more == screen || test.more == card || test.more == matrix) nets[19] = kOpen, nets[21] = 12, nets[20] = 13, nets[15] = 14; // GPIO 18, 19, 23
+    if (test.more == converter || test.more == screen || test.more == card || test.more == matrix || test.more == radio) nets[19] = kOpen, nets[21] = 12, nets[20] = 13, nets[15] = 14; // GPIO 18, 19, 23
     else if (test.more == gas) nets[22] = kOpen, nets[24] = 16, nets[23] = 15;                  // GPIO 16, 17
     else if (sensor && sensor->pins == 3) nets[19] = nets[16] = kOpen;
     else nets[22] = kOpen;

@@ -17,7 +17,7 @@ and has a test.
 | I6 | Displays, clocks and memory | **Done:** the weather station shows its values and writes them to an SD card with the time |
 | I7 | Movement: motors, drivers, distance and motion sensors | **Done:** a servo points to the measured distance |
 | I8 | Network inside the simulator: Wi-Fi, HTTP, MQTT, dashboard | **Done:** two boards exchange values through an MQTT broker, and a dashboard shows them and switches a lamp |
-| I9 | LoRa, BLE, RFID, GNSS, RS-485 with Modbus, CAN | A sensor node reaches a gateway through LoRa |
+| I9 | LoRa, BLE, RFID, GNSS, infrared, RS-485 with Modbus, CAN, Ethernet | **Done:** a sensor node reaches a gateway through LoRa, and the gateway passes the values on through MQTT |
 | I10 | Power: batteries, chargers, sleep, power budget | The simulator tells how long a node runs on its battery |
 
 Each step ends like the milestones: tested, described, committed, tried by the user.
@@ -54,8 +54,9 @@ Position: ADXL345, BNO055, HMC5883L. Load cell with HX711, rotary encoder, water
 **I8, network inside the simulator (done).** Router, MQTT broker, web server; dashboard with value, gauge, switch, slider and curve; a small browser.
 Joining with failures, connections, HTTP, MQTT with retained messages, last will and quality of service, ESP-NOW, time ([programs.md](programs.md)).
 
-**I9, radio and industrial links.** LoRa (SX1276, SX1262), BLE, RFID (MFRC522), GNSS (NEO-6M) with a position
-to choose, RS-485 with Modbus, CAN (MCP2515), Ethernet (W5500).
+**I9, radio and industrial links (done).** LoRa (SX1276, SX1262), Bluetooth Low Energy between boards and with the phone
+of the simulator, RFID (MFRC522), GNSS (NEO-6M) with a position to choose, infrared remote control, RS-485 (MAX485) with a
+Modbus sensor, CAN (MCP2515, and the controller of the ESP32 with an SN65HVD230), Ethernet (W5500).
 
 **I10, power.** Li-ion and other batteries that run empty, TP4056, buck and boost converters, solar cell,
 TVS diode and protection, supervisor, sleep of the boards.

@@ -92,6 +92,7 @@ An ESP32 board with a program (`board_bench`). The time is what one second of th
 | Reads a BME280 all the time (I²C) | 10 ms |
 | Reads a DHT22 every two seconds | 2 ms |
 | Reads a DS18B20 all the time (1-Wire) | 190 ms |
+| Sends one LoRa packet after the other (measured 2026-12-30) | 60 ms |
 | Draws on an OLED all the time | 23 ms |
 | Writes on an LCD all the time | 8 ms |
 | Asks an MH-Z19B all the time (serial port, 9600 baud) | 1 ms |

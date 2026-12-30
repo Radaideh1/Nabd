@@ -262,6 +262,13 @@ Network:
 
 ## What is different from a real board
 
+- Radio: LoRa modules stand along a line. The slider "Distance" says where, and what gets lost comes from a fixed series,
+  so the same circuit gives the same result. Real walls, antennas and other users of the band are not there.
+- CAN is moved frame by frame, not bit by bit: no arbitration or error counters. All nodes of one bus join CANH to CANH and CANL to CANL.
+  `twai_*` (include `driver/twai.h`) needs an SN65HVD230, and takes `Serial1` while it runs. Its filters accept everything.
+- Ethernet: the cable goes to the router of the circuit. Of the W5500 only its presence and the link are there;
+  `EthernetClient` and `EthernetServer` are those of the Wi-Fi library.
+- The GPS receiver starts its clock on 1 January 2027, and needs four satellites (its slider) for a position.
 - The speed of calculations is an estimate. `delay()`, `millis()`, PWM and pulses are exact.
 - A mistake such as an array index that is too large stops the program with a message. A real board would restart or go on with wrong values.
 - I²C is not shown as single bits: a message of `Wire` arrives as a whole after the time that it needs. An I²C that a program makes by

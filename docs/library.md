@@ -46,6 +46,9 @@ Digital and analog parts can be wired together (docs/decisions.md, entry 53).
 
 The parts for sensors, boards, displays and networks and their order are in [iot.md](iot.md).
 
+Radio and industrial links: SX1276 and SX1262 (LoRa), Bluetooth between boards and with a phone, MFRC522 (RFID), NEO-6M (GPS),
+infrared receiver with remote, MAX485 and a Modbus sensor, MCP2515 and SN65HVD230 (CAN), W5500 (Ethernet).
+
 ## Digital parts still missing
 
 | Part | Why |

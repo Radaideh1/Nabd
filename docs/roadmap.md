@@ -16,12 +16,12 @@ because each phase changes what the following one can build on. The first one is
 |---|---|
 | Milestones M0 to M5 | Done |
 | Analog steps A1 to A5 | Done |
-| IoT steps I1 to I8 | Done |
-| IoT steps I9, I10 | Not begun |
-| Entries in the list of parts | 386 |
-| Examples | 111 |
+| IoT steps I1 to I9 | Done (I9 is local, not yet on GitHub) |
+| IoT step I10 | Not begun |
+| Entries in the list of parts | 396 |
+| Examples | 118 |
 | Boards | 6 of the ESP32 family |
-| Automatic tests | 579, all pass on Windows, Debug and Release (2026-12-29). They also passed on Linux, Debug and Release (`373b7ec`, 2026-12-30) |
+| Automatic tests | 594, all pass on Windows, Release (2026-12-30). Phase 4 has not run on Linux yet |
 
 Two facts matter more than the list of parts:
 
@@ -42,7 +42,7 @@ which the owner tries it. All phases and batches together are 33 to 37 steps, ro
 | **1** | Programs from tutorials run | done | 21 |
 | **2** | Rest of I6: displays, clocks, memory | done | 31 |
 | **3** | I8: network inside the simulator | done | 38 |
-| **4** | I9: radio and industrial links | 4 | 43 |
+| **4** | I9: radio and industrial links | done | 43 |
 | **5** | I10: batteries, sleep, power budget | 3 | 44 |
 | **6** | Analog, second round | 5 to 6 | |
 | **7** | More tools for digital circuits, simple versions | 3 at most | |

@@ -895,3 +895,13 @@ General teaching models. What they leave out:
 - The curve of a part is the voltage of pin 0 against pin 1, and its current enters at pin 0. A resistor turned around therefore reads below zero all the time.
 - The sign is not turned by itself: with an alternating voltage there is no right side, and a number that changes its sign on its own would be a wrong number.
   A small + beside pin 0 shows where it is counted from, as long as the part has a curve.
+
+## 92. Radio and wired buses
+
+- LoRa goes through `net::Air`: modules stand along a line, the loss follows 20·log10(f in MHz) − 27.55 + 35·log10(d),
+  and a packet close to the noise is lost by a fixed series. So results can be repeated, and the user sets the loss by moving a module.
+- CAN is moved as whole frames with the time that their bits take. Devices on the same two nets and with the same speed hear it.
+  Arbitration bit by bit would cost much and show a student nothing that a frame view does not.
+- The CAN controller of the ESP32 is a library over serial port 1 to the transceiver, not a part of the interpreter:
+  the wires must still be right, and the interpreter stays small. The price is that `Serial1` is taken while it runs.
+- RS-485 is real pulses on two nets, so the direction pins DE and RE matter as on a real board.
