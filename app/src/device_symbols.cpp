@@ -499,6 +499,35 @@ void driverIcon(QPainter &g, const SymbolColors &colors) {
   drawText(g, "ULN", {0, 0}, 0, 14);
 }
 
+// GND, TRIG, OUT, RESET, CTRL, THR, DIS, VCC: placed as schematics usually do.
+std::vector<PinShape> timerPins(const Params &) {
+  return {{{-2, 7}, kDown}, {{-6, 3}, kLeft}, {{6, 0}, kRight}, {{2, -7}, kUp}, {{2, 7}, kDown}, {{-6, 0}, kLeft}, {{-6, -3}, kLeft}, {{-2, -7}, kUp}};
+}
+QRectF timerBody(const Params &) { return {-4.5, -5.5, 9, 11}; }
+void drawTimer(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
+  g.setBrush(colors.fill);
+  g.drawRoundedRect(timerBody(p), 0.4, 0.4);
+  drawText(g, "555", {0.6, 1.8}, state.rotation, 18);
+  for (const double y : {-3.0, 0.0, 3.0}) line(g, -6, y, -4.5, y);
+  line(g, 4.5, 0, 6, 0);
+  for (const double x : {-2.0, 2.0}) line(g, x, -7, x, -5.5), line(g, x, 7, x, 5.5);
+  drawText(g, "DIS", {-3.1, -3}, state.rotation, 11);
+  drawText(g, "THR", {-3.1, 0}, state.rotation, 11);
+  drawText(g, "TRIG", {-2.8, 3}, state.rotation, 11);
+  drawText(g, "OUT", {3.1, 0}, state.rotation, 11);
+  drawText(g, "VCC", {-2, -4.4}, state.rotation, 11);
+  drawText(g, "RST", {2, -4.4}, state.rotation, 11);
+  drawText(g, "GND", {-2, 4.4}, state.rotation, 11);
+  drawText(g, "CTL", {2, 4.4}, state.rotation, 11);
+}
+void timerIcon(QPainter &g, const SymbolColors &colors) {
+  g.setBrush(colors.fill);
+  g.drawRect(QRectF(-2.4, -2.2, 4.8, 4.4));
+  for (int i = 0; i < 4; ++i)
+    for (const double side : {-1.0, 1.0}) line(g, 2.4 * side, i * 1.1 - 1.65, 3.2 * side, i * 1.1 - 1.65);
+  drawText(g, "555", {0, 0}, 0, 16);
+}
+
 std::vector<PinShape> regulatorPins(const Params &) { return {{{-4, 0}, kLeft}, {{4, 0}, kRight}, {{0, 3}, kDown}}; }
 QRectF regulatorBody(const Params &) { return {-3, -2, 6, 4}; }
 enum class Holds { Five, Twelve, ThreePointThree, Any };
@@ -529,6 +558,7 @@ void addSwitchSymbols(std::vector<Symbol> &all, const char *category) {
 void addAnalogChipSymbols(std::vector<Symbol> &all) {
   static const char *const chips = QT_TRANSLATE_NOOP("Symbols", "Analog chips");
   append(all, {
+      {"timer555", QT_TRANSLATE_NOOP("Symbols", "555 timer"), chips, "analog ne555 oscillator astable monostable pulse blink", false, timerPins, timerBody, drawTimer, timerIcon},
       {"opamp", QT_TRANSLATE_NOOP("Symbols", "Op-amp"), chips, "analog operational amplifier lm358 lm324 tl072 follower", false, amplifierPins, amplifierBody, drawAmplifier<false>},
       {"comparator", QT_TRANSLATE_NOOP("Symbols", "Comparator"), chips, "analog lm393 lm339 threshold open collector schmitt", false, amplifierPins, amplifierBody, drawAmplifier<true>},
       {"optocoupler", QT_TRANSLATE_NOOP("Symbols", "Optocoupler"), chips, "analog opto isolator pc817 4n25 insulation", false, couplerPins, moduleBody, drawCoupler},

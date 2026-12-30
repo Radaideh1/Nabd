@@ -181,7 +181,7 @@ TEST_CASE("every device can be drawn in all rotations", "[devices]") {
       if (count % 2) w.sim.toggle(id);
       ++count;
     }
-    CHECK(count == 39);
+    CHECK(count == 40);
     CHECK(w.sim.problem() == Problem::None);
     w.trigger("Fit circuit");
     if (rotation == 3) w.trigger("Dark");

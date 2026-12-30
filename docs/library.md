@@ -62,16 +62,20 @@ Simulation, Power report tells what each part takes and how long the battery las
 | 4051 to 4053, 4066 | Analog switches: signals pass in both directions |
 | Bus with several bits as one wire | Changes the editor and the file format |
 
+Analog, second round, first part: N- and P-channel JFET, a transformer, the 555 timer, and
+the frequency response (Simulation, Frequency response: gain and phase from a voltage source to
+any part with two pins).
+
 ## Analog parts still missing
 
 By how many students need it:
 
 | Order | Parts | Used by |
 |---|---|---|
-| 1 | frequency response, transformer, crystal | communications, power |
-| 2 | Darlington pairs, JFETs | electronics |
+| 1 | crystal | communications, power |
+| 2 | Darlington pairs | electronics |
 | 3 | controlled sources, voltage reference | electronics, control, biomedical |
-| 4 | 555 timer, A/D and D/A converter: here both engines meet | mechatronics, embedded systems |
+| 4 | A/D and D/A converter: here both engines meet | mechatronics, embedded systems |
 | 5 | speaker | mechatronics, IoT |
 | 6 | SCR, triac, diac, IGBT, unijunction transistor | power electronics |
 | 7 | function blocks: integrator, differentiator, summer, gain, limiter, multiplier, divider, transfer function, slew rate | control |

@@ -9,7 +9,7 @@ add_library(app_ui STATIC
   src/board_symbols.cpp
   src/chip_symbols.cpp
   src/curve_log.cpp src/curve_log.h
-  src/curves.cpp src/curves.h src/power_dialog.cpp src/power_dialog.h
+  src/curves.cpp src/curves.h src/power_dialog.cpp src/power_dialog.h src/bode_dialog.cpp src/bode_dialog.h
   src/data_dialog.cpp src/data_dialog.h
   src/device_symbols.cpp
   src/display_symbols.cpp

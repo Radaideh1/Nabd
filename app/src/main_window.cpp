@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "main_window.h"
 #include "power_dialog.h"
+#include "bode_dialog.h"
 
 #include "app_info.h"
 #include "analog/value_text.h"
@@ -573,6 +574,15 @@ void MainWindow::createSimulationActions() {
   connect(power, &QAction::triggered, this, [this] {
     auto *dialog = findChild<PowerDialog *>();
     if (!dialog) dialog = new PowerDialog(editor_, simulation_, this);
+    dialog->refresh();
+    dialog->show();
+    dialog->raise();
+  });
+  QAction *bode = menu->addAction(tr("&Frequency response..."));
+  bode->setToolTip(tr("Gain and phase of an analog circuit over the frequency (Bode plot)"));
+  connect(bode, &QAction::triggered, this, [this] {
+    auto *dialog = findChild<BodeDialog *>();
+    if (!dialog) dialog = new BodeDialog(editor_, simulation_, this);
     dialog->refresh();
     dialog->show();
     dialog->raise();

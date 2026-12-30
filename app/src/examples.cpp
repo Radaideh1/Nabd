@@ -3858,6 +3858,80 @@ Document solarCharger() {
   return d.doc;
 }
 
+// --- The 555, frequency response, transformer and JFET ---
+
+Document timerBlinks() {
+  Drawing d;
+  const ItemId supply = d.addAnalog("vsource", {0, 14}, 0, {9});
+  const ItemId r1 = d.addAnalog("resistor", {16, 7}, 1, {1'000}), r2 = d.addAnalog("resistor", {16, 15}, 1, {47'000});
+  const ItemId c = d.addAnalog("capacitor", {16, 25}, 1, {10e-6});
+  const ItemId timer = d.addAnalog("timer555", {30, 14});
+  const ItemId series = d.addAnalog("resistor", {42, 14}, 0, {470}), led = d.addAnalog("lightdiode", {50, 20}, 1);
+  d.wire(supply, 0, r1, 0);
+  d.wire(r1, 0, timer, 7);
+  d.wire(timer, 7, timer, 3);
+  d.wire(r1, 1, r2, 0);
+  d.wire(r1, 1, timer, 6);
+  d.wire(r2, 1, timer, 5);
+  d.wire(timer, 5, timer, 1);
+  d.wire(r2, 1, c, 0);
+  d.wire(timer, 2, series, 0);
+  d.wire(series, 1, led, 0);
+  d.toGround(supply, 1, {0, 22});
+  d.toGround(c, 1, {16, 31});
+  d.toGround(timer, 0, {28, 25});
+  d.toGround(led, 1, {50, 27});
+  return d.doc;
+}
+
+Document mainsAdapter() {
+  Drawing d;
+  const ItemId mains = d.addAnalog("sine", {0, 12}, 0, {325, 50, 0}, "Mains");
+  const ItemId core = d.addAnalog("transformer", {18, 12}, 0, {10, 30, 0.999, 20, 0.1});
+  const ItemId bridge = d.addAnalog("bridge", {34, 12});
+  const ItemId c = d.addAnalog("capacitor", {46, 17}, 1, {1000e-6}), load = d.addAnalog("resistor", {53, 17}, 1, {220});
+  const ItemId out = d.addAnalog("voltmeter", {61, 17}, 1, {}, "Out");
+  d.wire(mains, 0, core, 0);
+  d.wire(mains, 1, core, 1);
+  d.wire(core, 2, bridge, 0);
+  d.wire(core, 3, bridge, 1);
+  d.wire(bridge, 2, c, 0);
+  d.wire(c, 0, load, 0);
+  d.wire(load, 0, out, 0);
+  d.toGround(mains, 1, {0, 20});
+  d.toGround(bridge, 3, {28, 20});
+  d.toGround(c, 1, {46, 24});
+  d.toGround(load, 1, {53, 24});
+  d.toGround(out, 1, {61, 24});
+  return d.doc;
+}
+
+Document jfetAmplifier() {
+  Drawing d;
+  const ItemId supply = d.addAnalog("vsource", {0, 6}, 0, {12});
+  const ItemId source = d.addAnalog("sine", {4, 20}, 0, {0.1, 1'000, 0});
+  const ItemId in = d.addAnalog("capacitor", {14, 14}, 0, {1e-6}), gate = d.addAnalog("resistor", {24, 21}, 1, {1e6});
+  const ItemId t = d.addAnalog("njfet", {31, 14});
+  const ItemId drain = d.addAnalog("resistor", {32, 6}, 1, {3'300}), tail = d.addAnalog("resistor", {32, 21}, 1, {1'000});
+  const ItemId past = d.addAnalog("capacitor", {39, 21}, 1, {100e-6});
+  const ItemId out = d.addAnalog("voltmeter", {48, 18}, 1, {}, "Out");
+  d.wire(source, 0, in, 0);
+  d.wire(in, 1, gate, 0);
+  d.wire(gate, 0, t, 0);
+  d.wire(supply, 0, drain, 0);
+  d.wire(drain, 1, t, 1);
+  d.wire(t, 2, tail, 0);
+  d.wire(tail, 0, past, 0);
+  d.wire(t, 1, out, 0);
+  d.toGround(supply, 1, {0, 14});
+  d.toGround(source, 1, {4, 28});
+  d.toGround(gate, 1, {24, 28});
+  d.toGround(tail, 1, {32, 28});
+  d.toGround(past, 1, {39, 28});
+  d.toGround(out, 1, {48, 28});
+  return d.doc;
+}
+
 const std::vector<Example> &examples() {
   static const char *const gates = QT_TRANSLATE_NOOP("Examples", "Gates");
   static const char *const memory = QT_TRANSLATE_NOOP("Examples", "Memory");
@@ -3877,6 +3951,7 @@ const std::vector<Example> &examples() {
   static const char *const diodes = QT_TRANSLATE_NOOP("Examples", "Electronics: diodes");
   static const char *const transistors = QT_TRANSLATE_NOOP("Examples", "Electronics: transistors");
   static const char *const opamps = QT_TRANSLATE_NOOP("Examples", "Electronics: op-amps");
+  static const char *const timing = QT_TRANSLATE_NOOP("Examples", "Electronics: timing and signals");
   static const char *const series74 = QT_TRANSLATE_NOOP("Examples", "74 series");
   static const char *const series4000 = QT_TRANSLATE_NOOP("Examples", "4000 series");
   static const char *const supplies = QT_TRANSLATE_NOOP("Examples", "Batteries and power");
@@ -3928,7 +4003,7 @@ const std::vector<Example> &examples() {
       {analog, QT_TRANSLATE_NOOP("Examples", "Current in a coil"),
        QT_TRANSLATE_NOOP("Examples", "A coil does not let its current jump: it rises and falls slowly while the voltage jumps. Try 1 mH and 50 mH."), coil},
       {analog, QT_TRANSLATE_NOOP("Examples", "Low-pass filter"),
-       QT_TRANSLATE_NOOP("Examples", "Out is smaller than In and comes later. Double-click the source and try 100 Hz and 10k: high frequencies are held back."), lowPass},
+       QT_TRANSLATE_NOOP("Examples", "Out is smaller than In and comes later. Double-click the source and try 100 Hz and 10k: high frequencies are held back. Simulation, Frequency response draws it."), lowPass},
       {analog, QT_TRANSLATE_NOOP("Examples", "Resonance"),
        QT_TRANSLATE_NOOP("Examples", "At 503 Hz coil and capacitor cancel each other and R gets the whole 5 V. Double-click the source and try 250 Hz or 1k."), resonance},
       {analog, QT_TRANSLATE_NOOP("Examples", "Ringing"),
@@ -4111,6 +4186,12 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "The board has no USB cable. Run, then open Simulation, Power report: it tells how long the battery lasts."), batteryNode},
       {supplies, QT_TRANSLATE_NOOP("Examples", "Charging a battery with a solar cell"),
        QT_TRANSLATE_NOOP("Examples", "A TP4056 charges a small cell. Move the slider of the solar cell to change the sunlight."), solarCharger},
+      {timing, QT_TRANSLATE_NOOP("Examples", "A 555 that blinks an LED"),
+       QT_TRANSLATE_NOOP("Examples", "R1, R2 and C decide how fast: T = 0.693 (R1 + 2 R2) C. Change the capacitor and watch."), timerBlinks},
+      {timing, QT_TRANSLATE_NOOP("Examples", "Mains adapter with a transformer"),
+       QT_TRANSLATE_NOOP("Examples", "A transformer makes 325 V into about 11 V of amplitude, a bridge and a capacitor make about 9 V steady of it. Change the turns ratio."), mainsAdapter},
+      {timing, QT_TRANSLATE_NOOP("Examples", "JFET amplifier"),
+       QT_TRANSLATE_NOOP("Examples", "A small wave at the gate becomes about nine times larger at the drain. See it also in Simulation, Frequency response."), jfetAmplifier},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),

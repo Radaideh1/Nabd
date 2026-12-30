@@ -109,6 +109,33 @@ const analog::Part *Simulation::analogPart(io::ItemId component) const {
   return part && *part < analog_.parts().size() ? &analog_.parts()[*part] : nullptr;
 }
 
+std::vector<io::ItemId> Simulation::responseSources() const {
+  std::vector<io::ItemId> items;
+  for (std::size_t i = 0; i < circuit_.analogParts.size() && i < analogItems_.size(); ++i) {
+    const std::string_view type = circuit_.analogParts[i].type->id;
+    if (type == "sine" || type == "square" || type == "vsource" || type == "battery") items.push_back(analogItems_[i]);
+  }
+  // The source that is meant for this first.
+  std::stable_partition(items.begin(), items.end(), [this](io::ItemId item) { return analogPart(item) && analogPart(item)->type->id == "sine"; });
+  return items;
+}
+
+std::vector<io::ItemId> Simulation::responseOutputs() const {
+  std::vector<io::ItemId> items;
+  const std::vector<io::ItemId> sources = responseSources();
+  for (std::size_t i = 0; i < circuit_.analogParts.size() && i < analogItems_.size(); ++i)
+    if (circuit_.analogParts[i].type->pins == 2 && std::find(sources.begin(), sources.end(), analogItems_[i]) == sources.end()) items.push_back(analogItems_[i]);
+  std::stable_partition(items.begin(), items.end(), [this](io::ItemId item) { return analogPart(item) && analogPart(item)->type->id == "voltmeter"; });
+  return items;
+}
+
+std::vector<std::complex<double>> Simulation::response(io::ItemId source, io::ItemId output, std::span<const double> hertz) const {
+  const auto in = circuit_.analogPartOf(source);
+  const analog::Part *out = analogPart(output);
+  if (!in || !out || out->nets.size() != 2) return {};
+  return analog_.response(*in, out->nets[0], out->nets[1], hertz);
+}
+
 bool Simulation::hasSetting(io::ItemId component, analog::Setting setting) const {
   const auto part = circuit_.analogPartOf(component);
   return part && circuit_.analogParts[*part].type->setting == setting;

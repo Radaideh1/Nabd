@@ -199,6 +199,34 @@ template <bool P> void drawField(QPainter &g, const Params &, const SymbolColors
   else arrowTo(g, {-0.45, 0}, {-1, 0}, 0.75);
 }
 
+// A bar that is always a way through, with the gate on its side. The arrow of
+// the gate points into an n-channel and out of a p-channel.
+template <bool P> void drawJfet(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) {
+  g.setBrush(colors.fill);
+  g.drawEllipse(QPointF(0.3, 0), 2.1, 2.1);
+  line(g, -3, 0, -0.4, 0);
+  line(g, -0.4, -1.3, -0.4, 1.3);
+  for (const double side : {-1.0, 1.0}) g.drawPolyline(QPolygonF({{-0.4, side * 0.9}, {1, side * 0.9}, {1, side * 3}}));
+  if (P) arrowTo(g, {-1.5, 0}, {-1, 0}, 0.75);
+  else arrowTo(g, {-0.5, 0}, {1, 0}, 0.75);
+}
+
+// --- Transformer: two windings on one core; the dots go up together ---
+
+std::vector<PinShape> transformerPins(const Params &) { return {{{-4, -3}, kLeft}, {{-4, 3}, kLeft}, {{4, -3}, kRight}, {{4, 3}, kRight}}; }
+QRectF transformerBody(const Params &) { return {-2.6, -3.4, 5.2, 6.8}; }
+void drawTransformer(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) {
+  g.setBrush(Qt::NoBrush);
+  for (const double side : {-1.0, 1.0}) {
+    g.drawPolyline(QPolygonF({{side * 4, -3}, {side * 1.6, -3}, {side * 1.6, -2.4}}));
+    g.drawPolyline(QPolygonF({{side * 4, 3}, {side * 1.6, 3}, {side * 1.6, 2.4}}));
+    for (int turn = 0; turn < 4; ++turn) g.drawArc(QRectF(side * 1.6 - 0.6, -2.4 + 1.2 * turn, 1.2, 1.2), side < 0 ? -90 * 16 : 90 * 16, 180 * 16);
+    line(g, side * 0.25, -2.6, side * 0.25, 2.6);
+  }
+  g.setBrush(colors.line);
+  for (const double side : {-1.0, 1.0}) g.drawEllipse(QPointF(side * 2.4, -2.2), 0.22, 0.22);
+}
+
 // --- Sources; the first pin, on top, is plus ---
 
 QRectF batteryBody(const Params &) { return {-1.8, -2, 3.6, 4}; }
@@ -293,6 +321,7 @@ void addAnalogSymbols(std::vector<Symbol> &all) {
       {"potentiometer", QT_TRANSLATE_NOOP("Symbols", "Potentiometer"), parts, "analog variable resistor slider pot", false, potentiometerPins, potentiometerBody, drawPotentiometer, nullptr, wiperAt},
       {"capacitor", QT_TRANSLATE_NOOP("Symbols", "Capacitor"), parts, "analog farad condenser c", false, acrossPins, capacitorBody, drawCapacitor},
       {"inductor", QT_TRANSLATE_NOOP("Symbols", "Inductor"), parts, "analog coil henry l", false, acrossPins, inductorBody, drawInductor},
+      {"transformer", QT_TRANSLATE_NOOP("Symbols", "Transformer"), parts, "analog coupled coils windings turns mains isolation", false, transformerPins, transformerBody, drawTransformer},
   });
   add({
       {"contact", QT_TRANSLATE_NOOP("Symbols", "Switch in a line"), switches, "analog contact spst open close", false, acrossPins, contactBody, drawContact},
@@ -308,6 +337,8 @@ void addAnalogSymbols(std::vector<Symbol> &all) {
       {"pnp", QT_TRANSLATE_NOOP("Symbols", "PNP transistor"), transistors, "analog bipolar bjt switch amplifier 2n2907 2n3906 bc557", false, transistorPins<true>, transistorBody, drawBipolar<true>},
       {"nmos", QT_TRANSLATE_NOOP("Symbols", "N-channel MOSFET"), transistors, "analog nmos field effect fet switch 2n7000", false, transistorPins<false>, transistorBody, drawField<false>},
       {"pmos", QT_TRANSLATE_NOOP("Symbols", "P-channel MOSFET"), transistors, "analog pmos field effect fet switch", false, transistorPins<true>, transistorBody, drawField<true>},
+      {"njfet", QT_TRANSLATE_NOOP("Symbols", "N-channel JFET"), transistors, "analog junction field effect fet amplifier 2n5457 j201 bf245", false, transistorPins<false>, transistorBody, drawJfet<false>},
+      {"pjfet", QT_TRANSLATE_NOOP("Symbols", "P-channel JFET"), transistors, "analog junction field effect fet 2n5460", false, transistorPins<true>, transistorBody, drawJfet<true>},
   });
   addAnalogChipSymbols(all);
   add({

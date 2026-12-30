@@ -916,3 +916,18 @@ General teaching models. What they leave out:
   A lower voltage at the end, self-discharge and temperature are left out.
 - While every board is in a deep sleep, the simulated time runs a hundred times faster.
 - A part must not switch itself by a voltage that its switching changes at once. The charger did, and the solver stood still.
+
+## 94. Analog, second round: JFET, transformer, 555 and frequency response
+
+- A JFET is the channel of the MOSFET behind a gate whose voltage is shifted by a source inside,
+  so that it conducts at 0 V and closes at the pinch-off voltage. The solver learns nothing new.
+- A transformer needs two inductors in one field, which no ideal element could stand for. The
+  solver got one: an inductor whose current also follows the voltage of another one. A large
+  resistor inside joins the two sides, so that an unused or floating secondary has a voltage.
+- The 555 is made of comparators, a small capacitor that remembers, and contacts. Its discharge
+  pin has 10 ohms, so an oscillator is a little slower at the lower end than the short formula says.
+- The frequency response is calculated, not measured: the circuit is made linear at its operating
+  point and solved once for each frequency with complex numbers. It is exact, fast and does not move
+  the running simulation. It says nothing about distortion, and op-amps here have no highest frequency.
+- Found on the way: a capacitor that empties for a long time reached numbers too small to calculate
+  with, and the circuit was reported as unsolvable. Charges below 1e-30 are now 0.

@@ -51,6 +51,12 @@ public:
   bool changesWithTime() const { return analog_.changesWithTime(); }
   double analogTime() const { return analog_.time(); }
   const io::PowerMeter &power() const { return meter_; }
+  // The analog parts with their switches and sliders, and what the frequency
+  // response can be asked for: voltage sources, and parts with two pins.
+  const std::vector<analog::Part> &analogCircuit() const { return analog_.parts(); }
+  std::vector<io::ItemId> responseSources() const;
+  std::vector<io::ItemId> responseOutputs() const;
+  std::vector<std::complex<double>> response(io::ItemId source, io::ItemId output, std::span<const double> hertz) const; // see analog::Simulator
   double analogSpeed() const; // analog seconds for each second
   bool analogSpeedAutomatic() const { return !chosenSpeed_; }
 

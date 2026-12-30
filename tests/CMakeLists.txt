@@ -64,10 +64,11 @@ if(BUILD_APP)
   # start the program during the build, without the Qt DLLs in the path.
   find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
   add_executable(app_tests 
-    app_tests_main.cpp analog_ui_test.cpp boards_ui_test.cpp buses_ui_test.cpp curves_ui_test.cpp devices_ui_test.cpp diodes_ui_test.cpp edit_test.cpp editor_ui_test.cpp file_test.cpp instruments_ui_test.cpp mixed_ui_test.cpp modules_ui_test.cpp storage_ui_test.cpp motors_ui_test.cpp movement_ui_test.cpp network_ui_test.cpp polish_test.cpp power_ui_test.cpp simulation_test.cpp timing_diagram_test.cpp transistors_ui_test.cpp ui_window.h)
+    app_tests_main.cpp analog_round2_ui_test.cpp analog_ui_test.cpp boards_ui_test.cpp buses_ui_test.cpp curves_ui_test.cpp devices_ui_test.cpp diodes_ui_test.cpp edit_test.cpp editor_ui_test.cpp file_test.cpp instruments_ui_test.cpp mixed_ui_test.cpp modules_ui_test.cpp storage_ui_test.cpp motors_ui_test.cpp movement_ui_test.cpp network_ui_test.cpp polish_test.cpp power_ui_test.cpp simulation_test.cpp timing_diagram_test.cpp transistors_ui_test.cpp ui_window.h)
   target_link_libraries(app_tests PRIVATE app_ui Catch2::Catch2 Qt6::Test)
   enable_warnings(app_tests)
   add_test(NAME app_edit COMMAND app_tests "[edit]")
+  add_test(NAME app_round2 COMMAND app_tests "[round2-ui]")
   add_test(NAME app_analog COMMAND app_tests "[analog-ui]")
   add_test(NAME app_curves COMMAND app_tests "[curves]")
   add_test(NAME app_diodes COMMAND app_tests "[diodes]")
