@@ -780,7 +780,8 @@ bool Simulator::State::solveCurved(Area &area, const std::vector<double> &matrix
     if (e->kind == Element::Kind::Channel) e->offset = kUnlike * uneven(e->part);
   }
   area.pull.assign(area.nodes.size(), 0);
-  return letGo(area, matrix) || raiseSources(area, matrix);
+  // Shorter steps can end on the tip of a hill, so that is looked at here too.
+  return (letGo(area, matrix) && isStable(area, matrix)) || raiseSources(area, matrix);
 }
 
 // The last way: all sources begin at nothing and are turned up, each time from
@@ -805,11 +806,24 @@ bool Simulator::State::raiseSources(Area &area, const std::vector<double> &matri
 
 // Follows the circuit as if each node had a small capacitor that begins with
 // the voltage in area.pull, in steps that get longer and longer. So it comes to
-// rest where a real one does.
+// rest where a real one does. A step that is too long to follow is tried again
+// shorter.
 bool Simulator::State::letGo(Area &area, const std::vector<double> &matrix) {
-  for (double pull = 1; pull > kLeak; pull /= 2) {
-    if (!followCurves(area, matrix, kLeak, pull)) return false;
-    std::copy_n(area.x.begin(), area.pull.size(), area.pull.begin());
+  constexpr int kMostSteps = 4000;
+  constexpr double kStrongest = 1e9; // of the pull: shorter steps than this do not help
+  std::vector<std::pair<double, double>> before(area.elements.size());
+  double pull = 1;
+  for (int step = 0; pull > kLeak; ++step) {
+    if (step == kMostSteps) return false;
+    for (std::size_t i = 0; i < before.size(); ++i) before[i] = {area.elements[i]->point, area.elements[i]->gatePoint};
+    if (followCurves(area, matrix, kLeak, pull)) {
+      std::copy_n(area.x.begin(), area.pull.size(), area.pull.begin());
+      pull /= 2;
+      continue;
+    }
+    for (std::size_t i = 0; i < before.size(); ++i) std::tie(area.elements[i]->point, area.elements[i]->gatePoint) = before[i];
+    pull *= 8;
+    if (pull > kStrongest) return false;
   }
   return followCurves(area, matrix, kLeak);
 }

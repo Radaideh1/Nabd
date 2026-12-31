@@ -946,3 +946,9 @@ General teaching models. What they leave out:
   a transistor lies inside a part (only the Darlington does that, in the unused direction).
 - Where Newton's method does not find the balance, the solver now turns up all sources from nothing,
   in steps. It found two circuits of parts that existed before and had been reported as unsolvable.
+- Following the circuit with a small capacitor at every node gave up as soon as one step could not
+  be followed. It now takes that step again, shorter. Because such short steps can also end in a
+  balance that cannot last, the result is looked at for that before it is shown. A random circuit
+  with a controlled source needed this: its balance is at thousands of volts, which the teaching
+  models allow and a real part would not survive. One of 385 random circuits still has a lasting
+  balance that the solver does not find, and says it cannot solve it.

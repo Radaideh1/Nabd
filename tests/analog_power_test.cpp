@@ -276,3 +276,49 @@ TEST_CASE("a unijunction transistor makes the classic relaxation oscillator", "[
   b.run(0.1, [&](double) { highest = std::max(highest, b.volts(2)); });
   CHECK_THAT(highest, WithinRel(0.63 * 12 + 0.65, 0.05));
 }
+
+// Two of the random circuits of analog_parts_test.cpp. Their voltages were found
+// with separate equations at 50 digits. No real part would stand them, but the
+// teaching models know no other limit.
+TEST_CASE("a balance that is far away is found in shorter steps", "[round2b]") {
+  Bench b;
+  b.add("vsource", {1, 0}, {5});
+  b.add("vsource", {2, 0}, {12});
+  b.add("opamp", {6, 4, 2, 3, 0}, {}, 0.59);
+  b.add("resistor", {4, 3}, {2600});
+  b.add("ccvs", {4, 1, 5, 6}, {1000}, 0.3);
+  b.add("resistor", {2, 5}, {4100});
+  b.add("l298n", {3, 2, 2, 5, 2, 2, 6, 0, 5, 6, 5, 3, 5}, {}, 0.63);
+  b.add("resistor", {4, 4}, {8000});
+  b.add("modbussensor", {5, 4, 1, 0}, {1}, 0.1);
+  b.add("resistor", {5, 3}, {9300});
+  b.add("bme280", {2, 1, 4, 3}, {0}, 0.79);
+  b.add("resistor", {5, 5}, {2500});
+  b.start(1e-3);
+  CHECK_THAT(b.volts(3), WithinRel(50.158349, 1e-6));
+  CHECK_THAT(b.volts(4), WithinRel(5.0663328, 1e-6));
+  CHECK_THAT(b.volts(5), WithinRel(2188.2182, 1e-6));
+  CHECK_THAT(b.volts(6), WithinRel(-3782.5495, 1e-6));
+}
+
+// The only balance of this one is like a ball on the tip of a hill.
+TEST_CASE("a balance that cannot last is not shown", "[round2b]") {
+  Bench b;
+  b.add("vsource", {1, 0}, {5});
+  b.add("vsource", {2, 0}, {12});
+  b.add("lcd2004p", {2, 5, 6, 1, 0, 4, 1, 5, 4, 3, 0, 2, 1, 3, 2, 5}, {}, 0.01);
+  b.add("resistor", {0, 3}, {3600});
+  b.add("cccs", {1, 3, 1, 5}, {10}, 0.74);
+  b.add("resistor", {6, 3}, {5000});
+  b.add("tsl2561", {2, 5, 4, 6}, {0}, 0.56);
+  b.add("resistor", {4, 3}, {7300});
+  b.add("mhz19", {1, 3, 5, 2, 2}, {}, 0.74);
+  b.add("resistor", {4, 4}, {3200});
+  b.add("aht20", {5, 3, 2, 4}, {}, 1);
+  b.add("resistor", {1, 4}, {7800});
+  b.sim.setLongestStep(1e-3);
+  b.sim.setCircuit(b.parts, b.nets);
+  REQUIRE(b.sim.solution().faults.size() == 1);
+  CHECK(b.sim.solution().faults.front().kind == Fault::Kind::Unsolvable);
+  CHECK_FALSE(b.sim.solution().voltages.at(4).has_value());
+}
