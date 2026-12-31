@@ -20,7 +20,7 @@ because each phase changes what the following one can build on. The first one is
 | Entries in the list of parts | 405 |
 | Examples | 120 |
 | Boards | 6 of the ESP32 family |
-| Automatic tests | 615; all pass on Windows (2026-12-31). CI passed on Windows and Linux with 607, before phase 6 |
+| Automatic tests | 615; CI passes on Windows and Linux, Debug and Release (2026-12-31) |
 
 Two facts matter more than the list of parts:
 
@@ -133,7 +133,7 @@ Done when: the reported life of a node agrees with the calculation by hand, for 
 
 ### 6. Analog, second round
 
-**Done on 2026-12-31 (not yet on GitHub):** 555 timer, frequency response, transformer and
+**Done on 2026-12-31:** 555 timer, frequency response, transformer and
 JFETs. The rest of this phase waits for the owner's go.
 
 As ordered in [library.md](library.md), with the 555 timer moved to the front because most courses use it:
