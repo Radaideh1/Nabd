@@ -34,6 +34,17 @@ std::uint32_t addAmplified(Builder &b, std::uint32_t plus, std::uint32_t minus, 
   return x;
 }
 
+std::uint32_t addCompare(Builder &b, std::uint32_t plus, std::uint32_t minus, std::uint32_t common, std::uint32_t top) {
+  const std::uint32_t x = addAmplified(b, plus, minus, common, top, 1, 0);
+  // Far apart inputs would push "no" through the soft stop of the amplifier and
+  // below 0 V, where a contact would read it as "yes". A firmer stop holds it.
+  const std::uint32_t floor = b.innerNode();
+  b.voltage(floor, common, 1.4);
+  b.diode(floor, x, {0.6, 1e-4, 1, 10});
+  b.capacitor(x, common, 0.1e-12);
+  return x;
+}
+
 void addRegulator(Builder &b, std::uint32_t in, std::uint32_t common, std::uint32_t out, double volts, double dropout) {
   constexpr double kThreshold = 1, kStrength = 20;
   const std::uint32_t wanted = b.innerNode();

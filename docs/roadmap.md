@@ -133,8 +133,8 @@ Done when: the reported life of a node agrees with the calculation by hand, for 
 
 ### 6. Analog, second round
 
-**Done on 2026-12-31:** 555 timer, frequency response, transformer and
-JFETs. The rest of this phase waits for the owner's go.
+**Done on 2026-12-31:** items 1 and 3 below, and the controlled sources of item 2. The rest of
+this phase waits for the owner's go.
 
 As ordered in [library.md](library.md), with the 555 timer moved to the front because most courses use it:
 

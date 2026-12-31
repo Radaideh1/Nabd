@@ -3906,6 +3906,80 @@ Document mainsAdapter() {
   return d.doc;
 }
 
+Document dimmer() {
+  Drawing d;
+  const ItemId mains = d.addAnalog("sine", {0, 16}, 0, {24, 50, 0}, "Mains");
+  const ItemId lamp = d.addAnalog("lamp", {14, 6}, 0, {24, 6}, "Lamp");
+  const ItemId knob = d.addAnalog("potentiometer", {26, 10}, 0, {100e3}, "Dim");
+  const ItemId c = d.addAnalog("capacitor", {36, 22}, 1, {100e-9});
+  const ItemId d1 = d.addAnalog("diac", {42, 18}, 0, {12, 2e-3, 1});
+  const ItemId t = d.addAnalog("triac", {52, 16});
+  const ItemId out = d.addAnalog("voltmeter", {62, 18}, 1, {}, "Out");
+  d.wire(mains, 0, lamp, 0);
+  d.wire(lamp, 1, t, 0);
+  d.wire(lamp, 1, knob, 0);
+  d.wire(knob, 2, c, 0);
+  d.wire(c, 0, d1, 0);
+  d.wire(d1, 1, t, 2);
+  d.wire(t, 0, out, 0);
+  d.toGround(mains, 1, {0, 28});
+  d.toGround(c, 1, {36, 28});
+  d.toGround(t, 1, {52, 28});
+  d.toGround(out, 1, {62, 28});
+  return d.doc;
+}
+Document crystalFilter() {
+  Drawing d;
+  const ItemId source = d.addAnalog("sine", {0, 12}, 0, {1, 1e6, 0});
+  const ItemId x = d.addAnalog("crystal", {14, 6}, 0, {1e6, 100, 20e-15, 5e-12});
+  const ItemId load = d.addAnalog("resistor", {24, 12}, 1, {50});
+  const ItemId out = d.addAnalog("voltmeter", {34, 12}, 1, {}, "Out");
+  d.wire(source, 0, x, 0);
+  d.wire(x, 1, load, 0);
+  d.wire(load, 0, out, 0);
+  d.toGround(source, 1, {0, 20});
+  d.toGround(load, 1, {24, 20});
+  d.toGround(out, 1, {34, 20});
+  return d.doc;
+}
+Document scrLatch() {
+  Drawing d;
+  const ItemId supply = d.addAnalog("vsource", {0, 10}, 0, {12});
+  const ItemId line = d.addAnalog("contact", {8, 4}, 0, {}, "Power"); // open it to let go
+  const ItemId lamp = d.addAnalog("lamp", {20, 8}, 1, {12, 1.5}, "Lamp");
+  const ItemId scr = d.addAnalog("scr", {20, 18});
+  const ItemId gate = d.addAnalog("vsource", {4, 22}, 0, {5});
+  const ItemId key = d.addAnalog("pushcontact", {8, 16}, 0, {}, "Fire");
+  const ItemId r = d.addAnalog("resistor", {14, 20}, 0, {470});
+  d.wire(supply, 0, line, 0);
+  d.wire(line, 1, lamp, 0);
+  d.wire(lamp, 1, scr, 0);
+  d.wire(gate, 0, key, 0);
+  d.wire(key, 1, r, 0);
+  d.wire(r, 1, scr, 2);
+  d.toGround(supply, 1, {0, 18});
+  d.toGround(gate, 1, {4, 30});
+  d.toGround(scr, 1, {20, 26});
+  return d.doc;
+}
+Document ujtOscillator() {
+  Drawing d;
+  const ItemId supply = d.addAnalog("vsource", {0, 8}, 0, {12});
+  const ItemId r = d.addAnalog("resistor", {10, 6}, 1, {100e3});
+  const ItemId c = d.addAnalog("capacitor", {10, 18}, 1, {100e-9});
+  const ItemId out = d.addAnalog("voltmeter", {20, 18}, 1, {}, "Out");
+  const ItemId t = d.addAnalog("ujt", {34, 12}, 0, {0.63});
+  d.wire(supply, 0, r, 0);
+  d.wire(supply, 0, t, 2);
+  d.wire(r, 1, c, 0);
+  d.wire(c, 0, out, 0);
+  d.wire(out, 0, t, 0);
+  d.toGround(supply, 1, {0, 16});
+  d.toGround(c, 1, {10, 24});
+  d.toGround(out, 1, {20, 24});
+  d.toGround(t, 1, {35, 20});
+  return d.doc;
+}
 Document jfetAmplifier() {
   Drawing d;
   const ItemId supply = d.addAnalog("vsource", {0, 6}, 0, {12});
@@ -4192,6 +4266,14 @@ const std::vector<Example> &examples() {
        QT_TRANSLATE_NOOP("Examples", "A transformer makes 325 V into about 11 V of amplitude, a bridge and a capacitor make about 9 V steady of it. Change the turns ratio."), mainsAdapter},
       {timing, QT_TRANSLATE_NOOP("Examples", "JFET amplifier"),
        QT_TRANSLATE_NOOP("Examples", "A small wave at the gate becomes about nine times larger at the drain. See it also in Simulation, Frequency response."), jfetAmplifier},
+      {timing, QT_TRANSLATE_NOOP("Examples", "An SCR that stays on"),
+       QT_TRANSLATE_NOOP("Examples", "Close Power, then press Fire: the lamp lights and stays lit. Open Power to stop it."), scrLatch},
+      {timing, QT_TRANSLATE_NOOP("Examples", "Lamp dimmer with a triac"),
+       QT_TRANSLATE_NOOP("Examples", "A capacitor fills through Dim until the diac fires the triac, in each half wave. Move Dim."), dimmer},
+      {timing, QT_TRANSLATE_NOOP("Examples", "Unijunction oscillator"),
+       QT_TRANSLATE_NOOP("Examples", "The capacitor fills until the transistor fires and empties it. Watch the curve of Out."), ujtOscillator},
+      {timing, QT_TRANSLATE_NOOP("Examples", "A quartz crystal"),
+       QT_TRANSLATE_NOOP("Examples", "Open Simulation, Frequency response, and set From 999000 Hz and To 1003000 Hz: a peak at 1 MHz and a dip just above."), crystalFilter},
       {series74, QT_TRANSLATE_NOOP("Examples", "One NAND of a 7400"),
        QT_TRANSLATE_NOOP("Examples", "The pins are where they are on the real chip. Y is off only while A and B are both on."), firstChip},
       {series74, QT_TRANSLATE_NOOP("Examples", "Counter from 0 to 9"),

@@ -20,6 +20,12 @@ inline constexpr double kLoopGain = 1e6;
 // with these distances above both.
 std::uint32_t addAmplified(Builder &b, std::uint32_t plus, std::uint32_t minus, std::uint32_t common, std::uint32_t limit, double aboveCommon, double aboveLimit);
 
+// Whether `plus` is above `minus`, as a voltage of about 1 V for no and 3 V for
+// yes counted from `common`, on a small capacitor so that it does not jump.
+// Contacts see only the size of a voltage, so "no" stays well above 0 V.
+// `top` is a node 3 V above `common`.
+std::uint32_t addCompare(Builder &b, std::uint32_t plus, std::uint32_t minus, std::uint32_t common, std::uint32_t top);
+
 // Holds `out` at `volts` above `common`, as long as `in` is higher than that by
 // `dropout`. It only lets current out, never in.
 void addRegulator(Builder &b, std::uint32_t in, std::uint32_t common, std::uint32_t out, double volts, double dropout);
@@ -35,6 +41,7 @@ std::span<const PartType> sensorTypes();
 std::span<const PartType> outputTypes(); // and switches, relay and fuse
 std::span<const PartType> powerTypes();  // batteries, chargers, converters, protection
 std::span<const PartType> analogChipTypes();
+std::span<const PartType> thyristorTypes(); // SCR, triac, diac, IGBT, unijunction
 std::span<const PartType> boardTypes();
 std::span<const PartType> deviceTypes(); // sensors that talk to a program
 std::span<const PartType> motorTypes();  // servos, stepper motors and drivers

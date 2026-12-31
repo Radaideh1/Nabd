@@ -227,6 +227,120 @@ void drawTransformer(QPainter &g, const Params &, const SymbolColors &colors, co
   for (const double side : {-1.0, 1.0}) g.drawEllipse(QPointF(side * 2.4, -2.2), 0.22, 0.22);
 }
 
+// --- Darlington: two transistors with the emitter of one at the base of the other ---
+
+QRectF darlingtonBody(const Params &) { return {-2.2, -2.5, 5, 5}; }
+template <bool Pnp> void drawDarlington(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) {
+  g.setBrush(colors.fill);
+  g.drawEllipse(QPointF(0.3, 0), 2.4, 2.4);
+  line(g, -3, 0, -1.3, 0);
+  line(g, -1.3, -1, -1.3, 0.2);   // base bar of the first
+  line(g, 0, -0.2, 0, 1.4);       // and of the second
+  g.drawPolyline(QPolygonF({{-1.3, -0.8}, {1, -1.7}, {1, -3}})); // collectors
+  g.drawPolyline(QPolygonF({{0, 0.2}, {1, -0.4}, {1, -1.7}}));
+  g.drawPolyline(QPolygonF({{-1.3, 0}, {0, 0.6}}));
+  g.drawPolyline(QPolygonF({{0, 1}, {1, 1.7}, {1, 3}}));
+  if (Pnp) arrowTo(g, {0.2, 1.14}, {-1, -0.7}, 0.75);
+  else arrowTo(g, {0.9, 1.63}, {1, 0.7}, 0.75);
+}
+
+// --- Crystal: a slice of quartz between two plates ---
+
+QRectF crystalBody(const Params &) { return {-1.3, -1.6, 2.6, 3.2}; }
+void drawCrystal(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) {
+  line(g, -3, 0, -1, 0);
+  line(g, 1, 0, 3, 0);
+  line(g, -1, -1.2, -1, 1.2);
+  line(g, 1, -1.2, 1, 1.2);
+  g.setBrush(colors.fill);
+  g.drawRect(QRectF(-0.5, -1.5, 1, 3));
+}
+
+// --- Controlled sources: input on the left, a diamond that is the source on the right ---
+
+std::vector<PinShape> controlledPins(const Params &) { return {{{-4, -2}, kLeft}, {{-4, 2}, kLeft}, {{4, -2}, kRight}, {{4, 2}, kRight}}; }
+QRectF controlledBody(const Params &) { return {-3, -3, 6, 6}; }
+template <bool SensesCurrent, bool GivesVoltage> void drawControlled(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
+  g.setBrush(colors.fill);
+  g.drawRect(controlledBody(p));
+  line(g, -4, -2, -3, -2);
+  line(g, -4, 2, -3, 2);
+  g.drawPolyline(QPolygonF({{4, -2}, {1, -2}, {1, -1.6}}));
+  g.drawPolyline(QPolygonF({{4, 2}, {1, 2}, {1, 1.6}}));
+  g.setBrush(Qt::NoBrush);
+  g.drawPolygon(QPolygonF({{1, -1.6}, {2.4, 0}, {1, 1.6}, {-0.4, 0}}));
+  if (GivesVoltage) {
+    drawText(g, "+", {1, -0.7}, state.rotation, 11);
+    drawText(g, "\u2212", {1, 0.7}, state.rotation, 11);
+  } else {
+    line(g, 1, 0.8, 1, -0.3);
+    arrowHead(g, {1, -0.9}, 0.6);
+  }
+  // What it listens to: a voltage between the pins, or a current through them.
+  if (SensesCurrent) {
+    g.drawPolyline(QPolygonF({{-3, -2}, {-2, -2}, {-2, 2}, {-3, 2}}));
+    arrowHead(g, QPointF(-2, -0.4), 0.6);
+  } else {
+    drawText(g, "+", {-2.3, -2}, state.rotation, 11);
+    drawText(g, "\u2212", {-2.3, 2}, state.rotation, 11);
+  }
+}
+
+// --- Power electronics; the pins are anode, cathode and gate ---
+
+std::vector<PinShape> gatedPins(const Params &) { return {{{0, -3}, kUp}, {{0, 3}, kDown}, {{-3, 2}, kLeft}}; }
+QRectF gatedBody(const Params &) { return {-2, -1.6, 4, 3.2}; }
+void drawScr(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) {
+  line(g, 0, -3, 0, -1);
+  line(g, 0, 1, 0, 3);
+  g.setBrush(colors.fill);
+  g.drawPolygon(QPolygonF({{-1.1, -1}, {1.1, -1}, {0, 1}}));
+  line(g, -1.1, 1, 1.1, 1);
+  g.drawPolyline(QPolygonF({{0, 1}, {-1.2, 2}, {-3, 2}}));
+}
+// Two arrows, one each way; a triac has a gate and a diac has none.
+void drawBothWays(QPainter &g, const SymbolColors &colors) {
+  line(g, 0, -3, 0, -1);
+  line(g, 0, 1, 0, 3);
+  g.setBrush(colors.fill);
+  g.drawPolygon(QPolygonF({{-1.8, -1}, {0, -1}, {-0.9, 1}}));
+  g.drawPolygon(QPolygonF({{0, 1}, {1.8, 1}, {0.9, -1}}));
+  line(g, -1.8, -1, 1.8, -1);
+  line(g, -1.8, 1, 1.8, 1);
+}
+void drawTriac(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) {
+  drawBothWays(g, colors);
+  g.drawPolyline(QPolygonF({{-1, 1}, {-1.9, 2}, {-3, 2}}));
+}
+QRectF diacBody(const Params &) { return {-2, -1.3, 4, 2.6}; }
+void drawDiac(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) {
+  g.save();
+  g.rotate(-90);
+  drawBothWays(g, colors);
+  g.restore();
+}
+
+// Gate, collector, emitter: a MOSFET gate in front of a transistor.
+void drawIgbt(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) {
+  g.setBrush(colors.fill);
+  g.drawEllipse(QPointF(0.3, 0), 2.1, 2.1);
+  line(g, -3, 0, -1.2, 0);
+  line(g, -1.2, -1.1, -1.2, 1.1);
+  line(g, -0.6, -1.2, -0.6, 1.2);
+  for (const double side : {-1.0, 1.0}) g.drawPolyline(QPolygonF({{-0.6, side * 0.5}, {1, side * 1.4}, {1, side * 3}}));
+  arrowTo(g, QPointF(-0.6, 0.5) + QPointF(1.6, 0.9) * 0.92, {1.6, 0.9}, 0.85);
+}
+
+// Emitter, base 1 below, base 2 on top: a bar with a slanted emitter.
+void drawUjt(QPainter &g, const Params &, const SymbolColors &colors, const SymbolState &) {
+  g.setBrush(colors.fill);
+  g.drawEllipse(QPointF(0.3, 0), 2.1, 2.1);
+  line(g, 0, -1.3, 0, 1.3);
+  for (const double side : {-1.0, 1.0}) g.drawPolyline(QPolygonF({{0, side * 0.9}, {1, side * 0.9}, {1, side * 3}}));
+  g.drawPolyline(QPolygonF({{-3, 0}, {-1.6, 0}, {0, -0.6}}));
+  arrowTo(g, {-0.2, -0.53}, {1.6, -0.6}, 0.75);
+}
+
 // --- Sources; the first pin, on top, is plus ---
 
 QRectF batteryBody(const Params &) { return {-1.8, -2, 3.6, 4}; }
@@ -312,6 +426,7 @@ void addAnalogSymbols(std::vector<Symbol> &all) {
   static const char *const switches = QT_TRANSLATE_NOOP("Symbols", "Analog switches");
   static const char *const diodes = QT_TRANSLATE_NOOP("Symbols", "Analog diodes");
   static const char *const transistors = QT_TRANSLATE_NOOP("Symbols", "Analog transistors");
+  static const char *const power = QT_TRANSLATE_NOOP("Symbols", "Analog power electronics");
   static const char *const sources = QT_TRANSLATE_NOOP("Symbols", "Analog sources");
   static const char *const meters = QT_TRANSLATE_NOOP("Symbols", "Analog meters");
   const auto add = [&all](std::initializer_list<Symbol> list) { all.insert(all.end(), list); };
@@ -322,6 +437,7 @@ void addAnalogSymbols(std::vector<Symbol> &all) {
       {"capacitor", QT_TRANSLATE_NOOP("Symbols", "Capacitor"), parts, "analog farad condenser c", false, acrossPins, capacitorBody, drawCapacitor},
       {"inductor", QT_TRANSLATE_NOOP("Symbols", "Inductor"), parts, "analog coil henry l", false, acrossPins, inductorBody, drawInductor},
       {"transformer", QT_TRANSLATE_NOOP("Symbols", "Transformer"), parts, "analog coupled coils windings turns mains isolation", false, transformerPins, transformerBody, drawTransformer},
+      {"crystal", QT_TRANSLATE_NOOP("Symbols", "Quartz crystal"), parts, "analog quartz resonator oscillator xtal frequency", false, acrossPins, crystalBody, drawCrystal},
   });
   add({
       {"contact", QT_TRANSLATE_NOOP("Symbols", "Switch in a line"), switches, "analog contact spst open close", false, acrossPins, contactBody, drawContact},
@@ -339,9 +455,20 @@ void addAnalogSymbols(std::vector<Symbol> &all) {
       {"pmos", QT_TRANSLATE_NOOP("Symbols", "P-channel MOSFET"), transistors, "analog pmos field effect fet switch", false, transistorPins<true>, transistorBody, drawField<true>},
       {"njfet", QT_TRANSLATE_NOOP("Symbols", "N-channel JFET"), transistors, "analog junction field effect fet amplifier 2n5457 j201 bf245", false, transistorPins<false>, transistorBody, drawJfet<false>},
       {"pjfet", QT_TRANSLATE_NOOP("Symbols", "P-channel JFET"), transistors, "analog junction field effect fet 2n5460", false, transistorPins<true>, transistorBody, drawJfet<true>},
+      {"ndarlington", QT_TRANSLATE_NOOP("Symbols", "NPN Darlington"), transistors, "analog bipolar high gain switch tip120 mpsa14", false, transistorPins<false>, darlingtonBody, drawDarlington<false>},
+      {"pdarlington", QT_TRANSLATE_NOOP("Symbols", "PNP Darlington"), transistors, "analog bipolar high gain switch tip125 mpsa64", false, transistorPins<true>, darlingtonBody, drawDarlington<true>},
+      {"igbt", QT_TRANSLATE_NOOP("Symbols", "IGBT"), power, "analog insulated gate bipolar transistor switch motor drive", false, transistorPins<false>, transistorBody, drawIgbt},
+      {"scr", QT_TRANSLATE_NOOP("Symbols", "SCR thyristor"), power, "analog silicon controlled rectifier latch gate bt151", false, gatedPins, gatedBody, drawScr},
+      {"triac", QT_TRANSLATE_NOOP("Symbols", "Triac"), power, "analog ac switch dimmer gate bt136", false, gatedPins, gatedBody, drawTriac},
+      {"diac", QT_TRANSLATE_NOOP("Symbols", "Diac"), power, "analog trigger dimmer breakover db3", false, acrossPins, diacBody, drawDiac},
+      {"ujt", QT_TRANSLATE_NOOP("Symbols", "Unijunction transistor"), power, "analog ujt relaxation oscillator 2n2646", false, transistorPins<true>, transistorBody, drawUjt},
   });
   addAnalogChipSymbols(all);
   add({
+      {"vcvs", QT_TRANSLATE_NOOP("Symbols", "Voltage-controlled voltage source"), sources, "analog dependent controlled vcvs gain e", false, controlledPins, controlledBody, drawControlled<false, true>},
+      {"vccs", QT_TRANSLATE_NOOP("Symbols", "Voltage-controlled current source"), sources, "analog dependent controlled vccs transconductance g", false, controlledPins, controlledBody, drawControlled<false, false>},
+      {"ccvs", QT_TRANSLATE_NOOP("Symbols", "Current-controlled voltage source"), sources, "analog dependent controlled ccvs transresistance h", false, controlledPins, controlledBody, drawControlled<true, true>},
+      {"cccs", QT_TRANSLATE_NOOP("Symbols", "Current-controlled current source"), sources, "analog dependent controlled cccs current gain f", false, controlledPins, controlledBody, drawControlled<true, false>},
       {"battery", QT_TRANSLATE_NOOP("Symbols", "Battery"), sources, "analog voltage source cell dc", false, uprightPins, batteryBody, drawBattery},
       {"vsource", QT_TRANSLATE_NOOP("Symbols", "Voltage source"), sources, "analog dc volt supply", false, uprightPins, sourceCircle, drawVoltageSource},
       {"isource", QT_TRANSLATE_NOOP("Symbols", "Current source"), sources, "analog dc ampere supply", false, uprightPins, sourceCircle, drawCurrentSource},

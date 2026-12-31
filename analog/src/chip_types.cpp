@@ -83,14 +83,7 @@ void buildTimer(const Part &, Builder &b) {
   b.resistor(kReset, kSupply, 1e6); // an open reset does nothing
   b.voltage(one, kGnd, 1);
   b.voltage(top, kGnd, 3);
-  // Each comparison is a voltage of about 1 V for no and 3 V for yes, on a small
-  // capacitor, so that it does not jump. Contacts see only the size of a voltage,
-  // so "no" stays well above 0 V.
-  const auto compare = [&](std::uint32_t plus, std::uint32_t minus) {
-    const std::uint32_t x = addAmplified(b, plus, minus, kGnd, top, 1, 0);
-    b.capacitor(x, kGnd, 0.1e-12);
-    return x;
-  };
+  const auto compare = [&](std::uint32_t plus, std::uint32_t minus) { return addCompare(b, plus, minus, kGnd, top); };
   const std::uint32_t low = b.innerNode();
   b.voltage(low, kGnd, 0.7);
   const std::uint32_t set = compare(third, kTrigger), clear = compare(kThreshold, kControl), stop = compare(low, kReset);

@@ -66,21 +66,21 @@ Analog, second round, first part: N- and P-channel JFET, a transformer, the 555 
 the frequency response (Simulation, Frequency response: gain and phase from a voltage source to
 any part with two pins).
 
+Analog, second round, second part: quartz crystal, NPN and PNP Darlington, the four controlled
+sources, IGBT, SCR, triac, diac and unijunction transistor.
+
 ## Analog parts still missing
 
 By how many students need it:
 
 | Order | Parts | Used by |
 |---|---|---|
-| 1 | crystal | communications, power |
-| 2 | Darlington pairs | electronics |
-| 3 | controlled sources, voltage reference | electronics, control, biomedical |
-| 4 | A/D and D/A converter: here both engines meet | mechatronics, embedded systems |
-| 5 | speaker | mechatronics, IoT |
-| 6 | SCR, triac, diac, IGBT, unijunction transistor | power electronics |
-| 7 | function blocks: integrator, differentiator, summer, gain, limiter, multiplier, divider, transfer function, slew rate | control |
-| 8 | PLL, VCO, modulators, variable gain amplifiers, analog multiplexers, named amplifiers and references (AD620, AD633, REFxx ...) | communications, instrumentation |
-| 9 | MESFETs, vacuum tubes, tunnel and Shockley diodes, coupled cores | few courses |
+| 1 | voltage reference, 7905 | electronics, biomedical |
+| 2 | A/D and D/A converter: here both engines meet | mechatronics, embedded systems |
+| 3 | speaker, multimeter, signal generator | mechatronics, IoT |
+| 4 | function blocks: integrator, differentiator, summer, gain, limiter, multiplier, divider, transfer function, slew rate | control |
+| 5 | PLL, VCO, modulators, variable gain amplifiers, analog multiplexers, named amplifiers and references (AD620, AD633, REFxx ...) | communications, instrumentation |
+| 6 | MESFETs, vacuum tubes, tunnel and Shockley diodes, coupled cores | few courses |
 
 Only for drawing, without any function in a simulation: connectors (DB, IDC, SIP,
 jacks, AC plugs), antennas, cables, warning signs, resistor packs as a package. They

@@ -6,6 +6,7 @@
 #include "ui_window.h"
 
 #include <QComboBox>
+#include <QDoubleSpinBox>
 
 #include <algorithm>
 #include <cmath>
@@ -102,4 +103,65 @@ TEST_CASE("the transformer and JFET examples work", "[round2-ui]") {
     CHECK(std::abs(dialog.gains()[static_cast<std::size_t>(at)]) < 11);
     w.screenshot("jfet");
   }
+}
+
+TEST_CASE("the SCR example stays on after Fire, and opening Power stops it", "[round2-ui]") {
+  Window w;
+  open(w, "An SCR that stays on");
+  Simulation &sim = w.window.simulation();
+  const auto named = [&w](const char *label) {
+    const auto &all = w.window.editor().document().components;
+    const auto found = std::find_if(all.begin(), all.end(), [label](const auto &entry) { return entry.second.label == label; });
+    REQUIRE(found != all.end());
+    return found->first;
+  };
+  const io::ItemId lamp = named("Lamp");
+  sim.toggle(named("Power"));
+  const auto run = [&sim] {
+    for (int i = 0; i < 20; ++i) sim.advance(0.02);
+  };
+  run();
+  CHECK(sim.load(lamp) < 0.01);
+  sim.pressButton(named("Fire"));
+  run();
+  sim.releaseButton(named("Fire"));
+  run();
+  CHECK(sim.problem() == Problem::None);
+  CHECK(sim.load(lamp) > 0.3);
+  w.screenshot("scr");
+  sim.toggle(named("Power"));
+  run();
+  sim.toggle(named("Power"));
+  run();
+  CHECK(sim.load(lamp) < 0.01);
+}
+
+TEST_CASE("the dimmer and the unijunction examples run", "[round2-ui]") {
+  for (const char *name : {"Lamp dimmer with a triac", "Unijunction oscillator"}) {
+    CAPTURE(name);
+    Window w;
+    open(w, name);
+    Simulation &sim = w.window.simulation();
+    for (int i = 0; i < 100; ++i) sim.advance(0.002);
+    CHECK(sim.problem() == Problem::None);
+    w.screenshot(name[0] == 'L' ? "dimmer" : "ujt");
+  }
+}
+
+TEST_CASE("the frequency response of the crystal example shows its sharp peak", "[round2-ui]") {
+  Window w;
+  open(w, "A quartz crystal");
+  BodeDialog &dialog = response(w);
+  auto *from = dialog.findChildren<QDoubleSpinBox *>().at(0), *to = dialog.findChildren<QDoubleSpinBox *>().at(1);
+  from->setValue(999'000);
+  to->setValue(1'003'000);
+  QApplication::processEvents();
+  const auto &gains = dialog.gains();
+  REQUIRE(!gains.empty());
+  CHECK(dialog.frequencies().back() < 1'003'100); // narrower than a decade
+  double most = 0, least = 1;
+  for (const auto &gain : gains) most = std::max(most, std::abs(gain)), least = std::min(least, std::abs(gain));
+  CHECK(most > 0.25); // 50 of 150 ohm at the series resonance
+  CHECK(least < 0.01);
+  picture(dialog, "crystal");
 }

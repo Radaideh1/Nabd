@@ -93,6 +93,11 @@ protected:
     int n = 0;
     for (double decade = std::pow(10, std::ceil(first - 1e-9)); decade <= hertz_.back() * 1.0001; decade *= 10, ++n)
       if (n % each == 0) text({x(decade) - 40, bottom + 4, 80, 18}, Qt::AlignHCenter, hertzText(decade));
+    if (span < 1) { // no two decades to name: the ends say where we are
+      const auto full = [](double hertz) { return QString::number(hertz, 'f', hertz < 100 ? 2 : 0) + " Hz"; };
+      text({left, bottom + 4, 160, 18}, Qt::AlignLeft, full(hertz_.front()));
+      if (n == 0) text({right - 160, bottom + 4, 160, 18}, Qt::AlignRight, full(hertz_.back()));
+    }
   }
 
 private:
@@ -178,7 +183,7 @@ void BodeDialog::refresh() {
 }
 
 void BodeDialog::calculate() {
-  const double from = from_->value(), to = std::max(to_->value(), from * 10);
+  const double from = from_->value(), to = std::max(to_->value(), from * 1.001); // narrow, for a crystal
   hertz_.clear();
   for (int i = 0; i < kPoints; ++i) hertz_.push_back(from * std::pow(to / from, static_cast<double>(i) / (kPoints - 1)));
   gains_.clear();

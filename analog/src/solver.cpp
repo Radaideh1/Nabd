@@ -367,8 +367,9 @@ struct Simulator::State : Shape {
   void showNow();
   std::vector<double> matrixOf(const Area &area, double length);
   bool solveCurved(Area &area, const std::vector<double> &matrix);
-  bool followCurves(Area &area, const std::vector<double> &matrix, double leak, double pull = 0);
+  bool followCurves(Area &area, const std::vector<double> &matrix, double leak, double pull = 0, double sources = 1);
   bool letGo(Area &area, const std::vector<double> &matrix);
+  bool raiseSources(Area &area, const std::vector<double> &matrix);
   bool isStable(Area &area, const std::vector<double> &matrix);
   bool isBalanced(const Area &area);
   bool solveArea(Area &area, std::size_t system, double length, double time);
@@ -651,7 +652,7 @@ std::vector<double> Simulator::State::matrixOf(const Area &area, double length) 
 // Newton's method: each curved element is replaced by the tangent of its curve,
 // until the result is on the curve. `leak` is a conductance beside every one, and
 // `pull` one from each node to its voltage in area.pull.
-bool Simulator::State::followCurves(Area &area, const std::vector<double> &matrix, double leak, double pull) {
+bool Simulator::State::followCurves(Area &area, const std::vector<double> &matrix, double leak, double pull, double sources) {
   const Node ground = wires->find(kGround);
   const std::size_t size = area.size;
   const auto volts = [&](Node n) { return n == ground ? 0 : area.x[column[n]]; };
@@ -670,6 +671,8 @@ bool Simulator::State::followCurves(Area &area, const std::vector<double> &matri
   for (std::size_t look = 0; look < most; ++look) {
     area.matrix = matrix;
     area.curvedRight = area.right;
+    if (sources < 1)
+      for (double &value : area.curvedRight) value *= sources;
     if (pull > 0)
       for (std::size_t n = 0; n < area.nodes.size(); ++n) area.matrix[n * size + n] += pull, area.curvedRight[n] += pull * area.pull[n]; // nodes have the first columns
     for (Element *e : area.elements) {
@@ -720,7 +723,7 @@ bool Simulator::State::followCurves(Area &area, const std::vector<double> &matri
       if (v > e->point) e->point = std::min(v, std::max(curve.knee(), e->flow > 0 ? curve.voltageFor(e->flow) : curve.knee()));
       else e->point = e->flow > 0 ? curve.voltageFor(e->flow) : v;
     }
-    if (found) return pull > 0 || isBalanced(area);
+    if (found) return pull > 0 || sources < 1 || isBalanced(area);
   }
   return false;
 }
@@ -777,7 +780,27 @@ bool Simulator::State::solveCurved(Area &area, const std::vector<double> &matrix
     if (e->kind == Element::Kind::Channel) e->offset = kUnlike * uneven(e->part);
   }
   area.pull.assign(area.nodes.size(), 0);
-  return letGo(area, matrix);
+  return letGo(area, matrix) || raiseSources(area, matrix);
+}
+
+// The last way: all sources begin at nothing and are turned up, each time from
+// where the circuit was before, in smaller steps where it is hard to follow.
+bool Simulator::State::raiseSources(Area &area, const std::vector<double> &matrix) {
+  for (Element *e : area.elements) e->point = e->gatePoint = 0;
+  std::vector<std::pair<double, double>> before(area.elements.size());
+  double done = 0, step = 0.1;
+  while (done < 1) {
+    for (std::size_t i = 0; i < before.size(); ++i) before[i] = {area.elements[i]->point, area.elements[i]->gatePoint};
+    const double next = std::min(1.0, done + step);
+    if (followCurves(area, matrix, kLeak, 0, next)) {
+      done = next, step *= 2;
+      continue;
+    }
+    for (std::size_t i = 0; i < before.size(); ++i) std::tie(area.elements[i]->point, area.elements[i]->gatePoint) = before[i];
+    step /= 4;
+    if (step < 1e-4) return false;
+  }
+  return isStable(area, matrix);
 }
 
 // Follows the circuit as if each node had a small capacitor that begins with
@@ -1037,9 +1060,9 @@ void Simulator::State::publish() {
     if (elements->joined[e.part]) continue;
     if (e.pinA != Element::kInner) currents[static_cast<std::size_t>(e.pinA)] += e.current;
     if (e.pinB != Element::kInner) currents[static_cast<std::size_t>(e.pinB)] -= e.current;
-    if (e.c == Element::kNoNode || e.pinC == Element::kInner) continue;
-    // What takes the way over the third pin.
-    currents[static_cast<std::size_t>(e.pinC)] += e.shareC * e.flow;
+    if (e.c == Element::kNoNode) continue;
+    // What takes the way over the third node. It can be one inside the part.
+    if (e.pinC != Element::kInner) currents[static_cast<std::size_t>(e.pinC)] += e.shareC * e.flow;
     if (e.pinA != Element::kInner) currents[static_cast<std::size_t>(e.pinA)] += (e.shareA - 1) * e.flow;
     if (e.pinB != Element::kInner) currents[static_cast<std::size_t>(e.pinB)] += (e.shareB + 1) * e.flow;
   }

@@ -931,3 +931,18 @@ General teaching models. What they leave out:
   the running simulation. It says nothing about distortion, and op-amps here have no highest frequency.
 - Found on the way: a capacitor that empties for a long time reached numbers too small to calculate
   with, and the circuit was reported as unsolvable. Charges below 1e-30 are now 0.
+
+## 95. Analog, second round: crystal, Darlington, controlled sources and power electronics
+
+- A Darlington is two of the transistors we have, each with about the square root of the gain.
+- A crystal is its usual equivalent circuit. In the frequency response the range can now be much
+  narrower than a decade, because its peak is a few hertz wide.
+- The four controlled sources are ideal, with 10 mOhm inside where a voltage comes out or a current
+  goes in. Less would leave too few digits to calculate with.
+- SCR, triac, diac and unijunction transistor remember on a small capacitor that they are on, as the
+  555 does. Gate currents and holding currents are parameters.
+- An IGBT is a MOSFET that gives the base current of a PNP transistor.
+- Found on the way, by the random circuits: the currents of the pins were wrong where the collector of
+  a transistor lies inside a part (only the Darlington does that, in the unused direction).
+- Where Newton's method does not find the balance, the solver now turns up all sources from nothing,
+  in steps. It found two circuits of parts that existed before and had been reported as unsolvable.
