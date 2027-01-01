@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // How much of its time the real window needs while circuits run, and how long it
 // does not answer the mouse. Every example in turn, then large circuits.
-//   window_bench [seconds for each] [part of a name]
+//   window_bench [seconds for each] [part of a name] [seconds the circuit has run before]
 #include "edit.h"
 #include "editor.h"
 #include "editor_scene.h"
@@ -163,6 +163,7 @@ int main(int argc, char *argv[]) {
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
   const double seconds = argc > 1 ? std::atof(argv[1]) : 1;
   const std::string wanted = argc > 2 ? argv[2] : "";
+  const double before = argc > 3 ? std::atof(argv[3]) : 0; // curves and lists are full only after a while
 
   MainWindow window;
   window.resize(1600, 950);
@@ -175,7 +176,9 @@ int main(int argc, char *argv[]) {
     time.start();
     open();
     QApplication::processEvents();
-    results.push_back(measure(watch, window, name, static_cast<double>(time.nsecsElapsed()) / 1e6, seconds));
+    const double opened = static_cast<double>(time.nsecsElapsed()) / 1e6;
+    for (time.restart(); window.simulation().analogTime() < before * window.simulation().analogSpeed() && time.elapsed() < 20000;) window.simulation().advance(0.016);
+    results.push_back(measure(watch, window, name, opened, seconds));
     const Result &r = results.back();
     std::printf("%-46s open %6.0f ms  busy %5.1f %%  (drawing %5.2f ms, telling %5.2f ms)  longest %6.1f ms  %4.0f frames/s  speed %4.0f %%\n", r.name.c_str(), r.open, r.busy, r.drawing, r.telling, r.longest, r.frames, r.speed);
     std::fflush(stdout);
