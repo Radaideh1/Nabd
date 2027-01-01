@@ -281,6 +281,7 @@ struct Area {
   std::vector<double> pull = {}; // towards these voltages of the nodes
   std::optional<bool> passiveSign = {}; // of the determinant, if nothing would amplify
   LinearSystem system;
+  std::shared_ptr<const SparsePlan> plan = {}; // for all of these equations
 };
 
 // A step has two stages with one matrix (the L-stable method of second order
@@ -694,7 +695,7 @@ bool Simulator::State::followCurves(Area &area, const std::vector<double> &matri
       stamp(e->b, e->shareB, -leak);
       if (e->shareC != 0) stamp(e->c, e->shareC, 0);
     }
-    if (!area.system.factor(area.matrix, size) || !area.system.solve(area.curvedRight, area.x)) return false;
+    if (!area.system.factor(area.matrix, size, area.plan) || !area.system.solve(area.curvedRight, area.x)) return false;
     bool found = true;
     for (Element *e : area.elements) {
       if (!e->isCurved()) continue;
@@ -883,7 +884,7 @@ bool Simulator::State::solveArea(Area &area, std::size_t system, double length, 
     if (matrix.empty()) matrix = matrixOf(area, length);
     return solveCurved(area, matrix);
   }
-  if (!area.systems[system] && !area.systems[system].emplace().factor(matrixOf(area, length), area.size)) return false;
+  if (!area.systems[system] && !area.systems[system].emplace().factor(matrixOf(area, length), area.size, area.plan)) return false;
   return area.systems[system]->solve(area.right, area.x);
 }
 
@@ -1332,6 +1333,8 @@ std::vector<std::complex<double>> Simulator::response(std::size_t source, std::u
     std::vector<std::complex<double>> answer;
     std::vector<double> both(4 * size * size), right(2 * size, 0.0), x;
     right[in->column] = 1;
+    LinearSystem system;
+    std::shared_ptr<const SparsePlan> plan;
     for (const double frequency : hertz) {
       const double turning = 2 * std::numbers::pi * frequency;
       std::fill(imaginary.begin(), imaginary.end(), 0.0);
@@ -1347,8 +1350,7 @@ std::vector<std::complex<double>> Simulator::response(std::size_t source, std::u
           both[(size + row) * 2 * size + c] = b;
           both[(size + row) * 2 * size + size + c] = a;
         }
-      LinearSystem system;
-      if (!system.factor(both, 2 * size) || !system.solve(right, x)) return {};
+      if (!system.factor(both, 2 * size, plan) || !system.solve(right, x)) return {};
       const auto at = [&](Node n) { return n == ground || !inArea(n) ? std::complex<double>() : std::complex<double>(x[s.column[n]], x[size + s.column[n]]); };
       answer.push_back(at(high) - at(low));
     }

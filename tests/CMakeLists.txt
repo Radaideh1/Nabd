@@ -8,7 +8,7 @@ list(APPEND CMAKE_MODULE_PATH "${Catch2_SOURCE_DIR}/extras")
 include(Catch)
 
 add_executable(unit_tests
-  analog_diode_test.cpp
+  analog_diode_test.cpp linear_test.cpp
   analog_test.cpp
   analog_time_test.cpp
   analog_transistor_test.cpp
@@ -47,6 +47,7 @@ add_executable(unit_tests
   timing_test.cpp
   version_test.cpp
   lora_test.cpp radio_inputs_test.cpp ble_test.cpp field_bus_test.cpp power_test.cpp)
+target_include_directories(unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/analog/src") # for linear.h
 target_link_libraries(unit_tests PRIVATE analog core io mcu Catch2::Catch2WithMain)
 target_compile_definitions(unit_tests PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}" SKETCHES="${CMAKE_CURRENT_SOURCE_DIR}/sketches" LANGUAGE="${CMAKE_CURRENT_SOURCE_DIR}/language")
 enable_warnings(unit_tests)
