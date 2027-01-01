@@ -66,11 +66,12 @@ if(BUILD_APP)
   # start the program during the build, without the Qt DLLs in the path.
   find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
   add_executable(app_tests 
-    app_tests_main.cpp analog_round2_ui_test.cpp analog_ui_test.cpp boards_ui_test.cpp buses_ui_test.cpp curves_ui_test.cpp devices_ui_test.cpp diodes_ui_test.cpp edit_test.cpp editor_ui_test.cpp file_test.cpp instruments_ui_test.cpp mixed_ui_test.cpp modules_ui_test.cpp storage_ui_test.cpp motors_ui_test.cpp movement_ui_test.cpp network_ui_test.cpp polish_test.cpp power_ui_test.cpp simulation_test.cpp timing_diagram_test.cpp transistors_ui_test.cpp ui_window.h)
+    app_tests_main.cpp any_circuit_test.cpp analog_round2_ui_test.cpp analog_ui_test.cpp boards_ui_test.cpp buses_ui_test.cpp curves_ui_test.cpp devices_ui_test.cpp diodes_ui_test.cpp edit_test.cpp editor_ui_test.cpp file_test.cpp instruments_ui_test.cpp mixed_ui_test.cpp modules_ui_test.cpp storage_ui_test.cpp motors_ui_test.cpp movement_ui_test.cpp network_ui_test.cpp polish_test.cpp power_ui_test.cpp simulation_test.cpp timing_diagram_test.cpp transistors_ui_test.cpp ui_window.h)
   target_link_libraries(app_tests PRIVATE app_ui Catch2::Catch2 Qt6::Test)
   enable_warnings(app_tests)
   add_test(NAME app_edit COMMAND app_tests "[edit]")
   add_test(NAME app_round2 COMMAND app_tests "[round2-ui]")
+  add_test(NAME app_any_circuit COMMAND app_tests "[any]")
   add_test(NAME app_analog COMMAND app_tests "[analog-ui]")
   add_test(NAME app_curves COMMAND app_tests "[curves]")
   add_test(NAME app_diodes COMMAND app_tests "[diodes]")
@@ -96,7 +97,7 @@ if(BUILD_APP)
     list(APPEND qt_tests app_random_edits_${part})
   endforeach()
 
-  list(APPEND qt_tests app_smoke_test app_edit app_analog app_curves app_diodes app_transistors app_mixed app_devices app_boards app_modules app_storage app_network app_buses app_motors app_movement app_ui app_paint_scaled app_files app_polish app_simulation app_timing app_instruments app_round2)
+  list(APPEND qt_tests app_smoke_test app_edit app_analog app_curves app_diodes app_transistors app_mixed app_devices app_boards app_modules app_storage app_network app_buses app_motors app_movement app_ui app_paint_scaled app_files app_polish app_simulation app_timing app_instruments app_round2 app_any_circuit)
   set_tests_properties(${qt_tests} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     TIMEOUT 120) # a dialog that nobody answers would wait forever
   # It opens and watches every example, which takes long in a Debug build.
