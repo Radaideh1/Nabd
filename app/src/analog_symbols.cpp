@@ -447,7 +447,7 @@ void addAnalogSymbols(std::vector<Symbol> &all) {
       {"diode", QT_TRANSLATE_NOOP("Symbols", "Diode"), diodes, "analog silicon rectifier d", false, acrossPins, diodeBody, drawDiode},
       {"schottky", QT_TRANSLATE_NOOP("Symbols", "Schottky diode"), diodes, "analog fast rectifier", false, acrossPins, diodeBody, drawSchottky},
       {"zener", QT_TRANSLATE_NOOP("Symbols", "Zener diode"), diodes, "analog voltage regulator reference", false, acrossPins, diodeBody, drawZener},
-      {"lightdiode", QT_TRANSLATE_NOOP("Symbols", "LED with two pins"), diodes, "analog light emitting diode lamp red green blue", false, acrossPins, lightBody, drawLight},
+      {"lightdiode", QT_TRANSLATE_NOOP("Symbols", "LED with two pins"), diodes, "analog light emitting diode lamp red green blue", false, acrossPins, lightBody, drawLight, nullptr, nullptr, nullptr, true},
       {"bridge", QT_TRANSLATE_NOOP("Symbols", "Bridge rectifier"), diodes, "analog graetz four diodes ac dc", false, bridgePins, bridgeBody, drawBridge},
       {"npn", QT_TRANSLATE_NOOP("Symbols", "NPN transistor"), transistors, "analog bipolar bjt switch amplifier 2n2222 2n3904 bc547", false, transistorPins<false>, transistorBody, drawBipolar<false>},
       {"pnp", QT_TRANSLATE_NOOP("Symbols", "PNP transistor"), transistors, "analog bipolar bjt switch amplifier 2n2907 2n3906 bc557", false, transistorPins<true>, transistorBody, drawBipolar<true>},

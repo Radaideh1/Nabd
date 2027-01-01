@@ -30,6 +30,7 @@ protected:
   void keyPressEvent(QKeyEvent *) override;
   void keyReleaseEvent(QKeyEvent *) override;
   void focusOutEvent(QFocusEvent *) override;
+  void changeEvent(QEvent *) override;
 
 private:
   void zoomBy(double factor);

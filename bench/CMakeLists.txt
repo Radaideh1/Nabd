@@ -24,3 +24,9 @@ foreach(share RANGE 7) # side by side, because a Debug build needs minutes for a
   add_test(NAME board_bench_${share} COMMAND board_bench ${share} 8)
   set_tests_properties(board_bench_${share} PROPERTIES TIMEOUT 300) # one case alone needs 80 s there
 endforeach()
+
+if(BUILD_APP) # by hand, see docs/performance.md
+  add_executable(window_bench window_bench.cpp)
+  target_link_libraries(window_bench PRIVATE app_ui)
+  enable_warnings(window_bench)
+endif()

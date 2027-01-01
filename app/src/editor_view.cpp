@@ -18,6 +18,7 @@ constexpr double kDefaultZoom = 1.6, kMinZoom = 0.1, kMaxZoom = 8;
 
 EditorView::EditorView(EditorScene &scene, QWidget *parent) : QGraphicsView(&scene, parent), editorScene_(scene) {
   setRenderHint(QPainter::Antialiasing);
+  setCacheMode(CacheBackground); // thousands of dots, and a running circuit is drawn all the time
   setDragMode(RubberBandDrag);
   setMouseTracking(true);
   setAcceptDrops(true);
@@ -126,6 +127,11 @@ void EditorView::keyReleaseEvent(QKeyEvent *event) {
     return;
   }
   QGraphicsView::keyReleaseEvent(event);
+}
+
+void EditorView::changeEvent(QEvent *event) {
+  QGraphicsView::changeEvent(event);
+  if (event->type() == QEvent::PaletteChange || event->type() == QEvent::StyleChange) resetCachedContent(); // another theme
 }
 
 void EditorView::focusOutEvent(QFocusEvent *event) {

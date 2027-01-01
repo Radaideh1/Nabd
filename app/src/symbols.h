@@ -75,6 +75,7 @@ struct Symbol {
   std::optional<Choice> (*numberAt)(QPointF) = nullptr;
   // For a switch that is only a part of the symbol: whether a point is on it.
   bool (*toggleAt)(QPointF) = nullptr;
+  bool showsLoad = false; // whether draw() uses SymbolState::load
 };
 
 const std::vector<Symbol> &symbols();              // in palette order

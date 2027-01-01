@@ -69,6 +69,7 @@ private:
   io::Component component_;
   std::vector<bool> wired_;
   ComponentValues values_;
+  int drawnLoad_ = 0; // as it looks, see lookOf()
   QRectF labelArea_; // relative to the position, but not rotated
 };
 

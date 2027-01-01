@@ -89,14 +89,17 @@ void EditorScene::show(const io::Document &doc) {
   std::map<std::uint32_t, std::vector<io::ItemId>> nets;
   for (const auto &[id, wire] : doc.wires) {
     itemFor(wires_, id, 0)->show(edit::wirePath(doc, wire));
-    wires_[id]->setDots({});
     if (const auto net = simulation_.wireNet(id)) nets[*net].push_back(id);
   }
+  // Each wire gets its dots once: a change for a moment would draw it again.
+  std::map<io::ItemId, std::vector<io::Point>> dots;
   for (const auto &[net, ids] : nets) {
+    if (ids.size() < 2) continue;
     std::vector<edit::Path> paths;
     for (const io::ItemId id : ids) paths.push_back(wires_[id]->path());
-    wires_[ids.front()]->setDots(edit::branchPoints(paths));
+    dots[ids.front()] = edit::branchPoints(paths);
   }
+  for (const auto &[id, wire] : doc.wires) wires_[id]->setDots(std::move(dots[id]));
   for (const auto &[id, junction] : doc.junctions)
     itemFor(junctions_, id, 2)->setPos(toScene(junction.position));
   updateValues();

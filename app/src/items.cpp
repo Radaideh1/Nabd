@@ -87,6 +87,12 @@ QRectF labelPlace(const io::Component &c, const Symbol &symbol) {
   return text;
 }
 
+// Steps of brightness that the eye can tell apart.
+int lookOf(double load, const std::string &type) {
+  const Symbol *symbol = findSymbol(type);
+  return symbol && symbol->showsLoad ? static_cast<int>(std::lround(200 * std::pow(std::clamp(load, 0.0, 1.0), 0.4))) : 0;
+}
+
 } // namespace
 
 QPainterPath polyline(const edit::Path &path) {
@@ -116,12 +122,20 @@ void ComponentItem::updateToolTip() {
   setToolTip(text);
 }
 
+// Drawing takes far longer than calculating a small circuit. So a part is only drawn
+// again if it looks different, and not because its voltage has another last digit.
 void ComponentItem::setValues(ComponentValues values) {
-  if (values == values_) return;
+  const double load = values.load;
+  const int look = lookOf(load, component_.type);
   const bool otherDetails = values.details != values_.details;
+  if (otherDetails) values_.details = values.details;
+  values.load = values_.load;
+  const bool same = look == drawnLoad_ && values == values_;
   values_ = std::move(values);
+  values_.load = load;
+  drawnLoad_ = look;
   if (otherDetails) updateToolTip();
-  update();
+  if (!same) update();
 }
 
 QRectF ComponentItem::boundingRect() const {
@@ -218,10 +232,11 @@ void WireItem::setValue(std::optional<core::Logic> value, bool unstable, std::op
   if (value == value_ && unstable == unstable_ && voltage == voltage_) return;
   if (value != value_ || voltage != voltage_)
     setToolTip(value && voltage ? QString("%1, %2").arg(valueDescription(*value), QString::fromStdString(analog::formatReading(*voltage, "V"))) : value ? valueDescription(*value) : voltage ? QString::fromStdString(analog::formatReading(*voltage, "V")) : QString());
+  const bool same = value == value_ && unstable == unstable_; // the voltage is only in the tool tip
   voltage_ = voltage;
   value_ = value;
   unstable_ = unstable;
-  update();
+  if (!same) update();
 }
 
 QRectF WireItem::boundingRect() const {

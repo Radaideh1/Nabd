@@ -561,7 +561,7 @@ void addAnalogChipSymbols(std::vector<Symbol> &all) {
       {"timer555", QT_TRANSLATE_NOOP("Symbols", "555 timer"), chips, "analog ne555 oscillator astable monostable pulse blink", false, timerPins, timerBody, drawTimer, timerIcon},
       {"opamp", QT_TRANSLATE_NOOP("Symbols", "Op-amp"), chips, "analog operational amplifier lm358 lm324 tl072 follower", false, amplifierPins, amplifierBody, drawAmplifier<false>},
       {"comparator", QT_TRANSLATE_NOOP("Symbols", "Comparator"), chips, "analog lm393 lm339 threshold open collector schmitt", false, amplifierPins, amplifierBody, drawAmplifier<true>},
-      {"optocoupler", QT_TRANSLATE_NOOP("Symbols", "Optocoupler"), chips, "analog opto isolator pc817 4n25 insulation", false, couplerPins, moduleBody, drawCoupler},
+      {"optocoupler", QT_TRANSLATE_NOOP("Symbols", "Optocoupler"), chips, "analog opto isolator pc817 4n25 insulation", false, couplerPins, moduleBody, drawCoupler, nullptr, nullptr, nullptr, true},
       {"uln2003", QT_TRANSLATE_NOOP("Symbols", "ULN2003 driver"), chips, "analog darlington array relay stepper motor open collector", false, driverPins, driverBody, drawDriver, driverIcon},
       {"reg7805", QT_TRANSLATE_NOOP("Symbols", "7805 regulator, 5 V"), chips, "analog voltage power supply linear lm7805", false, regulatorPins, regulatorBody, drawRegulator<Holds::Five>},
       {"reg7812", QT_TRANSLATE_NOOP("Symbols", "7812 regulator, 12 V"), chips, "analog voltage power supply linear lm7812", false, regulatorPins, regulatorBody, drawRegulator<Holds::Twelve>},
@@ -601,13 +601,13 @@ void addSensorSymbols(std::vector<Symbol> &all) {
 void addOutputSymbols(std::vector<Symbol> &all) {
   static const char *const outputs = QT_TRANSLATE_NOOP("Symbols", "Lamps, motors and sound");
   append(all, {
-      {"lamp", QT_TRANSLATE_NOOP("Symbols", "Lamp"), outputs, "analog iot light bulb", false, acrossPins, lampBody, drawLamp},
+      {"lamp", QT_TRANSLATE_NOOP("Symbols", "Lamp"), outputs, "analog iot light bulb", false, acrossPins, lampBody, drawLamp, nullptr, nullptr, nullptr, true},
       {"rgbled", QT_TRANSLATE_NOOP("Symbols", "RGB LED"), outputs, "analog iot light color red green blue common cathode", false, colorPins, moduleBody, drawColors},
-      {"buzzer", QT_TRANSLATE_NOOP("Symbols", "Buzzer"), outputs, "analog iot sound beep alarm active", false, acrossPins, buzzerBody, drawBuzzer},
+      {"buzzer", QT_TRANSLATE_NOOP("Symbols", "Buzzer"), outputs, "analog iot sound beep alarm active", false, acrossPins, buzzerBody, drawBuzzer, nullptr, nullptr, nullptr, true},
       {"motor", QT_TRANSLATE_NOOP("Symbols", "DC motor"), outputs, "analog iot robot wheel speed", false, acrossPins, motorBody, drawMotor, nullptr, sliderNear<0, kMotorSlider>},
       {"fan", QT_TRANSLATE_NOOP("Symbols", "Fan"), outputs, "analog iot motor cooling air", false, acrossPins, turnerBody, drawTurner<false>},
       {"pump", QT_TRANSLATE_NOOP("Symbols", "Water pump"), outputs, "analog iot motor watering plant", false, acrossPins, turnerBody, drawTurner<true>},
-      {"solenoid", QT_TRANSLATE_NOOP("Symbols", "Solenoid"), outputs, "analog iot coil valve lock magnet", false, acrossPins, solenoidBody, drawSolenoid},
+      {"solenoid", QT_TRANSLATE_NOOP("Symbols", "Solenoid"), outputs, "analog iot coil valve lock magnet", false, acrossPins, solenoidBody, drawSolenoid, nullptr, nullptr, nullptr, true},
   });
 }
 
