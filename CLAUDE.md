@@ -45,7 +45,7 @@ net/     the network inside the simulator: Wi-Fi, connections, HTTP, MQTT, ESP-N
 io/      document model, netlist builder, boards, load/save project files. Depends on core, analog, mcu, devices and net. NO Qt.
 app/     Qt user interface. Depends on core, analog, mcu, devices, net and io.
 tests/   unit tests for core, analog, mcu, devices, net and io, and tests that drive the real window.
-bench/   engine benchmark, results in docs/performance.md.
+bench/   benchmarks of the engines and of the real window (`window_bench`), results in docs/performance.md.
 docs/    design notes and decisions.
 ```
 

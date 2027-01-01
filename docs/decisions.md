@@ -386,7 +386,7 @@ rise more than once, so all bits become X and not only the lowest.
 - `analog/` stands beside `core/`, and neither knows the other. The digital engine is
   unchanged. `io` finds the connections for both.
 - It uses modified nodal analysis with our own solver for linear equations, so there is no
-  new library. The matrix is a full one, which is fast enough for circuits of students.
+  new library. The matrix is a full one, which is fast enough for circuits of students (no longer: see entry 96).
 - A part describes itself with ideal elements (resistor, voltage, current, join, ground)
   through `Builder`. A new part does not change the solver.
 - Resistors, sources and meters are ideal: a voltmeter takes no current and an ammeter has
@@ -952,3 +952,32 @@ General teaching models. What they leave out:
   with a controlled source needed this: its balance is at thousands of volts, which the teaching
   models allow and a real part would not survive. One of 385 random circuits still has a lasting
   balance that the solver does not find, and says it cannot solve it.
+
+## 96. A review of speed and correctness before version 1.0
+
+What was looked at on 2027-01-01: every example in the real window, large circuits, circuits of any parts wired at
+random, damaged files, programs with typing mistakes, memory during long runs, and the memory checker of the compiler.
+What was decided on the way:
+
+- The matrix of a circuit is mostly zeros. For each part of a circuit the solver now makes a plan once: in which order
+  the rows are used, and which places can ever hold a number. All later matrices of that part follow the plan. The
+  result is corrected once by what is left over; if it is still not exact enough, the whole matrix is solved as before.
+  So a plan never changes a result. Making it costs a little time once, and saves much in each of the many steps.
+- Newton's method ends when current and curve agree to one part in a billion. Near 0 V the voltages themselves
+  cannot be written that exactly, and a charger without an input was reported as unsolvable. The comparison now allows
+  for the last digit of the voltages that go into it.
+- The model of the TP4056 let current flow back from the cell to an input without voltage, 74 uA and in one case
+  13 mA. A real one takes less than 2 uA. Its inner diode and resistors were chosen anew.
+- A part of the circuit with a fault has no equations. A jump of a square wave elsewhere must not touch them; it did,
+  and the program crashed.
+- The mark on a faulty part follows the faults themselves, not only how many there are.
+- A symbol is drawn again only when something it shows has changed. Symbols that show their load say so
+  (`Symbol::showsLoad`). The dots of the grid are kept as a picture.
+- The broker asks to be woken once, for the earliest thing it waits for. Before, each client added a wake-up that
+  planned the next one, and memory grew as long as the circuit ran.
+- The RS-485 example led 5 V into a pin of the ESP32. A diode and a resistor keep them away. Two resistors, as at the
+  HC-SR04, would not do: while the chip sends, its output is open and the pin would fall to 0, which a serial port
+  takes for a message.
+- Tests keep all of this: `any_circuit_test.cpp` uses circuits of any parts at random (`ANY_CIRCUITS`, `ANY_FIRST` and
+  `ANY_SHOW` choose how many, from which one, and show them), `file_test.cpp` spoils the files of all examples, and
+  the test of the examples asks that none of them overloads a part.

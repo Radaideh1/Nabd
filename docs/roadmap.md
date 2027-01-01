@@ -17,10 +17,10 @@ because each phase changes what the following one can build on. The first one is
 | Milestones M0 to M5 | Done |
 | Analog steps A1 to A5 | Done |
 | IoT steps I1 to I10 | Done |
-| Entries in the list of parts | 405 |
-| Examples | 120 |
+| Kinds of parts | 421 |
+| Examples | 127 |
 | Boards | 6 of the ESP32 family |
-| Automatic tests | 615; CI passes on Windows and Linux, Debug and Release (2026-12-31) |
+| Automatic tests | 767 on 2027-01-01; CI last passed on Windows and Linux, Debug and Release, on 2026-12-31 |
 
 Two facts matter more than the list of parts:
 
@@ -144,7 +144,7 @@ As ordered in [library.md](library.md), with the 555 timer moved to the front be
 4. Function blocks for control: integrator, summer, limiter, transfer function.
 5. PLL, VCO, modulators, instrumentation amplifiers. MESFETs, tubes and tunnel diodes only if a course asks.
 
-If circuits get large, the solver changes to a sparse matrix; `analog_bench` decides, not a feeling.
+Since 2027-01-01 the solver leaves out the zeros of large circuits (entry 96 in [decisions.md](decisions.md)).
 
 ### 7. More tools for digital circuits
 

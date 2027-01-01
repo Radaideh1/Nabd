@@ -143,10 +143,59 @@ So most programs that never wait leave about 80 % of the time free or more. What
 
 With automatic speed the window needs a few hundred steps per second, so there is much
 room. A circuit that is too large for the chosen speed runs slower and does not block.
-The matrix is a full one. If large circuits are too slow, a sparse one is the first thing
-to try.
+
+Since 2027-01-01 the solver leaves out the zeros of the matrix (entry 96 in [decisions.md](decisions.md)). The version
+before and the new one, one after the other on the same day:
+
+| Circuit | Before | Now |
+|---|---|---|
+| One complete solution, ladder of 100 nodes | 0.37 ms | 0.44 ms |
+| One complete solution, net of 10 x 10 nodes | 0.38 ms | 0.57 ms |
+| One complete solution, net of 20 x 20 nodes | 3.2 ms | 3.5 ms |
+| One step, 50 low-pass filters | 31 us | 6.1 us |
+| One step, 1 bridge rectifier | 4.5 us | 4.6 us |
+| One step, 10 bridge rectifiers | 47 us | 35 us |
+| One step, 10 amplifiers | 57 us | 29 us |
+| One step, 10 CMOS inverters | 73 us | 45 us |
+| One step, 1 op-amp | 8.4 us | 4.2 us |
+| One step, 10 op-amps | 307 us | 68 us |
+| One step, lamp dimmer with a triac | 465 us | 96 us |
+| One step, 555 that blinks | 51 us | 24 us |
+
+The first solution is a little slower, because it makes the plan. It happens once after each change of the circuit;
+the steps come by the hundred in every second.
+
+## The real window
+
+`window_bench [seconds for each] [part of a name] [seconds the circuit has run before]` opens every example, and some large
+circuits, in the real window. It tells how much of the time the window is busy, how long it does not answer at most, and whether the circuit keeps
+up with the clock on the wall. `WIDGETS=1` also shows what each panel needs for drawing. A frame has 16 ms.
+
+Measured on 2027-01-01 without a screen (`QT_QPA_PLATFORM=offscreen`), 127 examples and 4 large circuits:
+
+| | Before | Now |
+|---|---|---|
+| Busy, mean of all | 22.5 % | 11.3 % |
+| Unijunction oscillator, busy | 92 % | 57 % |
+| Lamp dimmer with a triac, busy | 88 % | 36 % |
+| The same: speed it reaches | 59 % | 90 % |
+| Rainbow on 24 LEDs, busy | 84 % | 25 % |
+| Transistor amplifier, busy | 62 % | 20 % |
+| Dragging one part among 50 full adders | 42 ms | 5 ms |
+| Dragging one part among 200 voltage dividers | 117 ms | 17 ms |
+| Undo and redo among 200 voltage dividers | 143 ms | 33 ms |
+
+The curves are drawn most slowly when they are full: a low-pass filter that has run for two minutes needs 6.4 ms for a frame
+instead of 3.1 ms.
+
+Moving all parts of a large circuit at once is still slow: 50 ms for 50 full adders, 128 ms for 200 voltage dividers.
+
+2,400 circuits of any parts, wired at random (`any_circuit_test.cpp`), needed 19 ms at most for a frame of the simulation,
+129 ms before the changes.
+With the memory checker, which makes everything many times slower, the longest took 250 ms.
 
 ## Next
 
-No optimization has been done yet. The event queue is a plain binary heap; if a
-real circuit turns out too slow, start by profiling that.
+- The unijunction oscillator: after each switching the solver begins with the shortest step again.
+- Programs that change a pin ten thousand times in a second, see the table of the boards.
+- The event queue of the digital engine is a plain binary heap. Nothing has been too slow for it so far.
