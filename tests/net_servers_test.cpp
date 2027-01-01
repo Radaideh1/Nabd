@@ -229,6 +229,29 @@ TEST_CASE("Who does not listen loses messages, and the broker goes on", "[net][m
   CHECK(lab.note(2).find("loop()") != std::string::npos);
 }
 
+// Each look at the clients once asked for one more look for each of them: with three of
+// them three times as many every 90 seconds, until the memory was full.
+TEST_CASE("A broker with clients that stay does not plan more and more", "[net][mqtt]") {
+  Lab lab;
+  for (const HostId b : {1u, 2u, 3u}) lab.open(b), lab.send(b, hello("c" + std::to_string(b)));
+  for (int minute = 0; minute < 120; ++minute) {
+    for (const HostId b : {1u, 2u, 3u}) lab.send(b, minute % 2 ? publish("a", "b") : std::string{static_cast<char>(0xC0), 0});
+    lab.broker->publish(lab.n, "from", "the dashboard", false, lab.now);
+    lab.wait(60);
+    CAPTURE(minute);
+    REQUIRE(lab.n.waiting() < 10);
+    for (const HostId b : {1u, 2u, 3u}) REQUIRE_FALSE(lab.gone(b));
+  }
+  // It still sees when one of them is silent, each at its own time.
+  lab.send(2, publish("a", "b"));
+  lab.wait(40);
+  CHECK(lab.gone(1));
+  CHECK_FALSE(lab.gone(2));
+  CHECK(lab.gone(3));
+  lab.wait(60);
+  CHECK(lab.gone(2));
+}
+
 TEST_CASE("HTTP is taken apart", "[net][http]") {
   Http h;
   std::string buffer = "POST /a?b=1 HTTP/1.1\r\nHost: x\r\nContent-LENGTH:  5\r\n\r\nhel";

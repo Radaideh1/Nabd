@@ -108,6 +108,7 @@ public:
   void advance(Time to); // does everything that is due until then
   Time now() const { return now_; } // for services
   void wake(HostId id, Time at);    // calls Service::woke()
+  std::size_t waiting() const { return events_.size(); } // events that are still to come
 
   // --- Wi-Fi of a board ---
   void join(HostId id, std::string name, std::string password, Time now);

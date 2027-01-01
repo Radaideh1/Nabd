@@ -72,6 +72,7 @@ void Broker::stop() {
   clients_.clear();
   retained_.clear();
   waiting_.clear();
+  looksAt_ = kNever;
 }
 void Broker::opened(Network &, int socket) { clients_[socket]; }
 
@@ -138,7 +139,7 @@ bool Broker::connect(Network &n, int socket, std::string_view body) {
   c.id = id;
   c.connected = true;
   c.patience = static_cast<Time>(seconds) * kSecond * 3 / 2;
-  if (c.patience > 0) n.wake(self_, n.now() + c.patience);
+  if (c.patience > 0) look(n, n.now() + c.patience);
   n.log(from, self_, "CONNECT " + forLog(id));
   n.send(self_, socket, std::string{0x20, 2, 0, 0}, n.now());
   return true;
@@ -241,17 +242,25 @@ void Broker::end(Network &n, int socket, bool withWill) {
 
 void Broker::closed(Network &n, int socket) { end(n, socket, true); }
 
+void Broker::look(Network &n, Time at) {
+  if (at >= looksAt_) return;
+  looksAt_ = at;
+  n.wake(self_, at);
+}
+
 void Broker::woke(Network &n) {
   while (!waiting_.empty()) {
     const Waiting w = std::move(waiting_.front());
     waiting_.pop_front();
     spread(n, 0, w.topic, w.message, w.retain);
   }
+  if (n.now() < looksAt_) return;
+  looksAt_ = kNever;
   std::vector<int> late;
   for (const auto &[socket, c] : clients_) {
     if (!c.connected || c.patience == 0) continue;
     if (n.now() >= c.heard + c.patience) late.push_back(socket);
-    else n.wake(self_, c.heard + c.patience);
+    else look(n, c.heard + c.patience);
   }
   for (const int socket : late) {
     n.note(n.peerHost(self_, socket), "The MQTT broker heard nothing for too long and ended the connection. Call loop() of the client again and again, and avoid long delays.");

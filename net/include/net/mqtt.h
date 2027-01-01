@@ -49,6 +49,7 @@ private:
   bool connect(Network &n, int socket, std::string_view body);
   void spread(Network &n, HostId from, const std::string &topic, const std::string &message, bool retain);
   void send(Network &n, int socket, const std::string &topic, const std::string &message, int qos, bool retained);
+  void look(Network &n, Time at); // at the clients, but asks only once for the next time
   void end(Network &n, int socket, bool withWill);
 
   std::string user_, password_;
@@ -56,6 +57,7 @@ private:
   std::map<int, Client> clients_;
   std::map<std::string, std::string> retained_;
   std::deque<Waiting> waiting_;
+  Time looksAt_ = kNever; // when it wants to see next whether all clients are still there
   std::uint16_t number_ = 0;
 };
 
