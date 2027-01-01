@@ -12,9 +12,12 @@
 
 #include <QElapsedTimer>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include <string>
+#include <vector>
 
 using namespace app;
 using io::ItemId;
@@ -73,7 +76,12 @@ struct Any {
 } // namespace
 
 TEST_CASE("any circuit of any parts runs without breaking", "[any]") {
-  const int first = number("ANY_FIRST", 0), count = number("ANY_CIRCUITS", 300), show = number("ANY_SHOW", 0);
+#ifdef NDEBUG
+  constexpr int kUsual = 300;
+#else
+  constexpr int kUsual = 40; // a Debug build is about ten times as slow
+#endif
+  const int first = number("ANY_FIRST", 0), count = number("ANY_CIRCUITS", kUsual), show = number("ANY_SHOW", 0);
   double longest = 0;
   int slowest = -1, unsolvable = 0;
   for (int round = first; round < first + count; ++round) {
