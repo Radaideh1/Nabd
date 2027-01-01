@@ -23,7 +23,6 @@ constexpr int kMaxSliceMs = 12;                 // work per frame
 constexpr double kMaxCatchUp = 0.1;             // seconds, after the window was blocked
 constexpr std::uint64_t kEventsPerCheck = 5000; // events between two looks at the time
 constexpr core::Tick kFirstCheck = 200;         // ticks
-constexpr int kStepsPerCheck = 20;              // of the analog engine, between two looks at the time
 constexpr double kStepSeconds = 0.02;          // on the wall, for a single step of an analog circuit
 constexpr double kSpansPerSecond = 250;         // of the recorded curves, per second on the wall
 constexpr double kMaxPeriodsPerSecond = 100;    // of the fastest wave with automatic speed
@@ -779,7 +778,8 @@ void Simulation::advance(double seconds) {
 double Simulation::ticksPerSecond() const { return clockFrequency_ * 2 * static_cast<double>(core::Params{}.halfPeriod); }
 
 void Simulation::advanceTogether(double seconds) {
-  const std::size_t faults = analog_.solution().faults.size(), overloaded = overloaded_.size();
+  const std::vector<analog::Fault> faults = analog_.solution().faults;
+  const std::size_t overloaded = overloaded_.size();
   QElapsedTimer work;
   work.start();
   const auto observe = [this](double length) {
@@ -793,30 +793,31 @@ void Simulation::advanceTogether(double seconds) {
   takeOutput();
   analogTarget_ = analog_.time();
   showLoads();
-  if (analog_.solution().faults.size() != faults || overloaded_.size() != overloaded) checkProblem();
+  if (analog_.solution().faults != faults || overloaded_.size() != overloaded) checkProblem();
   afterRun();
 }
 
 void Simulation::advanceAnalog(double seconds) {
   if (circuit_.analogParts.empty()) return;
-  const std::size_t faults = analog_.solution().faults.size(), overloaded = overloaded_.size();
+  const std::vector<analog::Fault> faults = analog_.solution().faults;
+  const std::size_t overloaded = overloaded_.size();
   analogTarget_ += seconds * analogSpeed();
   // As with digital circuits: slower instead of blocking.
   QElapsedTimer work;
   work.start();
-  for (int steps = 1;; ++steps) {
+  for (;;) {
     const double before = analog_.time();
     if (!analog_.step(analogTarget_)) break;
     takeLoads(analog_.time() - before);
     meter_.observe(circuit_, analog_, boards_, analog_.time() - before);
     takeProbeValues();
-    if (steps % kStepsPerCheck == 0 && work.elapsed() >= kMaxSliceMs) {
+    if (work.elapsed() >= kMaxSliceMs) { // a step of a large circuit can take a millisecond
       analogTarget_ = analog_.time();
       break;
     }
   }
   showLoads();
-  if (analog_.solution().faults.size() != faults || overloaded_.size() != overloaded) checkProblem();
+  if (analog_.solution().faults != faults || overloaded_.size() != overloaded) checkProblem();
 }
 
 void Simulation::advanceDigital(double seconds) {

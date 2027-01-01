@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Resistors, sources and meters in the real window.
+#include "analog/value_text.h"
 #include "examples.h"
 #include "io/project_file.h"
 #include "items.h"
 #include "palette.h"
+#include "symbols.h"
 #include "ui_window.h"
 #include "value_dialog.h"
 
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPainter>
 #include <QPushButton>
 #include <QTimer>
 #include <QTreeWidget>
@@ -269,6 +273,39 @@ TEST_CASE("a current source needs a closed circuit", "[analog-ui]") {
   CHECK(w.shown("no way back"));
 }
 
+// A relay that a slow wave drives gives one current source a way back, then the other.
+TEST_CASE("the marked part follows when one fault takes the place of another", "[analog-ui]") {
+  Bench w;
+  io::Document doc;
+  const auto add = [&doc](const char *type, Point p) { return edit::addComponent(doc, type, p); };
+  const auto join = [&doc](ItemId a, std::uint32_t pinA, ItemId b, std::uint32_t pinB) {
+    doc.wires[doc.nextId++] = {.a = WireEnd::ofPin(a, pinA), .b = WireEnd::ofPin(b, pinB), .bends = {}};
+  };
+  const ItemId wave = add("square", {-20, 0}), relay = add("relay", {0, 0}), ground = add("ground", {-20, 20});
+  const ItemId one = add("isource", {20, -10}), other = add("isource", {20, 10});
+  doc.components.at(wave).values = {5, 0, 2};
+  join(wave, 1, ground, 0), join(wave, 0, relay, 0), join(relay, 1, ground, 0), join(relay, 2, ground, 0);
+  join(one, 0, relay, 3), join(one, 1, ground, 0);
+  join(other, 0, relay, 4), join(other, 1, ground, 0);
+  w.window.editor().load(doc);
+  w.sim.setRunning(false);
+  bool first = false, second = false;
+  for (int i = 0; i < 400 && !(first && second); ++i) {
+    w.sim.advance(0.016);
+    REQUIRE(w.sim.problem() == Problem::NoCurrentPath);
+    std::string chosen;
+    bool pulled = false;
+    double turn = 0;
+    std::vector<double> currents;
+    w.sim.describe(relay, chosen, pulled, turn, currents);
+    (pulled ? second : first) = true;
+    CHECK(w.sim.faulty(pulled ? other : one));
+    CHECK_FALSE(w.sim.faulty(pulled ? one : other));
+  }
+  CHECK(first);
+  CHECK(second);
+}
+
 TEST_CASE("analog parts have their own groups in the palette", "[analog-ui]") {
   Bench w;
   auto *palette = w.window.findChild<Palette *>();
@@ -291,4 +328,73 @@ TEST_CASE("analog parts have their own groups in the palette", "[analog-ui]") {
     QTest::keyClick(search, Qt::Key_Return);
     CHECK(w.doc().components.rbegin()->second.type == type);
   }
+}
+
+// --- What is drawn again ---
+
+// Drawing costs far more than calculating a small circuit, so nothing may be
+// drawn again that looks the same as before.
+TEST_CASE("only what looks different is drawn again", "[analog-ui]") {
+  Bench w;
+  const ItemId source = w.dropTurned("sine", {0, 0}), resistor = w.dropTurned("resistor", {10, 0}), ground = w.drop("ground", {0, 8});
+  w.drag(w.pinAt(source, 0), w.pinAt(resistor, 0));
+  w.drag(w.pinAt(source, 1), w.pinAt(resistor, 1));
+  w.drag(w.pinAt(source, 1), w.pinAt(ground, 0));
+  w.key(Qt::Key_Escape);
+  REQUIRE(w.sim.problem() == Problem::None);
+  w.sim.setRunning(false);
+  int drawn = 0;
+  QObject::connect(&w.window.scene(), &QGraphicsScene::changed, &w.window, [&](const QList<QRectF> &areas) { drawn += static_cast<int>(areas.size()); });
+  const auto run = [&] {
+    QApplication::processEvents();
+    drawn = 0;
+    for (int i = 0; i < 10; ++i) w.sim.advance(0.016), QApplication::processEvents();
+    return drawn;
+  };
+  const ItemId wire = w.doc().wires.begin()->first;
+  const auto before = w.sim.wireVoltage(wire);
+  CHECK(run() == 0);
+  CHECK(w.sim.wireVoltage(wire) != before); // it did run
+  // The tool tip still tells the voltage of this moment.
+  const QGraphicsItem *item = nullptr;
+  for (const QGraphicsItem *i : w.window.scene().items())
+    if (const auto *d = dynamic_cast<const DocumentItem *>(i); d && d->id() == wire) item = d;
+  REQUIRE(item);
+  CHECK(item->toolTip().toStdString() == analog::formatReading(*w.sim.wireVoltage(wire), "V"));
+
+  // A voltmeter shows another number each time: only its place changes.
+  w.sim.setRunning(false);
+  const ItemId meter = w.dropTurned("voltmeter", {20, 0});
+  w.drag(w.pinAt(meter, 0), w.pinAt(resistor, 0));
+  w.drag(w.pinAt(meter, 1), w.pinAt(resistor, 1));
+  w.key(Qt::Key_Escape);
+  CHECK(run() > 5);
+  CHECK(run() <= 20);
+}
+
+TEST_CASE("symbols that show their load say so", "[analog-ui]") {
+  const SymbolColors colors{Qt::black, Qt::white};
+  int shown = 0;
+  for (const Symbol &symbol : symbols()) {
+    const analog::PartType *part = analog::findPartType(symbol.type);
+    if (!part) continue;
+    std::vector<double> values;
+    for (const analog::Parameter &p : part->parameters) values.push_back(p.standard);
+    const auto picture = [&](double load) {
+      QImage image(200, 200, QImage::Format_RGB32);
+      image.fill(Qt::white);
+      QPainter g(&image);
+      g.translate(100, 100);
+      g.scale(10, 10);
+      SymbolState state;
+      state.values = values;
+      state.load = load;
+      symbol.draw(g, {}, colors, state);
+      return image;
+    };
+    CAPTURE(symbol.type);
+    CHECK(symbol.showsLoad == (picture(0) != picture(0.9)));
+    shown += symbol.showsLoad;
+  }
+  CHECK(shown >= 4);
 }
