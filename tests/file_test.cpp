@@ -2,16 +2,21 @@
 // Project files, from random documents to the File menu of the real window.
 #include "core/components.h"
 #include "document_check.h"
+#include "examples.h"
 #include "io/project_file.h"
 #include "symbols.h"
 #include "ui_window.h"
 
 #include <QAbstractButton>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMessageBox>
 #include <QTemporaryDir>
 #include <QTimer>
 
+#include <cmath>
 #include <random>
 
 using namespace test_ui;
@@ -57,6 +62,49 @@ io::Document randomDocument(std::mt19937 &rng) {
   }
   edit::removeItems(doc, {ids[0]});
   return doc;
+}
+
+// Something that does not belong there, or a slip of the pen in a number or a text.
+QJsonValue spoiled(std::mt19937 &rng, const QJsonValue &was) {
+  if (was.isString() && was.toString().size() > 20 && rng() % 20) { // a program
+    static const char *const kWords[] = {";", "{", "}", "(", ")", "[", "*", "&", "::", "-1", "0", "99999999999", "1e308", "\"", "'", "/*", "//", "while (1)", "return", "%0", "/0"};
+    QString text = was.toString();
+    const qsizetype at = static_cast<qsizetype>(rng() % static_cast<std::uint32_t>(text.size()));
+    switch (rng() % 3) {
+    case 0: return text.remove(at, 1 + static_cast<qsizetype>(rng() % 30));
+    case 1: return text.insert(at, text.mid(at / 2, 40));
+    default: return text.insert(at, kWords[rng() % std::size(kWords)]);
+    }
+  }
+  if (was.isDouble() && rng() % 3) {
+    const double x = was.toDouble(), other[] = {x + 1, x - 1, 2 * x, std::round(x / 2), 0, 1, 1000 * x, -x};
+    return other[rng() % std::size(other)];
+  }
+  const QJsonValue other[] = {QJsonValue(), -1, 1e300, 4294967296.0, 2147483647, -2147483648.0, QString(), QString("x"), QJsonArray(), QJsonObject(), 0, 1e-300, true, 0.5};
+  return other[rng() % std::size(other)];
+}
+// Goes down to some value of a file, mostly in its parts and wires, and harms it there.
+QJsonValue harmed(std::mt19937 &rng, const QJsonValue &v, int depth = 0) {
+  const bool stops = depth >= 2 && rng() % 12 == 0;
+  if (v.isObject() && !v.toObject().isEmpty() && !stops) {
+    QJsonObject o = v.toObject();
+    QString key = o.keys()[static_cast<qsizetype>(rng() % static_cast<std::uint32_t>(o.size()))];
+    if (depth == 0 && rng() % 20) key = rng() % 4 ? "components" : "wires";
+    if (depth > 0 && rng() % 15 == 0) o.remove(key);
+    else o[key] = harmed(rng, o[key], depth + 1);
+    return o;
+  }
+  if (v.isArray() && !v.toArray().isEmpty() && !stops) {
+    QJsonArray a = v.toArray();
+    const qsizetype i = static_cast<qsizetype>(rng() % static_cast<std::uint32_t>(a.size()));
+    switch (rng() % 12) {
+    case 0: a.removeAt(i); break;
+    case 1: a.append(QJsonValue(a[i])); break;
+    default: a[i] = harmed(rng, a[i], depth + 1);
+    }
+    return a;
+  }
+  return spoiled(rng, v);
 }
 
 struct Files : Window {
@@ -137,6 +185,38 @@ TEST_CASE("damaged files are refused or give a usable document", "[files]") {
   }
   CHECK(refused > 300);
   CHECK(accepted > 100);
+}
+
+TEST_CASE("damaged examples are refused or give a circuit that runs", "[files]") {
+  std::vector<QJsonObject> good;
+  for (const Example &example : examples()) good.push_back(QJsonDocument::fromJson(QByteArray::fromStdString(io::toJson(example.build()))).object());
+  int refused = 0, accepted = 0;
+  for (std::uint32_t seed = 0; seed < 2000; ++seed) {
+    std::mt19937 rng(seed);
+    QJsonValue file = good[seed % good.size()];
+    for (std::uint32_t i = 0; i <= seed % 3 / 2; ++i) file = harmed(rng, file); // one place, or two
+    CAPTURE(seed);
+    try {
+      io::Document doc = io::fromJson(QJsonDocument(file.toObject()).toJson(QJsonDocument::Compact).toStdString(), registry());
+      edit::repair(doc);
+      REQUIRE(problem(doc) == "");
+      REQUIRE((io::fromJson(io::toJson(doc), registry()) == doc));
+      Simulation sim;
+      sim.setRunning(false);
+      sim.setDocument(doc);
+      for (int i = 0; i < 3; ++i) sim.advance(0.016);
+      for (const auto &[id, c] : doc.components) {
+        CAPTURE(id, c.type);
+        REQUIRE(std::isfinite(sim.load(id)));
+      }
+      ++accepted;
+    } catch (const io::LoadError &error) {
+      REQUIRE(std::string(error.what()).size() > 10);
+      ++refused;
+    }
+  }
+  CHECK(refused > 300);
+  CHECK(accepted > 300);
 }
 
 TEST_CASE("wires that do not fit the symbols are drawn again", "[files]") {
