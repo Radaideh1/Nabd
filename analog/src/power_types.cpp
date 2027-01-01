@@ -45,10 +45,10 @@ void buildCharger(const Part &p, Builder &b) {
   b.resistor(0, 1, 1e5);
   // With a weak input, like a solar cell, this gives what arrives.
   addRegulator(b, 0, 1, held, 4.21, 0.3);
-  b.diode(held, drain, {0.1, 0.5, 1, 0.01}); // the cell never feeds the input
-  b.resistor(drain, 1, 1e5);
+  b.diode(held, drain, {0.02, 0.5, 0.03, 0.01}); // the cell never feeds the input: much steeper than a real diode, or it would leak
+  b.resistor(drain, 1, 1e7);
   b.resistor(cell, 2, 0.1);
-  b.resistor(cell, 1, 1e5);
+  b.resistor(cell, 1, 1e7);
   b.voltage(gate, cell, 1 + kOver); // the most that flows is the charging current
   b.channel(gate, drain, cell, {1, 2 * p.values[0] / (kOver * kOver), 0.002});
 }

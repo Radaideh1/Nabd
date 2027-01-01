@@ -700,18 +700,22 @@ bool Simulator::State::followCurves(Area &area, const std::vector<double> &matri
     for (Element *e : area.elements) {
       if (!e->isCurved()) continue;
       const Element::Tangent t = e->tangent;
-      const double v = volts(e->a) - volts(e->b), gate = e->kind == Element::Kind::Channel ? volts(e->c) - volts(e->b) + e->offset : 0;
+      const bool gated = e->kind == Element::Kind::Channel;
+      const double v = volts(e->a) - volts(e->b), gate = gated ? volts(e->c) - volts(e->b) + e->offset : 0;
       e->flow = t.current + t.slope * (v - e->point) + t.gateSlope * (gate - e->gatePoint);
       e->current = e->flow + leak * v;
       const Element::Tangent there = tangentOf(*e, v, gate);
       const double real = there.current;
-      if (std::abs(real - e->flow) <= 1e-9 * std::abs(real) + 1e-18) {
+      // The voltages and the curve are only as exact as numbers can be written.
+      const auto far = [&](Node n) { return std::abs(volts(n)); };
+      const double rounding = 1e-15 * (std::abs(there.slope) * (far(e->a) + far(e->b) + 0.1) + (gated ? std::abs(there.gateSlope) * (far(e->c) + far(e->b)) : 0));
+      if (std::abs(real - e->flow) <= 1e-9 * std::abs(real) + 1e-18 + rounding) {
         e->point = v, e->gatePoint = gate;
         keep(*e, there, v, gate);
         continue;
       }
       found = false;
-      if (e->kind == Element::Kind::Channel) {
+      if (gated) {
         // A parabola goes anywhere from far away, so the way is limited.
         const auto towards = [](double from, double to) { return std::clamp(to, from - 2 - std::abs(from), from + 2 + std::abs(from)); };
         e->point = towards(e->point, v);

@@ -322,3 +322,26 @@ TEST_CASE("a balance that cannot last is not shown", "[round2b]") {
   CHECK(b.sim.solution().faults.front().kind == Fault::Kind::Unsolvable);
   CHECK_FALSE(b.sim.solution().voltages.at(4).has_value());
 }
+
+// Without a cell everything is at 0 V, and a current is the difference of two equal
+// numbers: what rounding leaves of it is no reason to go on looking. With a cell the
+// real chip takes less than 2 uA from it, which counts for months on a battery.
+TEST_CASE("a charger without an input is at rest and leaves the cell alone", "[round2b]") {
+  for (const double amperes : {0.1, 0.5, 1.0, 3.0})
+    for (const double input : {0.0, 3.0, kNaN}) { // the last one is open
+      CAPTURE(amperes, input);
+      const std::uint32_t in = input == 0 ? 0 : 2;
+      Bench empty;
+      empty.add("tp4056", {in, 0, Part::kOpen, Part::kOpen}, {amperes});
+      if (input == 3) empty.add("battery", {in, 0}, {3, 0});
+      empty.start();
+
+      Bench b;
+      b.add("tp4056", {in, 0, 1, Part::kOpen}, {amperes});
+      if (input == 3) b.add("battery", {in, 0}, {3, 0});
+      const std::size_t cell = b.add("battery", {1, 0}, {3.7, 0.1});
+      b.start();
+      CHECK(std::abs(b.amps(cell)) < 2e-6);
+      CHECK_THAT(b.volts(1), WithinAbs(3.7, 1e-6));
+    }
+}
