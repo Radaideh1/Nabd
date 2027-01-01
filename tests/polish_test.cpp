@@ -199,6 +199,7 @@ TEST_CASE("every example is a tidy drawing", "[polish]") {
     CHECK_FALSE(w.window.isWindowModified());
     QTest::qWait(300);
     CHECK_FALSE(w.shown("does not settle"));
+    CHECK(w.window.simulation().problem() == Simulation::Problem::None); // nothing that would break a real part
     w.screenshot(("example_" + QString(example.name).replace(' ', '_')).toUtf8().constData());
   }
   w.trigger("New");
@@ -477,4 +478,38 @@ TEST_CASE("the theme changes at once and is remembered", "[polish]") {
   w.trigger("Same as the system");
   CHECK(savedTheme() == Theme::System);
   QApplication::setPalette(before);
+}
+
+TEST_CASE("the time in the status bar is never cut off", "[polish]") {
+  Polish w;
+  w.open("Blink");
+  Simulation &sim = w.window.simulation();
+  sim.setRunning(false);
+  QLabel *time = nullptr;
+  for (QLabel *label : w.window.findChildren<QLabel *>())
+    if (label->text().startsWith("Paused, time")) time = label;
+  REQUIRE(time);
+  const int width = time->width();
+  for (int i = 0; i < 300; ++i) {
+    sim.advance(0.0137);
+    CAPTURE(time->text().toStdString());
+    REQUIRE(time->sizeHint().width() <= time->width());
+  }
+  QApplication::processEvents();
+  CHECK(time->width() == width); // and the rest does not jump
+}
+
+TEST_CASE("the names of the pins lie beside the sliders", "[polish]") {
+  for (const Symbol &symbol : symbols()) {
+    if (!symbol.numberAt || !analog::findPartType(symbol.type) || symbol.type == std::string("potentiometer")) continue; // that one has no names
+    const io::Component part = [&] {
+      io::Document doc;
+      return doc.components.at(edit::addComponent(doc, symbol.type, {0, 0}));
+    }();
+    for (const PinShape &pin : symbol.pins(part.params)) {
+      if (pin.direction.x == 0) continue;
+      CAPTURE(symbol.type, pin.position.x, pin.position.y);
+      CHECK_FALSE(symbol.numberAt(QPointF(pin.position.x - 1.8 * pin.direction.x, pin.position.y)));
+    }
+  }
 }

@@ -340,7 +340,7 @@ void MainWindow::openExample(const Example &example) {
     QTimer::singleShot(0, this, [this] { view_->fitCircuit(); });
   }
   setPath({}, text(example.name));
-  info_->setText(QString("<b>%1.</b> %2 <a href='hide'>%3</a>").arg(text(example.name), text(example.description), tr("Hide")));
+  info_->setText(QString("<b>%1.</b> %2 <a href='hide' style='color: #0B4F9E'>%3</a>").arg(text(example.name), text(example.description), tr("Hide")));
   info_->show();
 }
 
@@ -500,9 +500,17 @@ void MainWindow::createStatusBar() {
 
   auto *state = new QLabel;
   statusBar()->addPermanentWidget(state);
-  const auto update = [this, state] {
+  // Wide enough from the start: a label that grows with the time is cut off until the
+  // window is arranged again, and everything beside it jumps.
+  const auto makeRoom = [state](const QString &text) {
+    if (const int width = state->fontMetrics().horizontalAdvance(text) + 2 * state->fontMetrics().averageCharWidth(); width > state->minimumWidth()) state->setMinimumWidth(width);
+  };
+  makeRoom(tr("Running, time %1").arg("000.00 ms"));
+  const auto update = [this, state, makeRoom] {
     const QString time = simulation_.hasAnalogParts() ? QString::fromStdString(analog::formatReading(simulation_.analogTime(), "s")) : QString::number(simulation_.time());
-    state->setText((simulation_.running() ? tr("Running, time %1") : tr("Paused, time %1")).arg(time));
+    const QString text = (simulation_.running() ? tr("Running, time %1") : tr("Paused, time %1")).arg(time);
+    makeRoom(text);
+    state->setText(text);
   };
   connect(&simulation_, &Simulation::valuesChanged, state, update);
   connect(&simulation_, &Simulation::runningChanged, state, update);

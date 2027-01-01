@@ -200,7 +200,7 @@ template <const Module &M> std::vector<PinShape> pins(const Params &) {
   return sorted;
 }
 template <const Module &M> QRectF body(const Params &) { return {-kWide, M.top(), 2 * kWide, M.bottom() - M.top()}; }
-template <const Module &M> QPointF sliderCenter(int i) { return {1.7, 2.3 * i - 1.15 * (M.sliders - 1) - 0.1}; }
+template <const Module &M> QPointF sliderCenter(int i) { return {M.rightRows() > 0 ? 0.35 : 1.7, 2.3 * i - 1.15 * (M.sliders - 1) - 0.1}; }
 
 template <const Module &M> void draw(QPainter &g, const Params &p, const SymbolColors &colors, const SymbolState &state) {
   if (!state.reading.empty()) drawText(g, state.reading.c_str(), {0, M.bottom() - 0.7}, state.rotation, 11);
@@ -229,9 +229,10 @@ template <const Module &M> void draw(QPainter &g, const Params &p, const SymbolC
 }
 
 template <const Module &M> std::optional<Choice> numberAt(QPointF at) {
-  if (at.x() < -0.8) return std::nullopt; // the names of the pins
-  for (int i = 0; i < M.sliders; ++i)
+  for (int i = 0; i < M.sliders; ++i) {
+    if (std::abs(at.x() - sliderCenter<M>(i).x()) > 2.5) return std::nullopt; // the names of the pins
     if (const auto choice = sliderAt(at, sliderCenter<M>(i), static_cast<std::size_t>(i))) return choice;
+  }
   return std::nullopt;
 }
 

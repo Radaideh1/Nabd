@@ -3745,7 +3745,13 @@ void loop() {
   lane(d, board, kPin17, driver, 2, kSckLane);
   lane(d, board, kPin4, driver, 3, kMosiLane);
   lane(d, board, kPin4, driver, 4, kMosiLane);
-  lane(d, board, kPin16, driver, 5, kMisoLane);
+  // The driver answers with 5 V, or with nothing at all while it sends. The diode lets
+  // it only pull down, and the resistor pulls up to the 3.3 V of the board.
+  const ItemId diode = d.addAnalog("schottky", {27, 10}, 0, {}, "D1"), up = d.addAnalog("resistor", {kMisoLane, 14}, 1, {10000}, "R1");
+  path(d, diode, 1, driver, 5, {{30, edit::routeEnd(d.doc, WireEnd::ofPin(driver, 5)).point.y}});
+  path(d, diode, 0, board, kPin16, {{kMisoLane, 10}, {kMisoLane, edit::routeEnd(d.doc, WireEnd::ofPin(board, kPin16)).point.y}});
+  path(d, up, 0, diode, 0, {{kMisoLane, 10}});
+  path(d, up, 1, board, kSupplyPin, {{12, 17}, {12, 14}});
   // Turned, so that A and B look to the driver.
   const ItemId sensor = d.addAnalog("modbussensor", {kModules + 26, 0}, 2);
   d.wire(driver, 6, sensor, 2);
@@ -4253,7 +4259,7 @@ const std::vector<Example> &examples() {
       {links, QT_TRANSLATE_NOOP("Examples", "Lamp over Bluetooth"),
        QT_TRANSLATE_NOOP("Examples", "Open Network, then Phone (Bluetooth). Connect to \"lamp\" and write on or off."), bluetoothLamp},
       {links, QT_TRANSLATE_NOOP("Examples", "Sensor on RS-485 with Modbus"),
-       QT_TRANSLATE_NOOP("Examples", "Two wires, A and B, carry the question and the answer. Click along the sliders of the sensor."), modbusThermometer},
+       QT_TRANSLATE_NOOP("Examples", "Two wires, A and B, carry the question and the answer. Click along the sliders of the sensor. D1 keeps the 5 V of the driver away from the board."), modbusThermometer},
       {links, QT_TRANSLATE_NOOP("Examples", "Two boards on CAN"),
        QT_TRANSLATE_NOOP("Examples", "Each board has an MCP2515. CANH goes to CANH, CANL to CANL."), canTwoBoards},
       {supplies, QT_TRANSLATE_NOOP("Examples", "A node that sleeps on its battery"),
