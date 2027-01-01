@@ -479,3 +479,33 @@ TEST_CASE("random circuits obey the laws of Kirchhoff at every moment") {
   }
   CHECK(solved > 60);
 }
+
+// The part with the fault has no equations, and the steps up to a jump of the wave
+// must leave it alone.
+TEST_CASE("a fault beside a square wave leaves the rest working", "[analog]") {
+  for (const bool curved : {false, true})
+    for (const Fault::Kind kind : {Fault::Kind::NoCurrentPath, Fault::Kind::ShortCircuit, Fault::Kind::MissingGround}) {
+      CAPTURE(curved, static_cast<int>(kind));
+      Bench b;
+      b.add("ground", {0});
+      b.add("square", {1, 0}, {5, 0, 10});
+      b.add("resistor", {1, 2}, {1e3});
+      const std::size_t store = b.add("capacitor", {2, 0}, {1e-6});
+      b.add("square", {6, 0}, {5, 0, 7.3}), b.add("resistor", {6, 0}, {1e3}); // its jumps are between the steps
+      if (curved) b.add("diode", {2, 3}, {0.7}), b.add("resistor", {3, 0}, {1e6});
+      if (kind == Fault::Kind::NoCurrentPath) b.add("isource", {4, 0}, {1e-3});
+      if (kind == Fault::Kind::ShortCircuit) b.add("vsource", {4, 0}, {9}), b.add("vsource", {4, 0}, {5});
+      if (kind == Fault::Kind::MissingGround) b.add("vsource", {4, 5}, {9}), b.add("resistor", {4, 5}, {1e3});
+      b.start(1e-3);
+      REQUIRE(b.sim.solution().faults.size() == 1);
+      CHECK(b.sim.solution().faults.front().kind == kind);
+      double most = 0, least = 5;
+      while (b.sim.step(0.3)) {
+        const double volts = b.sim.solution().parts[store].voltage().value();
+        most = std::max(most, volts), least = b.sim.time() > 0.1 ? std::min(least, volts) : least;
+      }
+      CHECK(b.sim.time() > 0.29);
+      CHECK_THAT(most, WithinRel(5.0, 0.01));
+      CHECK_THAT(least, WithinAbs(0, 0.01));
+    }
+}

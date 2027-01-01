@@ -1230,6 +1230,7 @@ bool Simulator::step(double until, bool exactly, std::span<const Limit> limits) 
       landing = units != std::int64_t{1} << s.level;
       if (landing)
         for (Area &area : s.areas) {
+          if (!area.solved) continue; // it has no equations
           if (area.curved) area.matrices[kLanding].clear();
           else area.systems[kLanding].reset();
         }
